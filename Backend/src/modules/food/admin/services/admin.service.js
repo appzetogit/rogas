@@ -6220,8 +6220,9 @@ export async function getDeliveryCommissionAudit(query = {}) {
 
     const [partners, total] = await Promise.all([
         FoodDeliveryPartner.find(filter)
-            .select('user partnerName phone zoneId currentStatus vehicle.type')
-            .populate('zoneId', 'name zoneName')
+            .select('user name phone primaryZoneId zoneIds availabilityStatus vehicle.type')
+            .populate('primaryZoneId', 'name zoneName')
+            .populate('zoneIds', 'name zoneName')
             .skip(skip)
             .limit(limit)
             .lean(),
@@ -6232,10 +6233,10 @@ export async function getDeliveryCommissionAudit(query = {}) {
     // (This acts as a display grid for the admin).
     const auditData = partners.map(p => ({
         partnerId: p._id,
-        partnerName: p.partnerName || 'Unknown',
+        partnerName: p.name || 'Unknown',
         phone: p.phone || 'N/A',
-        zone: p.zoneId?.zoneName || p.zoneId?.name || 'Unassigned',
-        currentStatus: p.currentStatus || 'offline',
+        zone: p.primaryZoneId?.zoneName || p.primaryZoneId?.name || p.zoneIds?.[0]?.zoneName || p.zoneIds?.[0]?.name || 'Unassigned',
+        currentStatus: p.availabilityStatus || 'offline',
         dailyCommissionOwed: settings.commissionPerDay,
         weeklyCommissionOwed: settings.commissionPerWeek,
         monthlyCommissionOwed: settings.commissionPerMonth,
