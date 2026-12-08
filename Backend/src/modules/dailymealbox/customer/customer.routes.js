@@ -217,10 +217,26 @@ router.post('/select/orders', ...customer, send(async (req) => {
         await DMBOneTimeOrder.deleteOne({ _id: order._id });
         throw Object.assign(new Error('The price has changed. Please review and confirm again.'), { statusCode: 409, code: 'PRICE_CHANGED', details: { pricing: order.pricing } });
     }
+    // Reward points: taken from the balance now, given back if this payment fails or expires.
+    const loyalty = await import('../loyalty/loyalty.service.js');
+    let redemption = null;
     try {
-        const payment = await svc.startOneTimePayment({ userId: uid(req), order, provider: req.body?.provider, returnPath: req.body?.returnPath, cancelPath: req.body?.cancelPath, language: req.body?.language });
-        return { order, payment };
+        redemption = await loyalty.planRedemption({ userId: uid(req), total: order.pricing.totalPrice, requestedPoints: req.body?.redeemPoints });
+        if (redemption) {
+            await loyalty.holdRedemption({
+                userId: uid(req), points: redemption.points, amount: redemption.amount, currency: order.pricing.currency,
+                kind: 'one_time_order', refId: String(order._id), label: order.ref || ''
+            });
+            const { DMBOneTimeOrder } = await import('../orders/orders.models.js');
+            await DMBOneTimeOrder.updateOne({ _id: order._id }, { $set: { loyaltyRedemption: { points: redemption.points, amount: redemption.amount } } });
+        }
+        const payment = await svc.startOneTimePayment({
+            userId: uid(req), order, provider: req.body?.provider, returnPath: req.body?.returnPath, cancelPath: req.body?.cancelPath, language: req.body?.language,
+            amount: redemption ? redemption.payable : undefined
+        });
+        return { order, payment, loyalty: redemption };
     } catch (err) {
+        if (redemption) await loyalty.releaseRedemption({ kind: 'one_time_order', refId: String(order._id), note: 'Payment could not be started' }).catch(() => {});
         const { DMBOneTimeOrder } = await import('../orders/orders.models.js');
         await DMBOneTimeOrder.deleteOne({ _id: order._id, status: 'pending_payment' });
         throw err;

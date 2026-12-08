@@ -155,7 +155,16 @@ export const ACM_CONTROLS = [
         strikesToBlock: num(2, 1, 10, { hint: 'Failed cash deliveries (customer not home, refused or could not pay) that block cash on delivery for the customer' }),
         strikeWindowDays: num(60, 1, 365, { hint: 'Strikes older than this many days are not counted' }),
         noShowFee: { ...bool(false), hint: 'On: the value of a cash delivery the customer missed becomes their debt (they cannot use cash again until Customer Service clears it). Off: only the strike is recorded.' }
-    }, perCity: true, roles: ['CITY_MANAGER'] }
+    }, perCity: true, roles: ['CITY_MANAGER'] },
+
+    // ─── Reward points — earned per delivered meal, spent as a discount on online checkout ─────────────────────
+    { acm: 190, key: 'loyaltyPoints', group: 'marketing', label: 'Reward points: customers earn points for every delivered meal and spend them as a discount at online checkout', fields: {
+        enabled: bool(true),
+        pointsPerDelivery: num(10, 0, 1000, { hint: 'Points a customer earns when a meal box is delivered (office employees do not earn points)' }),
+        pointValue: num(0.01, 0.001, 10, { step: 0.001, hint: 'Money value of one point in the order currency (0.01 = 100 points are worth 1.00)' }),
+        minRedeemPoints: num(100, 1, 100000, { hint: 'Smallest number of points a customer can spend at once' }),
+        maxRedeemPct: num(50, 1, 90, { hint: 'Highest share of an order total that points can pay for' })
+    }, roles: ['MARKETING_MANAGER'] }
 ];
 
 /** Information that can never be hidden (EU law) — shown locked in the visibility matrix. */

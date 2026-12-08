@@ -10,6 +10,7 @@ import { completePayment, paymentRequestExtras } from "../../../../shared/paymen
 import { getCurrentLanguage, tKey } from "@/shared/i18n";
 import { ScreenHeader, Section, Chip, Notice, PrimaryButton, Spinner, TemperatureBadge, errorText, errorCode } from "./ui";
 import { AddressPicker } from "./addresses";
+import { useLoyaltyOffer, RewardPointsToggle } from "./loyalty";
 
 const localDateStr = (offset = 0) => {
   const d = new Date();
@@ -61,6 +62,11 @@ export function SelectModeScreen({ onGoBack, onGoToPlans }) {
 
   const enabled = get("selectMode").enabled;
   const tempDisplay = get("temperatureLabels").display || "both";
+  // Reward points offered on the pre-VAT total; the real total is never lower, so the server applies exactly these points.
+  const estimate = picked ? Math.round((picked.price * qty + (Number(data?.deliveryFee) || 0)) * 100) / 100 : 0;
+  const loyaltyOffer = useLoyaltyOffer(estimate, { enabled: Boolean(picked) });
+  const [usePoints, setUsePoints] = useState(false);
+  const pointsApplied = usePoints && loyaltyOffer?.available ? loyaltyOffer.maxPoints : 0;
 
   const buy = async () => {
     if (!picked || !address) return;
@@ -73,12 +79,14 @@ export function SelectModeScreen({ onGoBack, onGoToPlans }) {
         date,
         slot,
         addressId: address._id,
+        redeemPoints: pointsApplied || undefined,
         ...paymentRequestExtras({ provider: methods.selected, zoneId, returnPath: "/user/one-time-orders", cancelPath: "/user/select" }),
       });
       await completePayment(res.data.payment, { panel: "user" });
     } catch (err) {
       if (err?.message === "cancelled") setError(t("Payment cancelled"));
       else if (errorCode(err) === "PRICE_CHANGED") setError(t("The price has changed. Please review and confirm again."));
+      else if (String(errorCode(err) || "").startsWith("LOYALTY_")) { setUsePoints(false); setError(errorText(err, t("Your points could not be used. Please review your order."))); }
       else setError(errorText(err, t("Could not place the order")));
       load();
     } finally {
@@ -172,6 +180,7 @@ export function SelectModeScreen({ onGoBack, onGoToPlans }) {
                   <div className="flex justify-between"><span>{t("Delivery (single order)")}</span><span className="font-bold">{money(data?.deliveryFee || 0)}</span></div>
                   <p className="text-[11px]">{t("Final price incl. VAT is confirmed on the payment page.")}</p>
                 </div>
+                <RewardPointsToggle offer={loyaltyOffer} checked={pointsApplied > 0} onChange={setUsePoints} money={money} />
                 <PaymentMethodPicker providers={methods.providers} selected={methods.selected} onSelect={methods.setSelected} loading={methods.loading} error={methods.error} />
                 <PrimaryButton busy={paying} disabled={!methods.providers.length} onClick={buy}>
                   <ShoppingBag size={18} /> {t("Pay and order")}

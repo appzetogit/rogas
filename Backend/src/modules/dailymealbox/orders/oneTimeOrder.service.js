@@ -350,7 +350,8 @@ export const processLaunches = async (now = new Date()) => {
 };
 
 /** Starts the payment of a Select order or a launch-day pre-order (purpose one_time_order). */
-export const startOneTimePayment = async ({ userId, order, provider, returnPath, cancelPath, language }) => {
+/** `amount` defaults to the order total; it is lower when reward points pay part of it. */
+export const startOneTimePayment = async ({ userId, order, provider, returnPath, cancelPath, language, amount }) => {
     const { startPayment } = await import('../../payments/payments.service.js');
     const { resolvePaymentContext, resolveProviders } = await import('../../payments/payments.settings.js');
     const { FoodUser } = await import('../../../core/users/user.model.js');
@@ -360,7 +361,7 @@ export const startOneTimePayment = async ({ userId, order, provider, returnPath,
     if (!available.length) throw new OneTimeError('No payment method is available for your region right now', 503, 'NO_PROVIDER');
     const chosen = provider && available.includes(provider) ? provider : available[0];
     const { payment } = await startPayment({
-        purpose: 'one_time_order', ownerType: 'user', ownerId: userId, amount: order.pricing.totalPrice, currency: ctx.currency, country: ctx.country,
+        purpose: 'one_time_order', ownerType: 'user', ownerId: userId, amount: amount ?? order.pricing.totalPrice, currency: ctx.currency, country: ctx.country,
         provider: chosen, description: `DailyMealBox ${order.type === 'pre_order' ? 'pre-order' : 'meal'} ${order.ref}`,
         customer: { name: user?.name, email: user?.email, phone: user?.phone }, language,
         returnPath: returnPath || '/user/orders', cancelPath: cancelPath || '/user/plans', refs: { oneTimeOrderId: String(order._id) }
@@ -372,10 +373,15 @@ export const startOneTimePayment = async ({ userId, order, provider, returnPath,
 /** Payment purpose handlers (registered in modules/payments/purposes). */
 export const oneTimePurpose = {
     async onPaid(tx) {
+        const { confirmRedemption } = await import('../loyalty/loyalty.service.js');
+        const points = await confirmRedemption({ kind: 'one_time_order', refId: tx.refs?.oneTimeOrderId });
         const res = await fulfilOneTimeOrder(tx.refs?.oneTimeOrderId, { paidWith: 'online', transactionId: tx.publicId });
-        return res?.attention ? { attention: res.attention } : undefined;
+        if (res?.attention) return { attention: res.attention };
+        return points;
     },
     async onFailed(tx) {
+        const { releaseRedemption } = await import('../loyalty/loyalty.service.js');
+        await releaseRedemption({ kind: 'one_time_order', refId: tx.refs?.oneTimeOrderId, note: 'Payment failed or expired' });
         const order = await DMBOneTimeOrder.findById(tx.refs?.oneTimeOrderId);
         if (order?.type === 'select' && order.status === 'pending_payment') {
             order.status = 'failed';

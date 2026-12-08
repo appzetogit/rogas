@@ -17,6 +17,7 @@ import { usePantryCart } from "./PantryCartContext";
 import { useAddresses, addressLine } from "./amendment/addresses";
 import { SubscribeSheet } from "./amendment/SubscribeSheet";
 import { PayAtDoorBadge } from "./amendment/cod";
+import { RewardPointsCard } from "./amendment/loyalty";
 import { useNavigate } from "react-router-dom";
 
 const BACKEND_ORIGIN = API_BASE_URL.replace(/\/api\/?$/, "");
@@ -116,7 +117,6 @@ export function HomeScreen({
   const headerAddress = defaultAddress ? addressLine(defaultAddress) : zoneName;
 
   const [showBanner, setShowBanner] = useState(true);
-  const [showPointsHist, setShowPointsHist] = useState(false);
   const [activeCategory, setActiveCategory] = useState("all");
   const [searchQuery, setSearchQuery] = useState("");
 
@@ -386,7 +386,6 @@ export function HomeScreen({
   const userName = currentUser?.name?.split(" ")[0] || "there";
   const hour = new Date().getHours();
   const greeting = hour < 12 ? t("Good morning") : hour < 17 ? t("Good afternoon") : t("Good evening");
-  const pointsPercent = Math.min((points / 300) * 100, 100);
 
   const nextDayLabel = (date) =>
     new Date(`${date}T12:00:00`).toLocaleDateString(getCurrentLanguage(), { weekday: "long", day: "numeric", month: "short" });
@@ -1102,45 +1101,8 @@ export function HomeScreen({
           </div>
         </section>
 
-        {/* ─── Loyalty Rewards Widget ───────────────────────────────────────── */}
-        <section className="bg-white rounded-3xl p-5 sm:p-6 shadow-sm border border-slate-100 space-y-4">
-          <div className="flex justify-between items-center">
-            <div className="flex items-center gap-2.5">
-              <span className="text-2xl p-2 rounded-2xl bg-amber-50">⭐</span>
-              <div>
-                <span className="text-base sm:text-lg font-black text-slate-900">{t("{{points}} Reward Points", { points })}</span>
-                <p className="text-xs text-slate-400 font-medium">Earn 10 points on every meal delivery</p>
-              </div>
-            </div>
-            <button
-              onClick={() => setShowPointsHist((v) => !v)}
-              className="text-[#1F7A63] hover:underline font-extrabold text-xs cursor-pointer"
-            >
-              {showPointsHist ? t("Close") : t("History")}
-            </button>
-          </div>
-
-          {showPointsHist ? (
-            <div className="bg-slate-50 p-4 rounded-2xl space-y-2 text-xs font-semibold border border-slate-100">
-              <div className="flex justify-between"><span>{t("Welcome Bonus")}</span><span className="text-emerald-700 font-black">{t("+200 pts")}</span></div>
-              <div className="flex justify-between"><span>{t("First Subscription")}</span><span className="text-emerald-700 font-black">{t("+50 pts")}</span></div>
-              <div className="flex justify-between"><span>{t("Profile setup complete")}</span><span className="text-emerald-700 font-black">{t("+30 pts")}</span></div>
-            </div>
-          ) : (
-            <div className="space-y-2">
-              <div className="w-full bg-slate-100 h-2.5 rounded-full overflow-hidden">
-                <div
-                  className="bg-gradient-to-r from-emerald-500 to-[#1F7A63] h-full rounded-full transition-all duration-1000 ease-out"
-                  style={{ width: `${pointsPercent}%` }}
-                />
-              </div>
-              <div className="flex justify-between items-center text-[11px] text-slate-500 font-medium">
-                <span>{points} / 300 pts</span>
-                <span className="text-[#1F7A63] font-bold">Redeem for discounts at checkout</span>
-              </div>
-            </div>
-          )}
-        </section>
+        {/* ─── Reward points ───────────────────────────────────────────────── */}
+        <RewardPointsCard fallbackBalance={points} money={money} />
 
         </>
         )}
