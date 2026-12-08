@@ -65,7 +65,7 @@ const KitchenPartnersList = lazy(() => import("@food/pages/admin/kitchen-partner
 const SupportTickets = lazy(() => import("@food/pages/admin/SupportTickets"));
 const AddFund = lazy(() => import("@food/pages/admin/wallet/AddFund"));
 const Bonus = lazy(() => import("@food/pages/admin/wallet/Bonus"));
-const LoyaltyPointReport = lazy(() => import("@food/pages/admin/loyalty-point/Report"));
+const DmbLoyalty = lazy(() => import("@food/pages/admin/dmb/LoyaltyPage"));
 const SubscribedMailList = lazy(() => import("@food/pages/admin/SubscribedMailList"));
 // Deliveryman Management
 const DeliveryBoyCommission = lazy(() => import("@food/pages/admin/DeliveryBoyCommission"));
@@ -305,7 +305,7 @@ export default function AdminRouter() {
             <Route path="support-tickets" element={<SupportTickets />} />
             <Route path="wallet/add-fund" element={<AddFund />} />
             <Route path="wallet/bonus" element={<Bonus />} />
-            <Route path="loyalty-point/report" element={<LoyaltyPointReport />} />
+            <Route path="loyalty-point/report" element={<Navigate to="/admin/food/dmb/loyalty" replace />} />
             <Route path="subscribed-mail-list" element={<SubscribedMailList />} />
 
             <Route path="delivery-boy-commission" element={<DeliveryBoyCommission />} />
@@ -451,6 +451,7 @@ export default function AdminRouter() {
             <Route path="dmb/integrations" element={<DmbIntegrations />} />
             <Route path="dmb/security" element={<DmbSecurity />} />
             <Route path="dmb/cod" element={<DmbCod />} />
+            <Route path="dmb/loyalty" element={<DmbLoyalty />} />
           </Route>
 
           {/* TAXI ADMIN - Placeholder for future implementation */}

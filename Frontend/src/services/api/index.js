@@ -2264,6 +2264,9 @@ export const dmbExtraCustomerAPI = {
   // Select mode (AG) and pre-orders (M)
   selectMeals: (params) => userClient.get("/dmb/select/meals", { params }),
   createSelectOrder: (body) => userClient.post("/dmb/select/orders", body),
+  // Reward points: balance + history, and what could be spent on an order of `total`
+  loyalty: (params) => userClient.get("/dmb/loyalty", { params }),
+  loyaltyOffer: (total) => userClient.get("/dmb/loyalty/offer", { params: { total } }),
   reservePreOrder: (body) => userClient.post("/dmb/preorders", body),
   cancelPreOrder: (id) => userClient.delete(`/dmb/preorders/${id}`),
   payPreOrder: (id, body) => userClient.post(`/dmb/preorders/${id}/pay`, body),
@@ -2436,6 +2439,10 @@ export const dmbExtraAdminAPI = {
   creditNotePdf: (id) => adminClient.get(dmbAdmin(`/credit-notes/${id}/pdf`), { responseType: "blob" }),
   runBadDebt: () => adminClient.post(dmbAdmin("/bad-debt/run")),
   badDebtAction: (userId, body) => adminClient.post(dmbAdmin(`/bad-debt/${userId}/action`), body),
+  // Reward points: every movement, customer lookup, manual add/remove (the rules are ACM-190 in Admin controls)
+  loyaltyTransactions: (params) => adminClient.get(dmbAdmin("/loyalty/transactions"), { params }),
+  loyaltyCustomers: (q) => adminClient.get(dmbAdmin("/loyalty/customers"), { params: { q } }),
+  loyaltyAdjust: (body) => adminClient.post(dmbAdmin("/loyalty/adjust"), body),
   // Cash on delivery: overview, driver cash reconciliation (deposits, netting, adjustments), cash subscriptions
   codOverview: () => adminClient.get(dmbAdmin("/cod/overview")),
   codDrivers: () => adminClient.get(dmbAdmin("/cod/drivers")),

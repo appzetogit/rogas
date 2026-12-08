@@ -156,6 +156,11 @@ const subscriptionSchema = new mongoose.Schema(
             orderId: { type: mongoose.Schema.Types.ObjectId, ref: 'DMBDailyOrder', default: null },
             collected: { type: Boolean, default: false }
         },
+        /** Reward points spent at checkout: the online payment was `pricing.totalPrice - amount`. */
+        loyaltyRedemption: {
+            points: { type: Number, default: 0, min: 0 },
+            amount: { type: Number, default: 0, min: 0 }
+        },
         /** Why a COD subscription is on hold (cod_blocked | cod_disabled), and the grace period before a city switch-off holds it. */
         paymentHold: {
             reason: { type: String, enum: ['cod_blocked', 'cod_disabled', null], default: null },

@@ -130,6 +130,9 @@ router.post('/quote', authMiddleware, requireRoles('USER', 'EMPLOYEE'), async (r
         // "Pay per delivery" (cash on delivery): whether this customer may choose it, and what each delivery costs.
         const { codOffer } = await import('../cod/cod.service.js');
         quote.cashOnDelivery = await codOffer({ userId, quote });
+        // Reward points the customer could spend on this total (online payment only).
+        const { offerForUser } = await import('../loyalty/loyalty.service.js');
+        quote.loyalty = await offerForUser(userId, quote.totals.total).catch(() => null);
         res.json({ success: true, quote });
     } catch (err) {
         sendQuoteError(res, err);
@@ -140,11 +143,13 @@ router.post('/quote', authMiddleware, requireRoles('USER', 'EMPLOYEE'), async (r
  * POST /api/v1/dmb/payments/create-order
  * Step 1: create the pending subscription at the server's quoted price and start a payment with the provider chosen for
  * the customer's country. Body: quote fields + { deliveryAddress | addressId, dayAddresses?, expectedTotal (the total the
- * customer saw), invoiceType, companyNip, companyName, billingEmail, provider?, returnPath?, cancelPath?, language? }.
+ * customer saw), invoiceType, companyNip, companyName, billingEmail, provider?, returnPath?, cancelPath?, language?,
+ * redeemPoints? (reward points to spend; online payment only — the provider is charged the total minus their value) }.
  * The subscription is activated by the payment webhook.
  */
 router.post('/create-order', authMiddleware, requireRoles('USER', 'EMPLOYEE'), async (req, res) => {
     let subscription = null;
+    let heldPointsRef = null;
     const userId = req.user?.userId || req.user?._id;
     try {
         const b = req.body || {};
@@ -175,16 +180,34 @@ router.post('/create-order', authMiddleware, requireRoles('USER', 'EMPLOYEE'), a
             return res.status(201).json({ success: true, cod: true, subscription: { subscriptionId: active.subscriptionId, _id: active._id, status: active.status }, quote: created.quote });
         }
 
+        // Reward points: taken from the balance now, given back if this payment fails or expires.
+        const { planRedemption, holdRedemption } = await import('../loyalty/loyalty.service.js');
+        const redemption = await planRedemption({ userId, total: created.quote.totals.total, requestedPoints: b.redeemPoints });
+        if (redemption) {
+            await holdRedemption({
+                userId, points: redemption.points, amount: redemption.amount, currency: created.quote.currency,
+                kind: 'subscription', refId: subscription.subscriptionId, label: subscription.subscriptionId
+            });
+            heldPointsRef = subscription.subscriptionId;
+            await subscription.updateOne({ loyaltyRedemption: { points: redemption.points, amount: redemption.amount } });
+        }
+        const payable = redemption ? redemption.payable : created.quote.totals.total;
+
         const { body, provider } = await startSubscriptionPayment({
-            userId, subscription, amount: created.quote.totals.total, zoneId: created.quote.zoneId,
+            userId, subscription, amount: payable, zoneId: created.quote.zoneId,
             provider: b.provider, returnPath: b.returnPath, cancelPath: b.cancelPath, language: b.language
         });
         if (subscription.paymentMethod !== provider) await subscription.updateOne({ paymentMethod: provider === 'mock' ? 'cash' : provider });
-        logger.info(`DMB payment started: ${body.payment.transactionId} (${provider}) for subscription ${subscription.subscriptionId}, total ${created.quote.totals.total}`);
+        logger.info(`DMB payment started: ${body.payment.transactionId} (${provider}) for subscription ${subscription.subscriptionId}, total ${created.quote.totals.total}${redemption ? `, ${redemption.points} points (-${redemption.amount}), paying ${payable}` : ''}`);
         body.quote = created.quote;
+        body.loyalty = redemption;
         return res.status(201).json(body);
     } catch (err) {
-        // Nothing was paid, so do not leave a half-made subscription behind.
+        // Nothing was paid, so do not leave a half-made subscription (or points taken for it) behind.
+        if (heldPointsRef) {
+            const { releaseRedemption } = await import('../loyalty/loyalty.service.js');
+            await releaseRedemption({ kind: 'subscription', refId: heldPointsRef, note: 'Payment could not be started' }).catch(() => {});
+        }
         if (subscription) {
             await DMBSubscription.deleteOne({ _id: subscription._id, status: 'pending_payment' }).catch(() => {});
         }

@@ -453,6 +453,11 @@ export const confirmDelivery = async ({ orderId, driverId, method, deliveryGps, 
             import('../orders/oneTimeOrder.service.js').then((m) => m.sendConversionPrompt(order)).catch(() => {});
         }
 
+        // Reward points for the delivered meal box (once per order). Never blocks the delivery.
+        import('../loyalty/loyalty.service.js')
+            .then((m) => m.awardDeliveryPoints(order))
+            .catch((err) => logger.warn(`Reward points for ${order.orderId || orderId} failed: ${err.message}`));
+
         // Delivery count will be incremented upon payment confirmation
         // Notification to customer remains unchanged
 

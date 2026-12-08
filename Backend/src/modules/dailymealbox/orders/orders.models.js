@@ -60,6 +60,11 @@ const oneTimeOrderSchema = new mongoose.Schema(
          */
         status: { type: String, enum: ['reserved', 'pending_payment', 'payment_pending', 'paid', 'cancelled', 'failed'], default: 'pending_payment', index: true },
         paymentTransactionId: { type: String, default: '' },
+        /** Reward points spent at checkout: the online payment was `pricing.totalPrice - amount`. */
+        loyaltyRedemption: {
+            points: { type: Number, default: 0, min: 0 },
+            amount: { type: Number, default: 0, min: 0 }
+        },
         paidWith: { type: String, enum: ['', 'online', 'wallet'], default: '' },
         dailyOrderId: { type: mongoose.Schema.Types.ObjectId, ref: 'DMBDailyOrder', default: null },
         cancelReason: { type: String, default: '' },

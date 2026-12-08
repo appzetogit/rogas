@@ -11,7 +11,6 @@ export const emptyFoodCampaigns = [];
 export const emptyFoodReports = [];
 export const emptyIncentiveRequests = [];
 export const emptyIncentivesHistory = [];
-export const emptyLoyaltyPointTransactions = [];
 export const emptyNotifications = [];
 export const emptyOrders = [];
 export const emptyRestaurantVATReports = [];

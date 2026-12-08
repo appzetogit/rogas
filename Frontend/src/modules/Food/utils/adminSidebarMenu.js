@@ -78,6 +78,7 @@ export const adminSidebarMenu = [
       { type: "link", label: "Scheduled Jobs", path: "/admin/food/dmb/jobs", icon: "Clock", roles: ["SUPER_ADMIN"] },
       { type: "link", label: "Holidays", path: "/admin/food/dmb/holidays", icon: "Calendar", roles: ["SUPER_ADMIN", "CITY_MANAGER"] },
       { type: "link", label: "Zone Delivery Fees", path: "/admin/food/dmb/zone-fees", icon: "DollarSign", roles: ["SUPER_ADMIN", "CITY_MANAGER"] },
+      { type: "link", label: "Reward Points", path: "/admin/food/dmb/loyalty", icon: "Award", roles: ["SUPER_ADMIN", "MARKETING_MANAGER", "ACCOUNTANT", "CUSTOMER_SERVICE"] },
       {
         type: "expandable",
         label: "Vendors & Compliance",

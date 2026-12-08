@@ -12,6 +12,7 @@ import { continueHostedPayment, paymentRequestExtras } from "../../../shared/pay
 import { getCurrentLanguage } from "@/shared/i18n";
 import { useQuote, QuoteSummary } from "./amendment/quote";
 import { PaymentModeChooser, CodScheduleSummary } from "./amendment/cod";
+import { RewardPointsToggle } from "./amendment/loyalty";
 import { trackEvent } from "../../../shared/analytics/ga4";
 
 export function CheckoutScreen({
@@ -56,6 +57,12 @@ export function CheckoutScreen({
   const codOffer = quote?.cashOnDelivery || null;
   const [payModeChoice, setPayMode] = useState("online");
   const payMode = payModeChoice === "cod" && codOffer?.available ? "cod" : "online";
+  // Reward points: only on online payment; the server re-checks and charges the provider the total minus their value.
+  const loyaltyOffer = quote?.loyalty || null;
+  const [usePoints, setUsePoints] = useState(false);
+  const pointsApplied = usePoints && payMode === "online" && loyaltyOffer?.available ? loyaltyOffer.maxPoints : 0;
+  const pointsDiscount = pointsApplied ? loyaltyOffer.maxAmount : 0;
+  const payNow = Math.round((totalPrice - pointsDiscount) * 100) / 100;
   const fmtShortDate = (d) => new Date(`${d}T00:00:00`).toLocaleDateString(getCurrentLanguage(), { weekday: "short", day: "numeric", month: "short" });
   // Custom days are listed by name (Mon, Wed, Fri) instead of the word "custom".
   const dayName = (d) => new Date(Date.UTC(2024, 0, 7 + Number(d))).toLocaleDateString(getCurrentLanguage(), { weekday: "short", timeZone: "UTC" });
@@ -144,6 +151,7 @@ export function CheckoutScreen({
         ...quoteInput,
         ...(plan.addressId ? { addressId: plan.addressId } : { deliveryAddress: plan.deliveryAddress }),
         expectedTotal: quote.totals.total, // the server refuses a different price (409 PRICE_CHANGED)
+        redeemPoints: pointsApplied || undefined,
         specialInstructions: specialInstructions.trim() || undefined,
         invoiceType: invoicePrefs?.receiptType === "vat" ? "b2b_vat" : "receipt",
         companyNip: invoicePrefs?.nipVat || undefined,
@@ -165,6 +173,11 @@ export function CheckoutScreen({
       if (code === "PRICE_CHANGED") {
         await refreshQuote();
         onShowNotificationToast(t("The price has changed. Please review the new total and pay again."));
+      } else if (String(code || "").startsWith("LOYALTY_")) {
+        // The points balance or rules changed meanwhile: show the fresh offer.
+        await refreshQuote();
+        setUsePoints(false);
+        onShowNotificationToast(" " + (err?.response?.data?.message || t("Your points could not be used. Please review your order.")));
       } else if (payMode === "cod" && ["COD_DISABLED", "COD_BLOCKED", "COD_OVER_MAX", "PHONE_NOT_VERIFIED", "UNPAID_DEBT", "COD_NOT_FOR_PLAN"].includes(code)) {
         // The cash option changed meanwhile (switched off, limit, account): show the fresh offer, back on online payment.
         await refreshQuote();
@@ -278,6 +291,18 @@ export function CheckoutScreen({
             </div>
 
             <QuoteSummary quote={quote} loading={quoting} error={quoteError} />
+            {pointsApplied > 0 && (
+              <div className="border-t border-[#f0eded] pt-3 space-y-1 text-[13px]">
+                <div className="flex justify-between text-emerald-700">
+                  <span>{t("Reward points ({{points}})", { points: pointsApplied.toLocaleString() })}</span>
+                  <span className="font-bold">−{money(pointsDiscount)}</span>
+                </div>
+                <div className="flex justify-between text-[15px]">
+                  <span className="font-extrabold">{t("To pay now")}</span>
+                  <span className="font-extrabold text-primary">{money(payNow)}</span>
+                </div>
+              </div>
+            )}
             {payMode === "cod" && (
               <CodScheduleSummary offer={codOffer} money={money} onlineTotal={totalPrice} fmtDate={fmtShortDate} slotName={slotName} />
             )}
@@ -331,6 +356,13 @@ export function CheckoutScreen({
               error={methods.error}
             />
           </PaymentModeChooser>
+          <RewardPointsToggle
+            offer={loyaltyOffer}
+            checked={pointsApplied > 0}
+            onChange={setUsePoints}
+            money={money}
+            disabledReason={payMode === "cod" ? t("Points can be used with online payment only.") : ""}
+          />
         </section>
 
         {/* Special instructions for the kitchen */}
@@ -379,7 +411,7 @@ export function CheckoutScreen({
             ) : (
               <>
                 <Lock className="text-[20px]" />
-                {t("Pay {{totalPrice}} & Subscribe", { totalPrice: money(totalPrice) })}
+                {t("Pay {{totalPrice}} & Subscribe", { totalPrice: money(payNow) })}
               </>
             )}
           </button>

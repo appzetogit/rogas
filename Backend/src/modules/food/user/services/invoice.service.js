@@ -147,9 +147,16 @@ export async function generateInvoicePdf(subscriptionId, user) {
         }
         if (isVat) doc.text(`Total Excluding Tax: ${money(currency, total - vat)}`);
     }
+    // Reward points paid part of the order: VAT stays on the full price, the points are shown as part of the payment.
+    const points = !sw ? subscription.loyaltyRedemption : null;
+    const pointsAmount = Number(points?.amount) || 0;
     doc.moveDown();
-    doc.fontSize(14).text(`Total Paid Amount: ${money(currency, total)}`);
-    doc.fontSize(12).text(`Payment Method: ${subscription.paymentMethod || 'Online'}`);
+    if (pointsAmount > 0) {
+        doc.text(`Order Total: ${money(currency, total)}`);
+        doc.text(`Paid with reward points (${points.points}): -${money(currency, pointsAmount)}`);
+    }
+    doc.fontSize(14).text(`Total Paid Amount: ${money(currency, Math.round((total - pointsAmount) * 100) / 100)}`);
+    doc.fontSize(12).text(`Payment Method: ${subscription.paymentMethod || 'Online'}${pointsAmount > 0 ? ' + reward points' : ''}`);
     doc.end();
     return doc;
 }
