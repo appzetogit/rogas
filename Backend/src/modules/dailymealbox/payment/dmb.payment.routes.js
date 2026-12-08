@@ -5,7 +5,7 @@ import { requireRoles } from '../../../core/roles/role.middleware.js';
 import { FoodUser } from '../../../core/users/user.model.js';
 import { DMBSubscription } from '../subscription/subscription.model.js';
 import { VendorSubscriptionPlan } from '../subscription/vendorSubscriptionPlan.model.js';
-import { effectivePlatformFee } from '../subscription/vendorPlans.service.js';
+import { effectivePlatformFee, daysCountFor } from '../subscription/vendorPlans.service.js';
 import { DMBMealPlan } from '../mealplan/mealPlan.model.js';
 import { logger } from '../../../utils/logger.js';
 import { startPayment, PaymentsError } from '../../payments/payments.service.js';
@@ -28,8 +28,7 @@ export const assertPriceFloor = async ({ subscriptionPlanId, slots, pricing, mea
     }
     const plan = await VendorSubscriptionPlan.findById(subscriptionPlanId).lean();
     if (!plan || plan.status !== 'active') throw new Error('This subscription plan is no longer available');
-    const monFri = plan.deliveryDays === 'mon_fri';
-    const days = plan.duration === 'day' ? 1 : plan.duration === 'week' ? (monFri ? 5 : 7) : (monFri ? 20 : 30);
+    const days = daysCountFor(plan.duration, plan.deliveryDays, plan.deliveryDaysList);
     let feePerOrder = 0;
     try {
         const { DeliveryOrderFeeSettings } = await import('../../food/admin/models/deliveryOrderFeeSettings.model.js');
@@ -97,6 +96,22 @@ const quoteInputFrom = (b) => ({
     rotation: b.rotation
 });
 
+/** A cash-on-delivery subscription needs no payment: activate it now (vendor told, today's/tomorrow's orders created). */
+const activateCod = async (subscription) => {
+    const { activateSubscription } = await import('../subscription/subscription.service.js');
+    try {
+        return await activateSubscription(subscription.subscriptionId);
+    } catch (err) {
+        // Activation itself is the status change; a failure after it (a notification, say) must not undo the subscription.
+        const fresh = await DMBSubscription.findById(subscription._id).lean();
+        if (fresh?.status === 'active') {
+            logger.warn(`Cash-on-delivery activation of ${fresh.subscriptionId} finished with an error: ${err.message}`);
+            return fresh;
+        }
+        throw err;
+    }
+};
+
 const sendQuoteError = (res, err) => {
     const status = err.statusCode || 400;
     return res.status(status).json({ success: false, code: err.code, message: err.message, details: err.details, quote: err.quote });
@@ -110,7 +125,11 @@ const sendQuoteError = (res, err) => {
 router.post('/quote', authMiddleware, requireRoles('USER', 'EMPLOYEE'), async (req, res) => {
     try {
         const { quoteSubscription } = await import('../subscription/pricing.service.js');
-        const quote = await quoteSubscription(quoteInputFrom(req.body || {}), { userId: req.user?.userId || req.user?._id });
+        const userId = req.user?.userId || req.user?._id;
+        const quote = await quoteSubscription(quoteInputFrom(req.body || {}), { userId });
+        // "Pay per delivery" (cash on delivery): whether this customer may choose it, and what each delivery costs.
+        const { codOffer } = await import('../cod/cod.service.js');
+        quote.cashOnDelivery = await codOffer({ userId, quote });
         res.json({ success: true, quote });
     } catch (err) {
         sendQuoteError(res, err);
@@ -134,6 +153,7 @@ router.post('/create-order', authMiddleware, requireRoles('USER', 'EMPLOYEE'), a
         }
         const { createPendingSubscription } = await import('../subscription/subscriptionCheckout.service.js');
         const expected = b.expectedTotal ?? b.pricing?.totalPrice;
+        const paymentMode = b.paymentMode === 'cod' ? 'cod' : 'prepaid';
         const created = await createPendingSubscription({
             userId,
             input: quoteInputFrom(b),
@@ -141,10 +161,19 @@ router.post('/create-order', authMiddleware, requireRoles('USER', 'EMPLOYEE'), a
             dayAddresses: b.dayAddresses,
             expectedTotal: expected,
             paymentMethod: b.provider === 'mock' ? 'cash' : (b.provider || undefined),
+            paymentMode,
             invoice: { invoiceType: b.invoiceType || 'receipt', companyNip: b.companyNip, companyName: b.companyName, billingEmail: b.billingEmail },
             extra: { specialInstructions: cleanInstructions(b.specialInstructions) }
         });
         subscription = created.subscription;
+
+        // Pay per delivery: nothing to charge now — the subscription is active at once (PRD §8.6).
+        if (paymentMode === 'cod') {
+            const active = await activateCod(subscription);
+            subscription = null; // activated: never delete it below
+            logger.info(`DMB cash-on-delivery subscription ${active.subscriptionId} created, ${created.cod.deliveryCount} deliveries, ${created.cod.total} in cash`);
+            return res.status(201).json({ success: true, cod: true, subscription: { subscriptionId: active.subscriptionId, _id: active._id, status: active.status }, quote: created.quote });
+        }
 
         const { body, provider } = await startSubscriptionPayment({
             userId, subscription, amount: created.quote.totals.total, zoneId: created.quote.zoneId,
@@ -169,8 +198,11 @@ router.post('/create-order', authMiddleware, requireRoles('USER', 'EMPLOYEE'), a
 router.post('/change/preview', authMiddleware, requireRoles('USER', 'EMPLOYEE'), async (req, res) => {
     try {
         const { previewChange } = await import('../subscription/subscriptionCheckout.service.js');
-        const preview = await previewChange({ userId: req.user?.userId || req.user?._id, subscriptionId: req.body?.subscriptionId, type: req.body?.type, input: req.body?.input || {} });
+        const userId = req.user?.userId || req.user?._id;
+        const preview = await previewChange({ userId, subscriptionId: req.body?.subscriptionId, type: req.body?.type, input: req.body?.input || {} });
         delete preview.quoteInput;
+        const { codOffer } = await import('../cod/cod.service.js');
+        preview.quote.cashOnDelivery = await codOffer({ userId, quote: preview.quote });
         res.json({ success: true, preview });
     } catch (err) {
         sendQuoteError(res, err);
@@ -184,8 +216,20 @@ router.post('/change', authMiddleware, requireRoles('USER', 'EMPLOYEE'), async (
     try {
         const b = req.body || {};
         const { createChangeSubscription } = await import('../subscription/subscriptionCheckout.service.js');
-        const created = await createChangeSubscription({ userId, subscriptionId: b.subscriptionId, type: b.type, input: b.input || {}, expectedTotal: b.expectedTotal });
+        const paymentMode = b.paymentMode === 'cod' ? 'cod' : 'prepaid';
+        const created = await createChangeSubscription({ userId, subscriptionId: b.subscriptionId, type: b.type, input: b.input || {}, expectedTotal: b.expectedTotal, paymentMode });
         subscription = created.subscription;
+        if (paymentMode === 'cod') {
+            // Paid per delivery in cash: the change applies right away (the old subscription is shortened on activation).
+            const active = await activateCod(subscription);
+            subscription = null;
+            return res.status(201).json({
+                success: true, cod: true,
+                subscription: { subscriptionId: active.subscriptionId, _id: active._id, status: active.status },
+                quote: created.quote,
+                preview: { changeType: created.preview.changeType, effectiveDate: created.preview.effectiveDate, credit: created.preview.credit }
+            });
+        }
         const { body } = await startSubscriptionPayment({
             userId, subscription, amount: created.quote.totals.total, zoneId: created.quote.zoneId,
             provider: b.provider, returnPath: b.returnPath, cancelPath: b.cancelPath || '/user/profile', language: b.language,

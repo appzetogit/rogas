@@ -16,6 +16,7 @@ import { getCurrentLanguage } from "@/shared/i18n";
 import { usePantryCart } from "./PantryCartContext";
 import { useAddresses, addressLine } from "./amendment/addresses";
 import { SubscribeSheet } from "./amendment/SubscribeSheet";
+import { PayAtDoorBadge } from "./amendment/cod";
 import { useNavigate } from "react-router-dom";
 
 const BACKEND_ORIGIN = API_BASE_URL.replace(/\/api\/?$/, "");
@@ -468,6 +469,7 @@ export function HomeScreen({
             </div>
           )}
         </div>
+        <PayAtDoorBadge order={meal} money={money} className="mb-4" />
 
         {/* Live Tracking CTA when out for delivery */}
         {status === "out_for_delivery" && (

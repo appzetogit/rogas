@@ -30,7 +30,7 @@ import SubscriptionPlansScreen from './components/SubscriptionPlansScreen';
 import useKeyboardOpen from '../../shared/hooks/useKeyboardOpen';
 import VendorServicePage from './components/VendorServicePage';
 import { VendorLegalPage } from './components/VendorLegalPage';
-import VendorHub, { MenuCoverageNudge } from './components/amendment/VendorHub';
+import VendorHub from './components/amendment/VendorHub';
 import HubActivity, { HubEntry } from './components/HubActivity';
 import LegalAcceptanceGate from '../../shared/components/LegalAcceptanceGate';
 // Import DMB Services & Clients
@@ -893,11 +893,6 @@ export default function App() {
             {isDashboardPage && (
               <div className="px-4 md:px-8 pt-3 max-w-5xl w-full">
                 <HubEntry onOpen={() => navigate('/vendor/hub')} />
-              </div>
-            )}
-            {isDashboardPage && profile.vendorType !== 'pantry_shop' && (
-              <div className="px-4 md:px-8 pt-3 max-w-5xl w-full">
-                <MenuCoverageNudge onOpen={() => navigate('/vendor/more/menu-coverage')} />
               </div>
             )}
             <Routes>

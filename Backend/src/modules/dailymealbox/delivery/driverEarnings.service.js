@@ -270,7 +270,9 @@ const claimDrop = async (bundleId, driverId, pay) => {
  * Throws EarningsError RATE_NOT_SET (and alerts admin) when no rate applies; ALREADY_CONFIRMED on a second tap.
  */
 export const settleMealDelivery = async ({ orderId, driverId, method = '' }) => {
-    const order = await DMBDailyOrder.findById(orderId).select('zoneId deliverySlot deliveryDate paymentConfirmed bundleId').lean();
+    const order = await DMBDailyOrder.findById(orderId).select('zoneId deliverySlot deliveryDate paymentConfirmed bundleId paymentMode').lean();
+    // How the customer paid is a fact of the order (cash on delivery or prepaid), not something the app reports.
+    if (order) method = order.paymentMode === 'cod' ? 'CASH' : 'ONLINE';
     if (!order) throw new EarningsError('Order not found', 'NOT_FOUND', 404);
     if (order.paymentConfirmed) throw new EarningsError('Payment already confirmed for this order', 'ALREADY_CONFIRMED');
     const pay = await previewDeliveryEarning({ zoneId: order.zoneId, slotKey: order.deliverySlot, date: order.deliveryDate });

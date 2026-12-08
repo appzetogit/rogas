@@ -19,7 +19,7 @@ import { ProfileView } from "./ProfileView";
 import { MyShiftsView } from "./MyShiftsView";
 import { DemandHeatmapView } from "./DemandHeatmapView";
 import { RoutesView } from "./RoutesView";
-import { Home, Route as RouteIcon, Banknote, User, Package, MapPin, Phone, History, AlertTriangle, LogOut } from "lucide-react";
+import { Home, Route as RouteIcon, Banknote, User, Package, MapPin, Phone, History, AlertTriangle, LogOut, CalendarCheck } from "lucide-react";
 import { useDeliveryStore } from "../store/useDeliveryStore";
 import { useDeliveryNotificationContext } from "../../Food/context/DeliveryNotificationContext";
 import apiClient, { dmbDeliveryAPI, deliveryAPI } from "../../../services/api";
@@ -29,6 +29,7 @@ import { toast } from "sonner";
 import { fetchDeliverySlots, getCachedSlots } from "../../../shared/hooks/useDeliverySlots";
 import { useTranslation } from "react-i18next";
 import LegalAcceptanceGate from "../../../shared/components/LegalAcceptanceGate";
+import ShiftAssignmentPrompt from "../components/ShiftAssignmentPrompt";
 
 const dropBeforeFor = (slotKey) => {
   const def = getCachedSlots().find((x) => x.key === slotKey);
@@ -135,6 +136,8 @@ function NewDeliveryDashboard({ children }) {
           pin: stop.collectionPin || null,
           deliveryPin: stop.deliveryPin || null,
           riderEarning: stop.riderEarning || 0,
+          paymentMethod: !isPickup && Number(stop.codAmountDue) > 0 ? "CASH" : "ONLINE",
+          cashAmount: !isPickup ? Number(stop.codAmountDue) || 0 : 0,
           boxCount: stop.boxCount ?? stop.orderCount ?? 0,
           items: stop.orderCount
             ? [{ id: 1, name: 'Meal Boxes', quantity: stop.orderCount, checked: false }]
@@ -247,7 +250,10 @@ function NewDeliveryDashboard({ children }) {
             type: o.type === 'pantry' ? 'pantry' : 'dmb',
             isFamilyBox: Boolean(o.isFamilyBox),
             setCount: o.setCount || 1,
-            hasColdMeal: Boolean(o.hasColdMeal)
+            hasColdMeal: Boolean(o.hasColdMeal),
+            // Cash on delivery: the exact amount to collect at this door (0 = nothing to collect).
+            paymentMethod: Number(o.codAmountDue) > 0 ? "CASH" : "ONLINE",
+            cashAmount: Number(o.codAmountDue) || 0
           }));
           setOrders(prev => {
             const lockedId = selectedOrderIdRef.current;
@@ -271,7 +277,8 @@ function NewDeliveryDashboard({ children }) {
             stopsCount: res.data.stopsCount || 0,
             deliveryDeadline: res.data.deliveryDeadline || null,
             hasColdMeals: Boolean(res.data.hasColdMeals),
-            coldBagNotice: res.data.coldBagNotice || null
+            coldBagNotice: res.data.coldBagNotice || null,
+            codTotal: Number(res.data.codTotal) || 0
           });
         } else {
           setOrders(prev => {
@@ -636,6 +643,7 @@ function NewDeliveryDashboard({ children }) {
   return (
     <div className="flex h-screen overflow-hidden bg-[#F5F5F0] font-sans relative">
       <LegalAcceptanceGate panel="driver" />
+      <ShiftAssignmentPrompt />
       {/* Sidebar for Desktop */}
       <aside className="hidden md:flex flex-col w-[260px] bg-[#006a5c] text-white h-full flex-shrink-0 shadow-xl z-50">
         <div className="px-6 py-6 flex justify-start pl-8">
@@ -658,6 +666,9 @@ function NewDeliveryDashboard({ children }) {
           </button>
           <button onClick={() => { navigate('/food/delivery/earn'); setCurrentScreen("earnings"); }} className={`w-full flex items-center gap-3 px-4 py-3 rounded-xl text-sm font-semibold transition-all ${currentScreen === "earnings" ? "bg-white text-[#006a5c]" : "text-white/80 hover:bg-white/10 hover:text-white"}`}> 
             <Banknote className="w-5 h-5" /> {tr("Earnings")}
+          </button>
+          <button onClick={() => navigate('/food/delivery/shifts')} className={`w-full flex items-center gap-3 px-4 py-3 rounded-xl text-sm font-semibold transition-all ${location.pathname.includes('/shifts') ? "bg-white text-[#006a5c]" : "text-white/80 hover:bg-white/10 hover:text-white"}`}> 
+            <CalendarCheck className="w-5 h-5" /> {tr("My Shifts")}
           </button>
           <button onClick={() => { navigate('/food/delivery/profile'); setCurrentScreen("profile"); }} className={`w-full flex items-center gap-3 px-4 py-3 rounded-xl text-sm font-semibold transition-all ${["profile", "shifts"].includes(currentScreen) ? "bg-white text-[#006a5c]" : "text-white/80 hover:bg-white/10 hover:text-white"}`}> 
             <User className="w-5 h-5" /> {tr("Profile")}

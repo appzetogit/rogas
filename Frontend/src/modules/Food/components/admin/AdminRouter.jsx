@@ -195,6 +195,7 @@ const DmbPantryReturns = lazy(() => import("@food/pages/admin/dmb/ReportPages").
 const DmbGrowth = lazy(() => import("@food/pages/admin/dmb/ReportPages").then((m) => ({ default: m.GrowthPage })));
 const DmbIntegrations = lazy(() => import("@food/pages/admin/dmb/ReportPages").then((m) => ({ default: m.IntegrationsPage })));
 const DmbSecurity = lazy(() => import("@food/pages/admin/dmb/ReportPages").then((m) => ({ default: m.SecurityPage })));
+const DmbCod = lazy(() => import("@food/pages/admin/dmb/CodPage"));
 
 export default function AdminRouter() {
   return (
@@ -449,6 +450,7 @@ export default function AdminRouter() {
             <Route path="dmb/growth" element={<DmbGrowth />} />
             <Route path="dmb/integrations" element={<DmbIntegrations />} />
             <Route path="dmb/security" element={<DmbSecurity />} />
+            <Route path="dmb/cod" element={<DmbCod />} />
           </Route>
 
           {/* TAXI ADMIN - Placeholder for future implementation */}

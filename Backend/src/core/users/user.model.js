@@ -239,6 +239,15 @@ const userSchema = new mongoose.Schema(
             chargebackAmount: { type: Number, default: 0 },
             debtAmount: { type: Number, default: 0 },
             codBlocked: { type: Boolean, default: false },
+            /** Failed cash deliveries caused by the customer (not home, refused / could not pay, wrong address). */
+            codStrikes: {
+                type: [{ at: { type: Date, default: Date.now }, orderId: mongoose.Schema.Types.ObjectId, reason: String, amount: Number, _id: false }],
+                default: undefined
+            },
+            /** When Customer Service last lifted a COD block: strikes before it no longer count towards a new block. */
+            codStrikesClearedAt: { type: Date, default: null },
+            /** Unpaid value of missed cash deliveries (only while the COD no-show fee is on). Cleared by Customer Service. */
+            codDebt: { type: Number, default: 0, min: 0 },
             subscriptionBlocked: { type: Boolean, default: false },
             escalated: { type: Boolean, default: false },
             flaggedBy: { type: String, default: '' },

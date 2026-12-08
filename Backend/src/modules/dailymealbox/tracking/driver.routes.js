@@ -478,6 +478,7 @@ router.get('/slot-route', authMiddleware, requireRoles('DELIVERY_PARTNER'), asyn
             stops: enriched.stops,
             hasColdMeals: enriched.hasColdMeals,
             coldBagNotice: enriched.coldBagNotice,
+            codTotal: enriched.codTotal,
             totalOrders: orders.length,
             totalVendors: vendorMap.size
         });
@@ -730,6 +731,7 @@ router.get('/my-route', authMiddleware, requireRoles('DELIVERY_PARTNER'), async 
             orders: enriched.orders,
             hasColdMeals: enriched.hasColdMeals,
             coldBagNotice: enriched.coldBagNotice,
+            codTotal: enriched.codTotal,
             totalBoxes: ordersWithPins.length,
             vendorName,
             vendorAddress,
@@ -749,9 +751,13 @@ router.get('/my-route', authMiddleware, requireRoles('DELIVERY_PARTNER'), async 
 // ─── Driver Stats (today) ─────────────────────────────────────────────────
 router.get('/stats', authMiddleware, requireRoles('DELIVERY_PARTNER'), async (req, res) => {
     try {
-        const driver = await FoodDeliveryPartner.findById((req.user.userId || req.user._id))
-            .select('earningsToday deliveriesToday cashBalance rating isOnline currentShift');
-        res.json({ success: true, stats: driver });
+        const driverId = req.user.userId || req.user._id;
+        const driver = await FoodDeliveryPartner.findById(driverId)
+            .select('earningsToday deliveriesToday rating isOnline currentShift').lean();
+        // Cash held = the driver's cash-on-delivery ledger (the old stored counter was never maintained).
+        const { driverCashBalance, cashLimitSetting } = await import('../cod/codCash.service.js');
+        const [cashBalance, cashLimit] = await Promise.all([driverCashBalance(driverId), cashLimitSetting()]);
+        res.json({ success: true, stats: driver ? { ...driver, cashBalance, cashLimit } : driver });
     } catch (err) {
         res.status(400).json({ success: false, message: err.message });
     }
@@ -870,6 +876,8 @@ router.post('/verify-collection-pin', authMiddleware, requireRoles('DELIVERY_PAR
             );
             // Pantry bags in the same pickup go out for delivery too, and the driver is recorded on each bag.
             await markPantryCollected(batch.orderIds, driverId);
+            // Cash on delivery: remind those customers of the amount to have ready.
+            import('../cod/cod.service.js').then((m) => m.remindCashOnTheWay(batch.orderIds.filter((id) => !toHub.has(String(id))))).catch(() => {});
 
             // Notify Vendor
             const io = getIO();
@@ -912,34 +920,46 @@ router.post('/report-pickup-problem', authMiddleware, requireRoles('DELIVERY_PAR
 // ─── Verify Delivery PIN (at customer) ────────────────────────────────────
 router.post('/verify-delivery-pin', authMiddleware, requireRoles('DELIVERY_PARTNER'), async (req, res) => {
     try {
-        const { orderId, pin, deliveryGps } = req.body;
+        const { orderId, pin, deliveryGps, cashCollected } = req.body;
         const result = await verifyDeliveryPin({
             orderId,
             pinEntered: pin,
             driverId: (req.user.userId || req.user._id),
-            deliveryGps
+            deliveryGps,
+            cashCollected
         });
         notifyDriverOfRouteUpdate((req.user.userId || req.user._id));
         res.json({ success: true, ...result });
     } catch (err) {
-        res.status(400).json({ success: false, message: err.message });
+        res.status(err.statusCode === 409 ? 409 : 400).json({ success: false, code: err.code, message: err.message, details: err.details });
     }
 });
 
 // ─── Delivery Photo Upload ────────────────────────────────────────────────
 router.post('/delivery-photo', authMiddleware, requireRoles('DELIVERY_PARTNER'), async (req, res) => {
     try {
-        const { orderId, photoUrl, deliveryGps } = req.body;
+        const { orderId, photoUrl, deliveryGps, cashCollected } = req.body;
         const { confirmDelivery } = await import('../delivery/collectionPin.service.js');
         const order = await confirmDelivery({
             orderId,
             driverId: (req.user.userId || req.user._id),
             method: 'photo',
             deliveryGps,
-            proofPhotoUrl: photoUrl
+            proofPhotoUrl: photoUrl,
+            cashCollected
         });
         notifyDriverOfRouteUpdate((req.user.userId || req.user._id));
         res.json({ success: true, order });
+    } catch (err) {
+        res.status(err.statusCode === 409 ? 409 : 400).json({ success: false, code: err.code, message: err.message, details: err.details });
+    }
+});
+
+// ─── Cash on delivery: the cash this driver holds (ledger), against the cash limit ─────────────────────────
+router.get('/cash', authMiddleware, requireRoles('DELIVERY_PARTNER'), async (req, res) => {
+    try {
+        const { driverCashSummary } = await import('../cod/codCash.service.js');
+        res.json({ success: true, ...(await driverCashSummary(req.user.userId || req.user._id, { limit: req.query.limit })) });
     } catch (err) {
         res.status(400).json({ success: false, message: err.message });
     }

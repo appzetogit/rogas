@@ -8,7 +8,8 @@
  *
  * Every control has one or more typed fields. A value can be set platform-wide or, where `perCity` is true, overridden
  * for one AdminCity. `roles` lists the admin roles (besides SUPER_ADMIN, who can change everything) allowed to edit it.
- * `public: false` keeps a control out of the public config feed.
+ * `public: false` keeps a control out of the public config feed. `retired: true` always reads its defaults (stored values are
+ * ignored) and is neither listed for nor editable by admins.
  */
 
 import { ALL_TYPES as NOTIFICATION_TYPES } from '../notifications/preferences.js';
@@ -29,6 +30,7 @@ export const ACM_GROUPS = {
     integrations: 'Integrations (Gaps H, I, J)',
     marketing: 'Marketing & segments (Gap Y)',
     pricing: 'Pricing (Gap K)',
+    payments: 'Payments — cash on delivery',
     legal: 'Legal & compliance (Gaps G, AC)'
 };
 
@@ -103,7 +105,9 @@ export const ACM_CONTROLS = [
 
     // ─── Addendum 4 — AI, AJ ──────────────────────────────────────────────────────────────────────────────
     { acm: 176, key: 'ecoBadgeVerification', group: 'vendor', label: 'Eco-packaging badge needs admin verification (off = self-declared)', fields: { required: bool(true) }, roles: ['CITY_MANAGER'] },
-    { acm: 177, key: 'weekendDelivery', group: 'slots', label: 'Weekend delivery days open to vendors and customers', fields: { saturday: bool(false), sunday: bool(false) }, perCity: true, roles: ['CITY_MANAGER'] },
+    // Retired: vendors choose the delivery days of each subscription plan themselves, so weekends are always open.
+    // Kept (always open, hidden from admin) so the code that still reads it keeps working.
+    { acm: 177, key: 'weekendDelivery', group: 'slots', label: 'Weekend delivery days open to vendors and customers', fields: { saturday: bool(true), sunday: bool(true) }, perCity: true, roles: ['CITY_MANAGER'], retired: true },
 
     // ─── Addendum 5 — AK ──────────────────────────────────────────────────────────────────────────────────
     { acm: 178, key: 'smartRotation', group: 'rotation', label: 'Smart Rotation (2–5 makers, different kitchen each day)', fields: { enabled: bool(false) }, perCity: true, roles: ['CITY_MANAGER'] },
@@ -141,6 +145,16 @@ export const ACM_CONTROLS = [
         pickupPinHours: num(4, 1, 48, { hint: 'Lifetime of the pickup PIN (PIN 2)' }),
         defaultCapacity: num(50, 1, 1000, { hint: 'Items a hub may hold at once, unless the hub sets its own' }),
         travelSpeedKmh: num(20, 1, 120, { hint: 'Average speed used to check a source driver can reach the hub in time' })
+    }, perCity: true, roles: ['CITY_MANAGER'] },
+
+    // ─── Cash on delivery (PRD §8.6) — one switch per city drives checkout, driver collection and finance together ──
+    { acm: 189, key: 'cashOnDelivery', group: 'payments', label: 'Cash on delivery: subscriptions paid in cash at the door, per delivery (the driver cash limit is set under Delivery Cash Limit)', fields: {
+        enabled: bool(false),
+        subscriptions: { ...bool(true), hint: 'Customers may choose "Pay per delivery" when subscribing. Turning this (or the city switch) off asks current cash subscribers to choose an online payment, with 7 days of grace.' },
+        maxAmountPerDelivery: num(150, 1, 100000, { step: 0.5, hint: 'Highest cash amount one delivery may carry. Plans with a costlier delivery cannot be paid in cash.' }),
+        strikesToBlock: num(2, 1, 10, { hint: 'Failed cash deliveries (customer not home, refused or could not pay) that block cash on delivery for the customer' }),
+        strikeWindowDays: num(60, 1, 365, { hint: 'Strikes older than this many days are not counted' }),
+        noShowFee: { ...bool(false), hint: 'On: the value of a cash delivery the customer missed becomes their debt (they cannot use cash again until Customer Service clears it). Off: only the strike is recorded.' }
     }, perCity: true, roles: ['CITY_MANAGER'] }
 ];
 

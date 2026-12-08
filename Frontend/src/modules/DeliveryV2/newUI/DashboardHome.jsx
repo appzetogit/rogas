@@ -1,6 +1,8 @@
-import { Bell, ShoppingBag, DollarSign, Star, Navigation, Wallet, HeartHandshake, Gift } from "lucide-react";
+import { Bell, ShoppingBag, DollarSign, Star, Navigation, Wallet, HeartHandshake, Gift, CalendarCheck, ChevronRight } from "lucide-react";
 import { useState, useEffect } from "react";
-import { deliveryAPI } from "@food/api";
+import { useNavigate } from "react-router-dom";
+import { deliveryAPI, dmbDeliveryAPI } from "@food/api";
+import { pendingAssignments } from "../components/ShiftAssignmentPrompt";
 import { useTranslation } from "react-i18next";
 import { PromotionBars } from "./PromotionBars";
 import { HubTasks } from "./HubTasks";
@@ -14,7 +16,15 @@ const DashboardHome = ({
 }) => {
   const { t } = useTranslation("driver");
   const { money } = useDriverMoney();
+  const navigate = useNavigate();
   const [addons, setAddons] = useState([]);
+  const [pendingShiftCount, setPendingShiftCount] = useState(0);
+
+  useEffect(() => {
+    dmbDeliveryAPI.getShifts()
+      .then((res) => setPendingShiftCount(pendingAssignments(res?.data?.data?.shifts).length))
+      .catch(() => {});
+  }, []);
 
   useEffect(() => {
     const fetchAddons = async () => {
@@ -86,6 +96,32 @@ const DashboardHome = ({
         </div>
       </div>
     </div>
+
+    {
+      /* Slot assignments: opens My Shifts to accept or decline */
+    }
+    <button
+      onClick={() => navigate("/food/delivery/shifts")}
+      className={`w-full flex items-center justify-between gap-3 p-4 rounded-xl border shadow-sm text-left transition-all active:scale-[0.98] ${pendingShiftCount > 0 ? "bg-amber-50 border-amber-300" : "bg-white border-[#e0e3e0]"}`}
+    >
+      <div className="flex items-center gap-3">
+        <div className="w-10 h-10 rounded-full bg-[#9ef3d7] flex items-center justify-center text-[#00604c] shrink-0">
+          <CalendarCheck className="w-5 h-5" />
+        </div>
+        <div>
+          <p className="text-sm font-bold text-gray-900">{t("My Shifts")}</p>
+          <p className="text-xs text-[#3e4945]">
+            {pendingShiftCount > 0
+              ? t("{{count}} slot assignments waiting for your answer", { count: pendingShiftCount })
+              : t("View and accept your assigned slots")}
+          </p>
+        </div>
+      </div>
+      <div className="flex items-center gap-2 shrink-0">
+        {pendingShiftCount > 0 && <span className="min-w-6 h-6 px-2 rounded-full bg-[#ba1a1a] text-white text-xs font-bold flex items-center justify-center">{pendingShiftCount}</span>}
+        <ChevronRight className="w-5 h-5 text-[#3e4945]" />
+      </div>
+    </button>
 
     {
       /* Summary Stats Bento Grid */
@@ -191,13 +227,24 @@ const DashboardHome = ({
       /* Secondary Info Cards */
     }
     <div className="grid grid-cols-2 gap-3">
-      <div className="bg-white p-4 rounded-xl border border-amber-300/60 shadow-sm flex flex-col gap-2">
-        <Wallet className="w-5 h-5 text-amber-600" />
-        <div>
-          <span className="text-[11px] font-semibold text-[#3e4945] block uppercase tracking-wider">{t("Cash (COD)")}</span>
-          <span className="text-lg font-bold text-gray-900">{money(stats.cashInHand || 0)}</span>
-        </div>
-      </div>
+      {(() => {
+        // Cash held against the admin's cash limit: red from 80%, and at 100% no new cash orders until a deposit.
+        const held = Number(stats.cashInHand) || 0;
+        const limit = Number(stats.cashLimit) || 0;
+        const pct = limit ? held / limit : 0;
+        const tone = pct >= 0.8 ? "border-red-400 bg-red-50" : "border-amber-300/60 bg-white";
+        return (
+          <div className={`p-4 rounded-xl border shadow-sm flex flex-col gap-2 ${tone}`}>
+            <Wallet className={`w-5 h-5 ${pct >= 0.8 ? "text-red-600" : "text-amber-600"}`} />
+            <div>
+              <span className="text-[11px] font-semibold text-[#3e4945] block uppercase tracking-wider">{t("Cash (COD)")}</span>
+              <span className="text-lg font-bold text-gray-900">{money(held)}</span>
+              {limit > 0 && <span className="block text-[11px] text-[#3e4945]">{t("Limit {{limit}}", { limit: money(limit) })}</span>}
+              {limit > 0 && pct >= 1 && <span className="block text-[11px] font-bold text-red-700">{t("Deposit cash to continue receiving cash orders")}</span>}
+            </div>
+          </div>
+        );
+      })()}
 
       <div className="bg-white p-4 rounded-xl border border-[#e0e3e0] shadow-sm flex flex-col gap-2">
         <HeartHandshake className="w-5 h-5 text-[#00604c]" />

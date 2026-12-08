@@ -13,8 +13,10 @@ import tip from './tip.purpose.js';
 import office from './office.purpose.js';
 import driverDeposit from './driverDeposit.purpose.js';
 import oneTimeOrder from './oneTimeOrder.purpose.js';
+import codSwitch from './codSwitch.purpose.js';
 
 const HANDLERS = {
+    cod_switch: codSwitch,
     subscription,
     pantry,
     wallet_topup: walletTopup,

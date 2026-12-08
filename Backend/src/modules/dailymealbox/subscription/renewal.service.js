@@ -23,7 +23,9 @@ export const sendRenewalReminders = async (now = new Date()) => {
             renewedBySubscriptionId: null,
             replacedBySubscriptionId: null,
             cancelRequestedAt: null,
-            source: { $ne: 'office' }
+            source: { $ne: 'office' },
+            // Cash-on-delivery subscriptions renew on their own (cod.service renewCodSubscriptions); they are told if that fails.
+            $nor: [{ paymentMode: 'cod', autoRenew: true, $or: [{ billingCycle: { $in: ['weekly', 'fortnightly', 'monthly'] } }, { billingCycle: null, duration: { $in: ['weekly', 'fortnightly', 'monthly'] } }] }]
         }).select('userId subscriptionId endDate').lean();
         for (const sub of subs) {
             await DMBSubscription.updateOne({ _id: sub._id }, { $set: { renewalReminderSentAt: now } });

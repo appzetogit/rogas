@@ -296,7 +296,8 @@ export const skipDelivery = async ({ subscriptionId, userId, skipDate, reason })
 
     // Credit wallet for skipped day. A company-paid (office) meal is not the employee's money, so nothing is credited.
     const slotCount = sub.deliverySlots && sub.deliverySlots.length > 0 ? sub.deliverySlots.length : 1;
-    const creditAmount = sub.source === 'office' ? 0 : sub.pricing.basePricePerDay * slotCount;
+    // Cash on delivery: nothing was paid in advance, so a skip credits nothing.
+    const creditAmount = sub.source === 'office' || sub.paymentMode === 'cod' ? 0 : sub.pricing.basePricePerDay * slotCount;
     if (creditAmount > 0) {
         await FoodUser.findByIdAndUpdate(userId, {
             $inc: { walletBalance: creditAmount }
@@ -458,12 +459,19 @@ export const resumeSubscription = async (subscriptionId, { userId } = {}) => {
  */
 export const cancelSubscription = async ({ subscriptionId, userId, reason }) => {
     const { localToday, addDays, storageDateStr } = await import('../../../utils/platformTime.js');
-    const current = await DMBSubscription.findOne(findSubQuery(subscriptionId, { userId, status: { $in: ['active', 'paused'] } }));
+    // A cash subscription on payment hold can always be cancelled too (EU law: cancelling is always possible).
+    const current = await DMBSubscription.findOne(findSubQuery(subscriptionId, { userId, status: { $in: ['active', 'paused', 'payment_hold'] } }));
     if (!current) throw new Error('Subscription not found or already cancelled');
     if (current.source === 'office') throw new Error(OFFICE_MANAGED_MESSAGE);
     if (current.cancelRequestedAt) throw new Error('This subscription is already set to end');
 
     const today = localToday();
+    // Cash on delivery: there is no paid period to run out — it ends after the last delivery already locked for preparing.
+    if (current.paymentMode === 'cod') {
+        const { codCancelEnd } = await import('../cod/cod.service.js');
+        const end = await codCancelEnd(current);
+        if (!current.endDate || end < new Date(current.endDate)) current.endDate = end;
+    }
     const atPeriodEnd = current.status === 'active' && current.endDate && new Date(current.endDate) > today;
     let sub;
     let cancellation = { atPeriodEnd: false, endsOn: storageDateStr(today), remainingDeliveries: 0 };
@@ -484,7 +492,7 @@ export const cancelSubscription = async ({ subscriptionId, userId, reason }) => 
     } else {
         sub = await DMBSubscription.findOneAndUpdate(
             { _id: current._id },
-            { status: 'cancelled', cancelledAt: new Date(), cancellationReason: reason || '', autoRenew: false },
+            { status: 'cancelled', cancelledAt: new Date(), cancellationReason: reason || '', autoRenew: false, ...(current.paymentMode === 'cod' ? { endDate: current.endDate } : {}) },
             { new: true }
         );
         // Update user status

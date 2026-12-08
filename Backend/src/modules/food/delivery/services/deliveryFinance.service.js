@@ -73,16 +73,11 @@ export const getDeliveryPartnerWalletEnhanced = async (deliveryPartnerId) => {
         ...(lastDepositAt ? { createdAt: { $gt: new Date(lastDepositAt) } } : {})
     };
 
-    const dmbCashInHandMatchStage = {
-        'dispatch.deliveryPartnerId': partnerId,
-        status: 'delivered',
-        paymentMethod: 'CASH',
-        ...(lastDepositAt ? { createdAt: { $gt: new Date(lastDepositAt) } } : {})
-    };
-
     const { DMBDailyOrder } = await import('../../../dailymealbox/subscription/dmb.dailyOrder.model.js');
+    // DailyMealBox cash on delivery: the driver's cash ledger (collections minus deposits and netting) is the only source.
+    const { driverCashBalance } = await import('../../../dailymealbox/cod/codCash.service.js');
 
-    const [cashCollectedAgg, dmbCashCollectedAgg, dmbEarningsAgg] = await Promise.all([
+    const [cashCollectedAgg, dmbCashHeld, dmbEarningsAgg] = await Promise.all([
         FoodOrder.aggregate([
             { $match: cashInHandMatchStage },
             {
@@ -103,10 +98,7 @@ export const getDeliveryPartnerWalletEnhanced = async (deliveryPartnerId) => {
             },
             { $group: { _id: null, cashCollected: { $sum: { $add: [{ $ifNull: ['$pricing.total', 0] }, { $ifNull: ['$riderEarning', 0] }] } } } }
         ]),
-        DMBDailyOrder.aggregate([
-            { $match: dmbCashInHandMatchStage },
-            { $group: { _id: null, cashCollected: { $sum: { $add: [{ $ifNull: ['$riderEarning', 0] }] } } } }
-        ]),
+        driverCashBalance(partnerId),
         DMBDailyOrder.aggregate([
             { $match: { 'dispatch.deliveryPartnerId': partnerId, status: 'delivered' } },
             { $group: { _id: null, totalEarned: { $sum: { $ifNull: ['$riderEarning', 0] } }, totalTips: { $sum: { $ifNull: ['$driverTip', 0] } } } }
@@ -116,8 +108,8 @@ export const getDeliveryPartnerWalletEnhanced = async (deliveryPartnerId) => {
     const totalEarnedFee = (Number(earningsAgg?.[0]?.totalEarned) || 0) + (Number(dmbEarningsAgg?.[0]?.totalEarned) || 0);
     const totalTips = (Number(earningsAgg?.[0]?.totalTips) || 0) + (Number(dmbEarningsAgg?.[0]?.totalTips) || 0);
     const totalEarned = totalEarnedFee + totalTips;
-    // Cash in hand = COD collected since last deposit (no subtraction needed - already scoped by date)
-    const cashInHand = Math.max(0, (Number(cashCollectedAgg?.[0]?.cashCollected) || 0) + (Number(dmbCashCollectedAgg?.[0]?.cashCollected) || 0));
+    // Cash in hand = legacy food-order COD collected since the last deposit + the DailyMealBox cash ledger balance.
+    const cashInHand = Math.round(Math.max(0, (Number(cashCollectedAgg?.[0]?.cashCollected) || 0) + Math.max(0, Number(dmbCashHeld) || 0)) * 100) / 100;
     const totalBonus = Number(bonusAgg?.[0]?.total) || 0;
     const totalWithdrawn = Number(withdrawalAgg?.[0]?.totalWithdrawn) || 0;
     const pendingWithdrawals = Number(withdrawalAgg?.[0]?.pendingWithdrawals) || 0;
@@ -154,7 +146,7 @@ export const getDeliveryPartnerWalletEnhanced = async (deliveryPartnerId) => {
             amount: w.amount,
             status: w.status === 'pending' ? 'Pending' : (w.status === 'approved' ? 'Completed' : 'Rejected'),
             date: w.createdAt,
-            description: `Withdrawal Request - ${w.paymentMethod}`,
+            description: w.paymentMethod === 'cash_netting' ? 'Cash held settled from earnings' : `Withdrawal Request - ${w.paymentMethod}`,
             payoutMethod: w.paymentMethod
         })),
         ...(depositList || []).map(d => ({
@@ -193,12 +185,24 @@ export const requestDeliveryWithdrawal = async (deliveryPartnerId, payload) => {
 
     if (!amount || amount < 1) throw new ValidationError('Invalid amount');
 
+    // Payout = earnings − cash held (PRD §8.6): cash-on-delivery money the driver still holds is settled from their
+    // earnings first, so it is never paid out to them twice.
+    const { netCashAgainstEarnings } = await import('../../../dailymealbox/cod/codCash.service.js');
+    let netted = 0;
+    try {
+        netted = (await netCashAgainstEarnings({ driverId: deliveryPartnerId, by: { role: 'DELIVERY_PARTNER', id: deliveryPartnerId } })).netted || 0;
+    } catch (err) {
+        throw new ValidationError(err.message);
+    }
+
     const wallet = await getDeliveryPartnerWalletEnhanced(deliveryPartnerId);
     if (amount < wallet.deliveryWithdrawalLimit) {
-        throw new ValidationError(`Minimum withdrawal amount is ₹${wallet.deliveryWithdrawalLimit}`);
+        throw new ValidationError(`Minimum withdrawal amount is ${Number(wallet.deliveryWithdrawalLimit).toFixed(2)}`);
     }
     if (amount > wallet.pocketBalance) {
-        throw new ValidationError('Insufficient balance for this withdrawal');
+        throw new ValidationError(netted > 0
+            ? `${netted.toFixed(2)} of your earnings settled the cash you hold. You can withdraw up to ${Number(wallet.pocketBalance).toFixed(2)}.`
+            : 'Insufficient balance for this withdrawal');
     }
 
     const partner = await FoodDeliveryPartner.findById(deliveryPartnerId).lean();

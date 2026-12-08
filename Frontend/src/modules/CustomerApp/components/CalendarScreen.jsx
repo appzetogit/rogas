@@ -6,6 +6,7 @@ import useDeliverySlots from "../../../shared/hooks/useDeliverySlots";
 import { Trans, useTranslation } from "react-i18next";
 import useMoney from "../../../shared/payments/money";
 import { UpcomingDeliveries } from "./amendment/manage";
+import { PayAtDoorBadge } from "./amendment/cod";
 
 // Get today's date in Asia/Kolkata timezone represented as a Date object at local midnight
 const getISTToday = () => {
@@ -136,7 +137,7 @@ export function CalendarScreen({ onGoBack, onGoToProfile, onShowToast, onGoToPla
         if (subsRes.data?.success) {
           const activeSubs = subsRes.data?.subscriptions || [];
           setHasActiveSub(activeSubs.length > 0);
-          const hasFullWeek = activeSubs.some(sub => sub.deliveryDays === 'full_week');
+          const hasFullWeek = activeSubs.some(sub => sub.deliveryDays === 'full_week' || (sub.deliveryDays === 'custom' && (sub.deliveryDaysList || []).includes(0)));
           setHasFullWeekSub(hasFullWeek);
         }
         setSubsFetched(true);
@@ -703,6 +704,7 @@ export function CalendarScreen({ onGoBack, onGoToProfile, onShowToast, onGoToPla
                             <h3 className={`text-base font-bold text-on-surface leading-snug ${m.status === "skipped" ? "line-through opacity-50" : ""}`}>
                               {m.mealName}
                             </h3>
+                            <PayAtDoorBadge order={m.order} money={money} className="mt-1" />
 
                             {/* Dynamic Status Badges */}
                             {m.status === "skipped" ? (

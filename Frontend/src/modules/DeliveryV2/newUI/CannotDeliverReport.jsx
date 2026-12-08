@@ -8,6 +8,7 @@ const REASON_LABELS = {
   no_one_home: tKey("No one home"),
   wrong_address: tKey("Wrong address"),
   customer_refused: tKey("Customer refused"),
+  could_not_pay: tKey("Customer could not pay"),
   access_issue: tKey("Access issues (Gated/Code)"),
   other: tKey("Other"),
 };
@@ -26,6 +27,8 @@ const DISPOSITIONS = {
 const CannotDeliverReport = ({ order, onGoBack, onSubmitFailure }) => {
   const { t } = useTranslation("driver");
   const isPantry = order?.type === "pantry";
+  // "Customer could not pay" only applies to a cash-on-delivery stop.
+  const isCash = order?.paymentMethod === "CASH" && Number(order?.cashAmount) > 0;
   const [options, setOptions] = useState({ reasons: Object.keys(REASON_LABELS), dispositions: Object.keys(DISPOSITIONS) });
   const [reason, setReason] = useState("no_one_home");
   const [disposition, setDisposition] = useState("held_by_driver");
@@ -102,7 +105,7 @@ const CannotDeliverReport = ({ order, onGoBack, onSubmitFailure }) => {
       <section className="space-y-2">
         <h3 className="text-xs font-bold text-[#3e4945] uppercase tracking-widest px-1">{t("SELECT REASON")}</h3>
         <div className="bg-white border border-[#bec9c3] rounded-xl overflow-hidden divide-y divide-[#bec9c3]/50">
-          {options.reasons.filter((r) => REASON_LABELS[r]).map((r) => (
+          {options.reasons.filter((r) => REASON_LABELS[r] && (r !== "could_not_pay" || isCash)).map((r) => (
             <label key={r} className="flex items-center justify-between w-full p-4 cursor-pointer hover:bg-gray-50 transition-colors select-none">
               <span className="text-sm font-bold text-gray-900">{t(REASON_LABELS[r])}</span>
               <input type="radio" name="fail_reason" checked={reason === r} onChange={() => setReason(r)} className="w-5 h-5 text-[#00604c] focus:ring-[#00604c]" />

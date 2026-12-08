@@ -7,6 +7,7 @@ import useMoney from "../../../shared/payments/money";
 import { getCurrentLanguage } from "@/shared/i18n";
 import { useNavigate } from "react-router-dom";
 import { SubscriptionActions, UpcomingDeliveries } from "./amendment/manage";
+import { CodSubscriptionPanel } from "./amendment/codPanel";
 
 export function SubscriptionDetailsScreen({ onGoBack, onGoToPlans, onShowNotificationToast }) {
   const { t } = useTranslation("customer");
@@ -194,6 +195,8 @@ export function SubscriptionDetailsScreen({ onGoBack, onGoToPlans, onShowNotific
         return "bg-amber-50 text-amber-700 border-amber-200/50";
       case "cancelled":
         return "bg-red-50 text-brand-red border-red-200/50";
+      case "payment_hold":
+        return "bg-red-50 text-brand-red border-red-200/50";
       case "expired":
         return "bg-gray-100 text-gray-500 border-gray-200";
       default:
@@ -246,6 +249,8 @@ export function SubscriptionDetailsScreen({ onGoBack, onGoToPlans, onShowNotific
         return t("Cancelled");
       case "expired":
         return t("Expired");
+      case "payment_hold":
+        return t("On hold — payment needed");
       case "pending_payment":
         return t("Pending Payment");
       default:
@@ -315,6 +320,8 @@ export function SubscriptionDetailsScreen({ onGoBack, onGoToPlans, onShowNotific
               const durationLabel = sub.duration ? sub.duration.charAt(0).toUpperCase() + sub.duration.slice(1) : "Weekly";
               // Bought by the employee's company: the office manages (cancels, changes) it, and its price is the company's.
               const paidByCompany = sub.source === "office";
+              // Cash on delivery: paid at the door per delivery — receipts per delivery instead of a period invoice.
+              const isCod = sub.paymentMode === "cod";
               const mealList = (sub.meals && sub.meals.length > 0) 
                 ? sub.meals.map(m => `${m.mealPlanId?.name || "Meal Plan"} x${m.quantity || 1}`).join(", ") 
                 : (sub.mealPlanId?.name || "Standard Plan");
@@ -363,7 +370,10 @@ export function SubscriptionDetailsScreen({ onGoBack, onGoToPlans, onShowNotific
                           : (sub.deliverySlot ? slotName(sub.deliverySlot) : "")}
                       </span>
                       <span className="text-[11px] text-on-surface-variant block">
-                        {sub.deliveryDays === "mon_fri" ? t("Monday - Friday") : t("Full Week")}
+                        {sub.deliveryDays === "mon_fri" ? t("Monday - Friday")
+                          : sub.deliveryDays === "custom" && sub.deliveryDaysList?.length
+                            ? [...sub.deliveryDaysList].sort((a, b) => ((a + 6) % 7) - ((b + 6) % 7)).map((d) => new Date(Date.UTC(2024, 0, 7 + Number(d))).toLocaleDateString(getCurrentLanguage(), { weekday: "short", timeZone: "UTC" })).join(", ")
+                            : t("Full Week")}
                       </span>
                     </div>
 
@@ -380,6 +390,11 @@ export function SubscriptionDetailsScreen({ onGoBack, onGoToPlans, onShowNotific
                       <div className="space-y-0.5 text-right">
                         <span className="text-[10px] text-[#6e7a74] uppercase tracking-wider block font-bold">{t("Amount Paid")}</span>
                         <span className="text-[12px] font-bold text-primary block mt-1">{t("Paid by your company")}</span>
+                      </div>
+                    ) : isCod ? (
+                      <div className="space-y-0.5 text-right">
+                        <span className="text-[10px] text-[#6e7a74] uppercase tracking-wider block font-bold">{t("Payment")}</span>
+                        <span className="text-[12px] font-bold text-amber-700 block mt-1">{t("Pay per delivery in cash")}</span>
                       </div>
                     ) : (
                       <div className="space-y-0.5 text-right">
@@ -482,8 +497,9 @@ export function SubscriptionDetailsScreen({ onGoBack, onGoToPlans, onShowNotific
                       )}
                       {openUpcoming === sub._id && <UpcomingDeliveries subscriptionId={sub._id} onShowToast={onShowNotificationToast} />}
                     </div>
+                    {isCod && <CodSubscriptionPanel subscription={sub} onShowToast={onShowNotificationToast} />}
                     {/* The company's invoice for a company-paid plan is in the office panel, not the employee's app. */}
-                    {!paidByCompany && (
+                    {!paidByCompany && !isCod && (
                       <button
                         onClick={() => handleDownloadInvoice(sub)}
                         disabled={downloadingId === sub._id}

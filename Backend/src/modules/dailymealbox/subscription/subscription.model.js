@@ -78,7 +78,9 @@ const subscriptionSchema = new mongoose.Schema(
         },
         status: {
             type: String,
-            enum: ['active', 'paused', 'cancelled', 'pending_payment', 'expired'],
+            // payment_hold: cash on delivery stopped (customer blocked after strikes, or COD switched off for the city after
+            // its grace period) — nothing is delivered until the customer pays online for the rest of the period.
+            enum: ['active', 'paused', 'cancelled', 'pending_payment', 'expired', 'payment_hold'],
             default: 'pending_payment',
             index: true
         },
@@ -142,6 +144,36 @@ const subscriptionSchema = new mongoose.Schema(
             // 'razorpay' only for subscriptions paid before it was removed. Set to the real provider when payment starts.
             enum: ['przelewy24', 'stripe', 'cash', 'wallet', 'razorpay']
         },
+        /**
+         * prepaid: the period is paid upfront online. cod: "Pay per delivery" — nothing is charged at checkout, every
+         * delivery is paid in cash at the door (DMBDailyOrder.cod.amountDue). Kept apart from paymentMethod, which also
+         * holds the development "mock" provider as 'cash'.
+         */
+        paymentMode: { type: String, enum: ['prepaid', 'cod'], default: 'prepaid', index: true },
+        /** COD: the one-time platform fee is collected with the first delivery; orderId is the delivery carrying it. */
+        codPlatformFee: {
+            amount: { type: Number, default: 0, min: 0 },
+            orderId: { type: mongoose.Schema.Types.ObjectId, ref: 'DMBDailyOrder', default: null },
+            collected: { type: Boolean, default: false }
+        },
+        /** Why a COD subscription is on hold (cod_blocked | cod_disabled), and the grace period before a city switch-off holds it. */
+        paymentHold: {
+            reason: { type: String, enum: ['cod_blocked', 'cod_disabled', null], default: null },
+            at: { type: Date, default: null },
+            graceUntil: { type: Date, default: null }
+        },
+        /** A COD subscription switched to online payment: deliveries from `boundary` were paid by payment `txId` (its receipt). */
+        codSwitch: {
+            txId: { type: String, default: '' },
+            at: { type: Date, default: null },
+            boundary: { type: Date, default: null },
+            amount: { type: Number, default: 0 },
+            deliveries: { type: Number, default: 0 },
+            lines: { type: mongoose.Schema.Types.Mixed, default: undefined },
+            platformFee: { type: Number, default: 0 }
+        },
+        /** COD auto-renewal could not create the next period; the customer was told once. */
+        codRenewalNoticeAt: { type: Date, default: null },
 
         // ─── Skip Management (PRD ACM-13) ─────────────────────────────────────
         skipsUsedThisMonth: { type: Number, default: 0, min: 0 },

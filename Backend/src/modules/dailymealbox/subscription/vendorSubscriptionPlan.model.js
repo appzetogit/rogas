@@ -72,11 +72,14 @@ const vendorSubscriptionPlanSchema = new mongoose.Schema(
             default: 0,
             min: 0
         },
+        /** mon_fri / full_week presets, or 'custom' = exactly the days in deliveryDaysList (chosen by the vendor). */
         deliveryDays: {
             type: String,
-            enum: ['mon_fri', 'full_week'],
+            enum: ['mon_fri', 'full_week', 'custom'],
             default: 'full_week'
         },
+        /** JS weekdays (0 = Sun … 6 = Sat) the plan delivers on; always filled for vendor plans (see vendorPlans.service). */
+        deliveryDaysList: { type: [Number], default: undefined },
         applyFoodVatOnMenu: {
             type: Boolean,
             default: false

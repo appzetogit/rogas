@@ -1002,9 +1002,9 @@ export async function getTransactionReport(query = {}) {
 
         // A payment points to its subscription by the business id (e.g. DMB-SUB-123456789), not by the database id.
         const subIds = payments.map((x) => x.refs?.subscriptionId).filter(Boolean).map(String);
-        const subs = await DMBSubscription.find({ subscriptionId: { $in: subIds } }).select('subscriptionId vendorId quote.totals pricing').populate('vendorId', 'restaurantName').lean();
+        const subs = await DMBSubscription.find({ subscriptionId: { $in: subIds } }).select('subscriptionId vendorId quote.totals pricing codSwitch').populate('vendorId', 'restaurantName').lean();
         const subById = new Map(subs.map((x) => [String(x.subscriptionId), x]));
-        const PURPOSE_LABEL = { subscription: 'Subscription', pantry: 'Pantry box', wallet_topup: 'Wallet top-up', tip: 'Driver tip', office: 'Office payment', driver_deposit: 'Driver cash deposit', one_time_order: 'Single meal' };
+        const PURPOSE_LABEL = { subscription: 'Subscription', pantry: 'Pantry box', wallet_topup: 'Wallet top-up', tip: 'Driver tip', office: 'Office payment', driver_deposit: 'Driver cash deposit', one_time_order: 'Single meal', cod_switch: 'Cash subscription paid online' };
 
         for (const pay of payments) {
             const sub = subById.get(String(pay.refs?.subscriptionId || ''));
@@ -1013,7 +1013,11 @@ export async function getTransactionReport(query = {}) {
             if (restaurantIds && !(sub?.vendorId?._id && restaurantIds.some((r) => String(r) === String(sub.vendorId._id)))) continue;
             const amount = (pay.amountMinor || 0) / 100;
             const refunded = (pay.refundedMinor || 0) / 100;
-            const totals = sub?.quote?.totals || {};
+            // A cash subscription paid online for the rest of its period: its own breakdown, not the whole period's quote.
+            const switchLines = pay.purpose === 'cod_switch' && sub?.codSwitch?.txId === pay.publicId ? (sub.codSwitch.lines || {}) : null;
+            const totals = switchLines
+                ? { foodGross: switchLines.food, food: switchLines.food, discount: 0, foodVat: switchLines.foodVat, deliveryVat: switchLines.deliveryVat, delivery: switchLines.delivery, platformFee: sub.codSwitch.platformFee }
+                : pay.purpose === 'cod_switch' ? {} : (sub?.quote?.totals || {});
             transactions.push({
                 id: pay._id,
                 orderId: pay.publicId,
@@ -1035,6 +1039,38 @@ export async function getTransactionReport(query = {}) {
             });
             if (pay.status === 'paid' || pay.status === 'partially_refunded') completedTransaction += amount - refunded;
             if (refunded > 0) refundedTransaction += refunded;
+        }
+
+        // Cash on delivery: every delivery whose cash the driver collected is a payment of its own (dated when collected).
+        const { DMBDailyOrder } = await import('../../../dailymealbox/subscription/dmb.dailyOrder.model.js');
+        const codMatch = { 'cod.collected': true };
+        if (match.createdAt) codMatch['cod.collectedAt'] = match.createdAt;
+        if (search) codMatch.orderId = { $regex: new RegExp(String(search).trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&'), 'i') };
+        if (restaurantIds) codMatch.vendorId = { $in: restaurantIds };
+        const cashOrders = await DMBDailyOrder.find(codMatch).sort({ 'cod.collectedAt': -1 }).limit(5000)
+            .select('orderId vendorId userId pricing cod').populate('vendorId', 'restaurantName').populate('userId', 'name').lean();
+        for (const o of cashOrders) {
+            const amount = Math.round((o.cod?.amountDue || 0) * 100) / 100;
+            transactions.push({
+                id: o._id,
+                orderId: o.orderId,
+                restaurant: o.vendorId?.restaurantName || 'Cash on delivery',
+                customerName: o.userId?.name || 'Guest',
+                totalItemAmount: Number(o.pricing?.foodCost || 0),
+                itemDiscount: 0,
+                couponDiscount: 0,
+                referralDiscount: 0,
+                discountedAmount: Number(o.pricing?.foodCost || 0),
+                vatTax: (Number(o.pricing?.foodVatAmount) || 0) + (Number(o.pricing?.deliveryVatAmount) || 0),
+                deliveryCharge: Number(o.pricing?.deliveryFee || 0),
+                platformFee: Number(o.cod?.platformFee || 0),
+                orderAmount: amount,
+                currency: o.pricing?.currency || 'PLN',
+                type: 'Cash on delivery',
+                createdAt: o.cod?.collectedAt,
+                status: 'captured'
+            });
+            completedTransaction += amount;
         }
         transactions.sort((a, b) => new Date(b.createdAt || 0) - new Date(a.createdAt || 0));
     } catch (err) {

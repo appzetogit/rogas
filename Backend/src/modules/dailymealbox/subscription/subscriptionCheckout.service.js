@@ -64,12 +64,22 @@ const assertNotBlocked = async (userId) => {
 /**
  * Validates and creates a pending_payment subscription from a quote request.
  * params: { userId, input (quote input), deliveryAddress, dayAddresses: [{ day, address|addressId }],
- *           expectedTotal, paymentMethod, invoice: { invoiceType, companyNip, companyName, billingEmail }, extra }
+ *           expectedTotal, paymentMethod, paymentMode ('prepaid' | 'cod'), invoice: { invoiceType, companyNip, companyName, billingEmail }, extra }
+ * With paymentMode 'cod' (pay per delivery in cash) the customer must be eligible (cod.service codOffer) and expectedTotal
+ * is the sum of the per-delivery cash amounts they saw. The caller activates it right away — nothing is paid upfront.
  */
-export const createPendingSubscription = async ({ userId, input, deliveryAddress, dayAddresses, expectedTotal, paymentMethod, invoice = {}, extra = {} }) => {
+export const createPendingSubscription = async ({ userId, input, deliveryAddress, dayAddresses, expectedTotal, paymentMethod, paymentMode = 'prepaid', invoice = {}, extra = {} }) => {
     const user = await assertNotBlocked(userId);
     const quote = await quoteSubscription(input, { userId });
-    if (expectedTotal !== undefined && expectedTotal !== null && Math.abs(Number(expectedTotal) - quote.totals.total) > 0.01) {
+    let cod = null;
+    if (paymentMode === 'cod') {
+        const { codOffer } = await import('../cod/cod.service.js');
+        cod = await codOffer({ userId, quote });
+        quote.cashOnDelivery = cod;
+        if (!cod.available) throw new QuoteError(cod.message || 'Cash on delivery is not available', cod.code || 'COD_UNAVAILABLE', 403);
+    }
+    const payable = cod ? cod.total : quote.totals.total;
+    if (expectedTotal !== undefined && expectedTotal !== null && Math.abs(Number(expectedTotal) - payable) > 0.01) {
         const err = new QuoteError('The price has changed. Please review the new total and confirm again.', 'PRICE_CHANGED', 409);
         err.quote = quote;
         throw err;
@@ -109,7 +119,9 @@ export const createPendingSubscription = async ({ userId, input, deliveryAddress
         ...fields,
         deliveryAddress: address,
         dayAddresses: perDay?.length ? perDay : undefined,
-        paymentMethod: paymentMethod || undefined,
+        paymentMethod: cod ? 'cash' : (paymentMethod || undefined),
+        paymentMode: cod ? 'cod' : 'prepaid',
+        ...(cod ? { codPlatformFee: { amount: cod.platformFee, orderId: null, collected: false } } : {}),
         invoiceType: invoice.invoiceType === 'vat' ? 'b2b_vat' : (invoice.invoiceType === 'simple' ? 'receipt' : (invoice.invoiceType || 'receipt')),
         companyNip: invoice.companyNip || '',
         companyName: invoice.companyName || '',
@@ -117,7 +129,7 @@ export const createPendingSubscription = async ({ userId, input, deliveryAddress
         status: 'pending_payment',
         ...extra
     });
-    return { subscription: sub, quote };
+    return { subscription: sub, quote, cod };
 };
 
 // ─── Gap S: change flows ───────────────────────────────────────────────────────────────────────────────
@@ -136,6 +148,11 @@ export const unusedValue = async (sub, from) => {
     const { listSlots } = await import('../deliverySlot/deliverySlot.service.js');
     const { holidaySetForZone } = await import('../platform/holiday.service.js');
     if (!sub.endDate || from >= new Date(sub.endDate)) return { amount: 0, deliveries: 0 };
+    // Cash on delivery: nothing was paid in advance, so nothing is unused.
+    if (sub.paymentMode === 'cod') return { amount: 0, deliveries: 0 };
+    // Switched from cash to online: only the deliveries from the switch date on were prepaid.
+    if (sub.codSwitch?.boundary && from < new Date(sub.codSwitch.boundary)) from = new Date(sub.codSwitch.boundary);
+    if (from >= new Date(sub.endDate)) return { amount: 0, deliveries: 0 };
     const slotDefs = await listSlots();
     const holidays = await holidaySetForZone(sub.zoneId);
     const skipped = new Set((await DMBDailyOrder.find({ subscriptionId: sub._id, deliveryDate: { $gte: from }, status: 'skipped' }).select('deliveryDate deliverySlot').lean())
@@ -268,16 +285,17 @@ export const previewChange = async ({ userId, subscriptionId, type, input = {} }
 };
 
 /** Creates the replacement subscription (pending payment). The old one changes only after payment (applyPendingChange). */
-export const createChangeSubscription = async ({ userId, subscriptionId, type, input = {}, expectedTotal, paymentMethod }) => {
+export const createChangeSubscription = async ({ userId, subscriptionId, type, input = {}, expectedTotal, paymentMethod, paymentMode = 'prepaid' }) => {
     const preview = await previewChange({ userId, subscriptionId, type, input });
     const old = await findOwned(userId, subscriptionId);
-    const { subscription, quote } = await createPendingSubscription({
+    const { subscription, quote, cod } = await createPendingSubscription({
         userId,
         input: preview.quoteInput,
         deliveryAddress: old.deliveryAddress?.addressId ? String(old.deliveryAddress.addressId) : old.deliveryAddress?.toObject?.() || old.deliveryAddress,
         dayAddresses: preview.changeType === 'add_slot' ? undefined : (old.dayAddresses || []).map((d) => ({ day: d.day, addressId: d.addressId ? String(d.addressId) : undefined, address: d.address })),
         expectedTotal,
         paymentMethod,
+        paymentMode,
         invoice: { invoiceType: old.invoiceType, companyNip: old.companyNip, companyName: old.companyName, billingEmail: old.billingEmail },
         extra: {
             changeType: preview.changeType,
@@ -286,7 +304,7 @@ export const createChangeSubscription = async ({ userId, subscriptionId, type, i
             userPreferencesCarryOver: true
         }
     });
-    return { subscription, quote, preview };
+    return { subscription, quote, preview, cod };
 };
 
 /**
@@ -327,7 +345,7 @@ export const applyPendingChange = async (newSub) => {
 /** Job: subscriptions whose end date has passed become "expired" (cancelAt-ended ones become "cancelled"). */
 export const expireEndedSubscriptions = async (now = new Date()) => {
     const today = localToday(now);
-    const ended = await DMBSubscription.find({ status: { $in: ['active', 'paused'] }, endDate: { $ne: null, $lte: today } });
+    const ended = await DMBSubscription.find({ status: { $in: ['active', 'paused', 'payment_hold'] }, endDate: { $ne: null, $lte: today } });
     let expired = 0;
     for (const sub of ended) {
         // Customer-cancelled subscriptions end as "cancelled" (not "expired") once their paid period is over.

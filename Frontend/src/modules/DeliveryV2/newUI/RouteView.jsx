@@ -106,6 +106,13 @@ const RouteView = ({
                     <p className="text-[13px] font-bold">{t("Cold meals in today's route — use insulated bag")}</p>
                 </div>
             )}
+            {/* Cash on delivery: the cash still to collect on this route */}
+            {Number(routeMetadata?.codTotal) > 0 && (
+                <div className="flex items-center justify-between gap-3 rounded-2xl border border-amber-300 bg-amber-50 px-4 py-3 text-amber-900">
+                    <span className="flex items-center gap-2 text-[13px] font-bold"><span className="text-xl">💵</span>{t("Cash to collect on this route")}</span>
+                    <span className="text-[15px] font-extrabold">{money(routeMetadata.codTotal)}</span>
+                </div>
+            )}
             {/* Route Info Bento Grid */}
             <div className="grid grid-cols-2 gap-3">
                 {/* Vendor and Slot details */}
@@ -175,6 +182,9 @@ const RouteView = ({
                             </div>
                             <h2 className="text-lg font-bold text-gray-900 leading-tight">{currentStop?.name || t("No Name")}</h2>
                             {currentStop?.isFamilyBox && <p className="text-[11px] font-bold text-violet-700 mt-0.5">{t("Family Box × {{n}} sets", { n: currentStop.setCount || 1 })}</p>}
+                            {!isPickupStop(currentStop) && Number(currentStop?.codAmountDue) > 0 && (
+                                <p className="inline-block mt-1 text-[11px] font-bold px-2 py-0.5 rounded-full bg-amber-100 text-amber-800">{t("Cash {{amount}}", { amount: money(currentStop.codAmountDue) })}</p>
+                            )}
                             <p className="text-xs text-[#5d5f5b] mt-0.5">{currentStop?.address || t("No Address")}</p>
                         </div>
 
@@ -263,6 +273,7 @@ const RouteView = ({
                                     {Number(stop.boxCount) > 0 && <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-[#1F7A63]/10 text-[#1F7A63]">{t("{{n}} meal box(es)", { n: stop.boxCount })}</span>}
                                     {stop.isFamilyBox && <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-violet-100 text-violet-800">{t("Family Box × {{n}} sets", { n: stop.setCount || 1 })}</span>}
                                     {stop.hasColdMeal && <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-sky-100 text-sky-800">{t("❄️ Cold")}</span>}
+                                    {!pickup && Number(stop.codAmountDue) > 0 && <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-100 text-amber-800">{t("Cash {{amount}}", { amount: money(stop.codAmountDue) })}</span>}
                                 </div>
                                 {phone && (
                                     <a href={`tel:${phone}`} className="inline-block mt-2 text-[11px] font-bold text-[#1F7A63] hover:underline">📞 {stop.phone}</a>

@@ -302,6 +302,7 @@ export function RegisterFormScreen({ phone: initialPhone, onContinue, onBack }) 
   const [accountNumber, setAccountNumber] = useState('');
   const [ownerIdFile, setOwnerIdFile] = useState(null);
   const [ownerIdFileName, setOwnerIdFileName] = useState('');
+  // Vendors cook for every enabled slot, so onboarding does not ask; all enabled slots are sent with the signup.
   const [mealSlots, setMealSlots] = useState([]);
   const [vendorTimings, setVendorTimings] = useState(null);
 
@@ -573,10 +574,6 @@ export function RegisterFormScreen({ phone: initialPhone, onContinue, onBack }) 
     }
     if (!ownerIdFileName) {
       alert(tr("Please upload Owner ID (Aadhaar/Passport)!"));
-      return;
-    }
-    if (mealSlots.length === 0) {
-      alert(tr("Please select at least one meal slot!"));
       return;
     }
     onContinue({
@@ -1024,52 +1021,6 @@ export function RegisterFormScreen({ phone: initialPhone, onContinue, onBack }) 
               </label>
             </div>
 
-            <div className="space-y-2 pt-2">
-              <label className="text-[10px] text-outline uppercase font-semibold tracking-wider flex items-center gap-1.5">
-                <Clock className="text-[14px]" />
-                {tr("WHICH MEAL SLOTS WILL YOU OFFER?")}
-              </label>
-              <p className="text-[11px] text-outline">
-                {tr("Select one or more meal slots. (Timings are set by admin)")}
-              </p>
-              <div className="mt-2 flex flex-col gap-3">
-                {(vendorTimings?.slots || []).filter((sl) => sl.isEnabled).map((slotDef) => {
-                   const slot = slotDef.key
-                   const active = mealSlots.includes(slot)
-                   const t = slotDef
-                   const labelStr = `${slotDef.icon || ''} ${slotDef.name}`.trim()
-                   
-                   const formatTime = (time24) => {
-                      if (!time24) return '';
-                      const [h, m] = time24.split(':');
-                      let hours = parseInt(h, 10);
-                      const ampm = hours >= 12 ? 'PM' : 'AM';
-                      hours = hours % 12 || 12;
-                      return `${hours.toString().padStart(2, '0')}:${m} ${ampm}`;
-                   };
-
-                   const timeRange = (t && t.startTime && t.endTime) ? `${formatTime(t.startTime)} - ${formatTime(t.endTime)}` : ''
-                   return (
-                     <label key={slot} className="flex items-center gap-3 cursor-pointer">
-                       <input
-                         type="checkbox"
-                         checked={active}
-                         onChange={() => {
-                           if (active) {
-                             setMealSlots(mealSlots.filter((s) => s !== slot));
-                           } else {
-                             setMealSlots([...mealSlots, slot]);
-                           }
-                         }}
-                         className="rounded border-outline-variant text-primary focus:ring-primary w-4 h-4"
-                       />
-                       <span className="font-semibold text-[13px] text-on-surface">{labelStr}</span>
-                       {timeRange && <span className="text-outline text-[11px]">({timeRange})</span>}
-                     </label>
-                   )
-                })}
-              </div>
-            </div>
           </div>
 
           <div className="mt-10">

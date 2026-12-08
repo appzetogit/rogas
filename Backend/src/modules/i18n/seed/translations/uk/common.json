@@ -34,6 +34,9 @@
  "Cancel": "Скасувати",
  "Cancelled": "Скасовано",
  "Card, Apple Pay, Google Pay": "Картка, Apple Pay, Google Pay",
+ "Cash on delivery has ended in your area. Pay online to keep receiving your meals.": "Оплату готівкою під час доставки у вашому районі припинено. Оплатіть онлайн, щоб і далі отримувати страви.",
+ "Cash on delivery is ending in your area. Switch to online payment by {{date}} to keep your meals coming.": "Оплата готівкою під час доставки у вашому районі незабаром припиниться. Перейдіть на онлайн-оплату до {{date}}, щоб доставки тривали.",
+ "Cash on delivery is no longer available on your account. Pay online to keep receiving your meals.": "Оплата готівкою під час доставки для вашого облікового запису більше недоступна. Оплатіть онлайн, щоб і далі отримувати страви.",
  "Category": "Категорія",
  "Change": "Змінити",
  "Change Language": "Змінити мову",
@@ -180,7 +183,6 @@
  "Payment expired": "Термін платежу минув",
  "Payment failed": "Платіж не виконано",
  "Payment method": "Спосіб оплати",
- "Payment Method": "Спосіб оплати",
  "Payment received": "Платіж отримано",
  "Pending": "Очікує",
  "Personal emergency": "Особисті обставини",
@@ -285,5 +287,6 @@
  "Welcome, {{newName}}!": "Ласкаво просимо, {{newName}}!",
  "Withdrawal Requests": "Запити на виведення коштів",
  "You have not been charged. You can try again.": "Кошти не списано. Ви можете спробувати ще раз.",
- "Your account is deactivated. Please contact support.": "Ваш акаунт деактивовано. Зверніться до служби підтримки."
+ "Your account is deactivated. Please contact support.": "Ваш акаунт деактивовано. Зверніться до служби підтримки.",
+ "Your meals are on hold": "Ваші доставки призупинено"
 }

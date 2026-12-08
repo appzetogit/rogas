@@ -1324,8 +1324,11 @@ export const dmbDeliveryAPI = {
   /** Updated: accepts vendorId and slot for the new direct-to-vendor flow */
   verifyCollectionPin: (pin, collectionGps = null, vendorId = null, slot = null) =>
     deliveryClient.post("/dmb/driver/verify-collection-pin", { pin, collectionGps, vendorId, slot }),
-  verifyDeliveryPin: (orderId, pin, deliveryGps = null) => deliveryClient.post("/dmb/driver/verify-delivery-pin", { orderId, pin, deliveryGps }),
-  uploadDeliveryPhoto: (orderId, photoUrl, deliveryGps = null) => deliveryClient.post("/dmb/driver/delivery-photo", { orderId, photoUrl, deliveryGps }),
+  /** cashCollected: for a cash-on-delivery stop, the exact amount the driver confirmed collecting ("Cash collected"). */
+  verifyDeliveryPin: (orderId, pin, deliveryGps = null, cashCollected = undefined) => deliveryClient.post("/dmb/driver/verify-delivery-pin", { orderId, pin, deliveryGps, cashCollected }),
+  uploadDeliveryPhoto: (orderId, photoUrl, deliveryGps = null, cashCollected = undefined) => deliveryClient.post("/dmb/driver/delivery-photo", { orderId, photoUrl, deliveryGps, cashCollected }),
+  /** Cash on delivery: the cash this driver holds (ledger), the cash limit and the history. */
+  getCash: () => deliveryClient.get("/dmb/driver/cash"),
   confirmPayment: (orderId, method) => deliveryClient.post("/dmb/driver/confirm-payment", { orderId, method }),
   getDashboardStats: () => deliveryClient.get("/food/delivery/dashboard-stats"),
   updateLocation: (lat, lng, heading = 0, speed = 0) => deliveryClient.post("/dmb/driver/location", { lat, lng, heading, speed }),
@@ -2157,6 +2160,11 @@ export const dmbCustomerAPI = {
   getMySubscriptions: (status) => userClient.get("/dmb/subscriptions/my", { params: status ? { status } : {} }),
   /** The real invoice / receipt PDF of a paid subscription, built by the server from what was charged. */
   downloadInvoice: (subscriptionId) => userClient.get(`/food/user/invoices/${subscriptionId}/download`, { responseType: "blob" }),
+  // Cash on delivery ("Pay per delivery")
+  codSwitchPreview: (subscriptionId) => userClient.get(`/dmb/cod/subscriptions/${subscriptionId}/switch-preview`),
+  codSwitchToOnline: (subscriptionId, body) => userClient.post(`/dmb/cod/subscriptions/${subscriptionId}/switch-to-online`, body),
+  codReceipts: (subscriptionId) => userClient.get(`/dmb/cod/subscriptions/${subscriptionId}/receipts`),
+  downloadCodReceipt: (orderId) => userClient.get(`/dmb/cod/receipts/${orderId}/pdf`, { responseType: "blob" }),
   /** Get active duration plans (public) */
   getDurationPlans: () => userClient.get("/dmb/subscriptions/durations"),
   /** Get active vendor subscription plans (public) */
@@ -2428,6 +2436,14 @@ export const dmbExtraAdminAPI = {
   creditNotePdf: (id) => adminClient.get(dmbAdmin(`/credit-notes/${id}/pdf`), { responseType: "blob" }),
   runBadDebt: () => adminClient.post(dmbAdmin("/bad-debt/run")),
   badDebtAction: (userId, body) => adminClient.post(dmbAdmin(`/bad-debt/${userId}/action`), body),
+  // Cash on delivery: overview, driver cash reconciliation (deposits, netting, adjustments), cash subscriptions
+  codOverview: () => adminClient.get(dmbAdmin("/cod/overview")),
+  codDrivers: () => adminClient.get(dmbAdmin("/cod/drivers")),
+  codDriverLedger: (driverId) => adminClient.get(dmbAdmin(`/cod/drivers/${driverId}/ledger`)),
+  codDeposit: (driverId, body) => adminClient.post(dmbAdmin(`/cod/drivers/${driverId}/deposit`), body),
+  codNet: (driverId) => adminClient.post(dmbAdmin(`/cod/drivers/${driverId}/net`)),
+  codAdjust: (driverId, body) => adminClient.post(dmbAdmin(`/cod/drivers/${driverId}/adjust`), body),
+  codSubscriptions: (params) => adminClient.get(dmbAdmin("/cod/subscriptions"), { params }),
   segments: () => adminClient.get(dmbAdmin("/segments")),
   createSegment: (body) => adminClient.post(dmbAdmin("/segments"), body),
   updateSegment: (id, body) => adminClient.patch(dmbAdmin(`/segments/${id}`), body),

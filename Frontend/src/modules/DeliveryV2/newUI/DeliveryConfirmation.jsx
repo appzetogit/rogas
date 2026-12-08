@@ -2,8 +2,8 @@ import { useState, useEffect, useRef } from "react";
 import { Phone, MessageSquare, MapPin, CheckCircle, Camera, Check, Clock } from "lucide-react";
 import { GoogleMap, useJsApiLoader, Marker } from "@react-google-maps/api";
 import { dmbDeliveryAPI, uploadAPI } from "../../../services/api";
-import { ActionSlider } from "../components/ui/ActionSlider";
-import { Trans, useTranslation } from "react-i18next";
+
+import { useTranslation } from "react-i18next";
 import useMoney from "@/shared/payments/money";
 
 const mapContainerStyle = {
@@ -38,9 +38,10 @@ const DeliveryConfirmation = ({
   const [uploadingPhoto, setUploadingPhoto] = useState(false);
   const videoRef = useRef(null);
 
-  // Payment Options page states
-  const [paymentScreenOpen, setPaymentScreenOpen] = useState(false);
-  const [selectedPaymentMethod, setSelectedPaymentMethod] = useState("");
+  // Cash on delivery: the driver must tap "Cash collected" (the exact amount) before the delivery can be confirmed.
+  const isCash = order?.paymentMethod === "CASH" && Number(order?.cashAmount) > 0;
+  const cashAmount = isCash ? Number(order.cashAmount) : 0;
+  const [cashConfirmed, setCashConfirmed] = useState(false);
 
 
   useEffect(() => {
@@ -62,9 +63,7 @@ const DeliveryConfirmation = ({
     }
     setUploadingPhoto(false);
 
-    // Reset payment screen state
-    setPaymentScreenOpen(false);
-    setSelectedPaymentMethod("");
+    setCashConfirmed(false);
   }, [order?.id]);
 
   useEffect(() => {
@@ -142,20 +141,6 @@ const DeliveryConfirmation = ({
     startCamera();
   };
 
-  const handleSelectCashPayment = () => {
-    setSelectedPaymentMethod("CASH");
-  };
-
-  const handleConfirmCashPayment = async () => {
-    try {
-      await dmbDeliveryAPI.confirmPayment(order.id, 'CASH');
-      onConfirmDelivered(order.paymentMethod === "CASH" ? order.cashAmount : 0);
-    } catch (err) {
-      console.error(err);
-      setErrorText(err.response?.data?.message || t("Error confirming payment on server."));
-      throw err;
-    }
-  };
 
   const apiKey = import.meta.env.VITE_GOOGLE_MAPS_API_KEY || "";
   const { isLoaded, loadError } = useJsApiLoader({
@@ -191,17 +176,15 @@ const DeliveryConfirmation = ({
     }
   };
 
-  // Meal boxes and pantry bags are paid online when they are ordered, so once the customer's PIN or the photo has been
-  // accepted there is nothing to collect: the delivery is finished straight away. Only an order marked CASH still goes
-  // through the cash-collection screen.
+  // The proof (PIN or photo) was accepted — for a cash delivery together with "Cash collected", which the server records.
+  // What remains is the driver's earning for the drop.
+  const cashErrorText = (err) => (err?.response?.data?.code === "CASH_NOT_COLLECTED"
+    ? t("Collect {{amount}} in cash and tap \"Cash collected\" first.", { amount: money(err.response.data.details?.amountDue ?? cashAmount) })
+    : null);
   const finishAfterProof = async () => {
-    if (order?.paymentMethod === "CASH") {
-      setPaymentScreenOpen(true);
-      return;
-    }
     try {
-      await dmbDeliveryAPI.confirmPayment(order.id, "ONLINE");
-      onConfirmDelivered(0);
+      await dmbDeliveryAPI.confirmPayment(order.id, isCash ? "CASH" : "ONLINE");
+      onConfirmDelivered(cashAmount);
     } catch (err) {
       console.error(err);
       setErrorText(err.response?.data?.message || t("Error confirming payment on server."));
@@ -216,6 +199,12 @@ const DeliveryConfirmation = ({
 
     const pinStr = pinDigits.join("");
     const isLiveOrder = /^[0-9a-fA-F]{24}$/.test(order?.id);
+
+    if (isCash && !cashConfirmed) {
+      setErrorText(t("Collect {{amount}} in cash and tap \"Cash collected\" first.", { amount: money(cashAmount) }));
+      return;
+    }
+    const cashCollected = isCash ? cashAmount : undefined;
 
     if (isLiveOrder) {
       if (!photoCaptured && pinStr.length < 4) {
@@ -245,7 +234,7 @@ const DeliveryConfirmation = ({
           const photoUrl = uploadRes.data.data.url || uploadRes.data.data.secure_url;
 
           // Submit photo url to delivery endpoint
-          const res = await dmbDeliveryAPI.uploadDeliveryPhoto(order.id, photoUrl);
+          const res = await dmbDeliveryAPI.uploadDeliveryPhoto(order.id, photoUrl, null, cashCollected);
           if (res.data?.success) {
             await finishAfterProof();
           } else {
@@ -253,7 +242,7 @@ const DeliveryConfirmation = ({
           }
         } catch (err) {
           console.error("Failed to verify photo:", err);
-          setErrorText(err.response?.data?.message || err.message || t("Server error confirming photo delivery."));
+          setErrorText(cashErrorText(err) || err.response?.data?.message || err.message || t("Server error confirming photo delivery."));
         } finally {
           setUploadingPhoto(false);
         }
@@ -261,7 +250,7 @@ const DeliveryConfirmation = ({
         try {
           setErrorText("");
           setSuccess(false);
-          const res = await dmbDeliveryAPI.verifyDeliveryPin(order.id, pinStr);
+          const res = await dmbDeliveryAPI.verifyDeliveryPin(order.id, pinStr, null, cashCollected);
           if (res.data?.success) {
             await finishAfterProof();
           } else {
@@ -269,7 +258,7 @@ const DeliveryConfirmation = ({
           }
         } catch (err) {
           console.error("Failed to verify delivery PIN:", err);
-          setErrorText(err.response?.data?.message || t("Incorrect PIN or server error."));
+          setErrorText(cashErrorText(err) || err.response?.data?.message || t("Incorrect PIN or server error."));
         }
       }
     } else {
@@ -279,7 +268,7 @@ const DeliveryConfirmation = ({
         setErrorText(t("Please enter the correct customer PIN or capture a delivery photo first."));
         return;
       }
-      setPaymentScreenOpen(true);
+      onConfirmDelivered(cashAmount);
     }
   };
 
@@ -288,70 +277,6 @@ const DeliveryConfirmation = ({
     if (success) return t("VERIFIED!");
     return t("Confirm Delivery");
   };
-
-  if (paymentScreenOpen) {
-    return (
-      <div className="space-y-4 pb-16 animate-fadeIn text-gray-800">
-        {/* Header */}
-        <div className="flex items-center justify-between bg-white rounded-xl p-3 border border-[#e0e3e0]">
-          <button
-            onClick={() => setPaymentScreenOpen(false)}
-            className="p-2 -ml-2 rounded-full hover:bg-gray-100 transition-colors"
-          >
-            <span className="text-[#00604c] font-black text-sm">{t("← Back")}</span>
-          </button>
-          <div className="text-center">
-            <p className="text-[10px] text-[#3e4945] font-extrabold uppercase">{t("Payment Collection")}</p>
-            <h2 className="text-sm font-bold text-gray-900">{t("Order #")}{order?.id?.slice(-6) || t("Payment")}</h2>
-          </div>
-          <div className="w-8 h-8" />
-        </div>
-
-        {/* Amount Card */}
-        <div className="bg-white border border-[#e0e3e0] rounded-xl p-6 shadow-sm text-center space-y-2">
-          <p className="text-xs text-gray-500 font-bold uppercase tracking-wider">{t("Amount to Collect")}</p>
-          <p className="text-3xl font-black text-[#00604c]">
-            {money(order?.riderEarning || 0)}
-          </p>
-          <p className="text-xs text-gray-400">{t("Please choose a payment method below to verify collection.")}</p>
-        </div>
-
-        {/* Payment Methods Selection */}
-        <div className="grid grid-cols-1 gap-3">
-          <button
-            onClick={handleSelectCashPayment}
-            className={`flex flex-col items-center justify-center p-4 rounded-2xl border-2 transition-all ${selectedPaymentMethod === "CASH"
-              ? "border-[#00604c] bg-[#9ef3d7]/10"
-              : "border-[#e0e3e0] bg-white hover:border-[#00604c]/40"
-              }`}
-          >
-            <span className="text-2xl mb-1">💰</span>
-            <span className="font-bold text-sm text-gray-900">{t("Collect Cash")}</span>
-            <span className="text-[10px] text-gray-500 mt-1">{t("Physical Cash")}</span>
-          </button>
-        </div>
-
-        {/* Cash Payment Slider View */}
-        {selectedPaymentMethod === "CASH" && (
-          <div className="bg-white border border-[#e0e3e0] rounded-xl p-5 shadow-sm space-y-4 animate-slideUp">
-            <h3 className="font-extrabold text-sm text-gray-900 uppercase tracking-wide">{t("Confirm Cash Collection")}</h3>
-            <p className="text-xs text-gray-500">
-              <Trans t={t} i18nKey={"Please count and verify that you have collected exactly <0>{{amount}}</0> in cash."} defaults={"Please count and verify that you have collected exactly <0>{{amount}}</0> in cash."} values={{ amount: money(order.riderEarning || 0) }} components={[<span className="font-extrabold text-gray-900" />]} />
-            </p>
-
-            <div className="pt-2">
-              <ActionSlider
-                label={t("Slide to Confirm Collection")}
-                successLabel="Cash Collected ✓"
-                onConfirm={handleConfirmCashPayment}
-                color="bg-[#00604c]"
-              />
-            </div>
-          </div>
-        )}
-      </div>
-    );
-  }
 
   return <div className="space-y-4 pb-16 animate-fadeIn text-gray-800">
     {
@@ -474,17 +399,24 @@ const DeliveryConfirmation = ({
     {
       /* Cash Collection Banner */
     }
-    {order?.paymentMethod === "CASH" && <div className="bg-[#ffdad6] text-[#93000a] p-4 rounded-xl flex items-center justify-between border-t-4 border-[#ba1a1a] shadow-sm animate-pulse">
+    {isCash && <div className="bg-amber-50 text-amber-900 p-4 rounded-xl border-t-4 border-amber-500 shadow-sm space-y-3">
       <div className="flex items-center gap-3">
-        <span className="text-xl">💰</span>
+        <span className="text-xl">💵</span>
         <div>
-          <p className="text-[10px] uppercase font-bold tracking-wider opacity-85 text-[#93000a]">{t("Payment Method")}</p>
-          <p className="text-base font-extrabold">{t("Collect {{amount}} in cash", { amount: money(order?.riderEarning || 0) })}</p>
+          <p className="text-[10px] uppercase font-bold tracking-wider opacity-85">{t("Cash on delivery")}</p>
+          <p className="text-base font-extrabold">{t("Collect {{amount}} in cash", { amount: money(cashAmount) })}</p>
         </div>
       </div>
-      <div className="bg-[#ba1a1a] text-white px-3 py-1 rounded-full text-xs font-bold shadow-xs">
-        {t("CASH")}
-      </div>
+      <button
+        type="button"
+        onClick={() => { setCashConfirmed((v) => !v); setErrorText(""); }}
+        aria-pressed={cashConfirmed}
+        className={`w-full h-12 rounded-xl font-bold text-sm flex items-center justify-center gap-2 transition-all ${cashConfirmed ? "bg-amber-600 text-white" : "bg-white border-2 border-amber-500 text-amber-800"}`}
+      >
+        {cashConfirmed && <Check className="w-5 h-5 stroke-[3]" />}
+        {t("Cash collected ({{amount}})", { amount: money(cashAmount) })}
+      </button>
+      <p className="text-[11px] text-amber-800">{t("Partial amounts are not accepted. Tap only after you have counted the full amount.")}</p>
     </div>}
 
     {
@@ -613,7 +545,7 @@ const DeliveryConfirmation = ({
     <div className="space-y-4">
       <button
         onClick={handleConfirm}
-        disabled={uploadingPhoto || success}
+        disabled={uploadingPhoto || success || (isCash && !cashConfirmed)}
         className="w-full h-[52px] bg-[#00604c] hover:bg-[#1f7a63] disabled:opacity-60 text-white font-bold rounded-xl flex items-center justify-center gap-2 transition-transform shadow-md shadow-[#00604c]/25 text-base cursor-pointer"
       >
         {getButtonText()}

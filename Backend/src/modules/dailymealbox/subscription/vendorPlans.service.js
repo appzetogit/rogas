@@ -4,6 +4,7 @@ import { VendorSubscriptionPlan } from './vendorSubscriptionPlan.model.js';
 import { DMBSubscription } from './subscription.model.js';
 import { FoodRestaurant } from '../../food/restaurant/models/restaurant.model.js';
 import { getCityVatRates } from '../../food/admin/services/cityVat.service.js';
+import { DAY_PRESETS, planWeekdays, presetForDays } from './schedule.js';
 
 /**
  * Vendor-owned subscription plans. The vendor chooses the name, duration, delivery days, description and an optional
@@ -13,9 +14,10 @@ import { getCityVatRates } from '../../food/admin/services/cityVat.service.js';
 export const PLAN_DURATIONS = ['day', 'week', 'month'];
 export const MAX_PLANS_PER_VENDOR = 12;
 
-export const daysCountFor = (duration, deliveryDays) => {
-    const monFri = deliveryDays === 'mon_fri';
-    return duration === 'day' ? 1 : duration === 'week' ? (monFri ? 5 : 7) : (monFri ? 20 : 30);
+/** Deliveries in one period: a week has one per chosen weekday, a month four weeks of them (30 days for a full week). */
+export const daysCountFor = (duration, deliveryDays, deliveryDaysList) => {
+    const perWeek = planWeekdays({ deliveryDays, deliveryDaysList }).length;
+    return duration === 'day' ? 1 : duration === 'week' ? perWeek : (perWeek === 7 ? 30 : perWeek * 4);
 };
 
 const clean = (v) => (typeof v === 'string' ? v.trim() : '');
@@ -58,7 +60,7 @@ export const giveStarterPlans = async (vendorId) => {
     const templates = await VendorSubscriptionPlan.find({ vendorId: null, status: 'active' }).lean();
     for (const t of templates) {
         await VendorSubscriptionPlan.create({
-            vendorId, copiedFromId: t._id, name: t.name, duration: t.duration, deliveryDays: t.deliveryDays, daysCount: t.daysCount,
+            vendorId, copiedFromId: t._id, name: t.name, duration: t.duration, deliveryDays: t.deliveryDays, deliveryDaysList: planWeekdays(t), daysCount: t.daysCount,
             description: t.description, features: t.features, foodVat: t.foodVat, deliveryVat: t.deliveryVat, platformFee: t.platformFee,
             applyFoodVatOnMenu: t.applyFoodVatOnMenu, discountPercent: 0, status: 'active'
         });
@@ -79,10 +81,20 @@ const readFields = (body, { partial = false } = {}) => {
         if (!PLAN_DURATIONS.includes(duration)) throw new ValidationError('Duration must be day, week or month');
         out.duration = duration;
     }
-    if (!partial || body.deliveryDays !== undefined) {
-        const deliveryDays = clean(body.deliveryDays) || 'full_week';
-        if (!['mon_fri', 'full_week'].includes(deliveryDays)) throw new ValidationError('Delivery days must be Monday to Friday or the full week');
-        out.deliveryDays = deliveryDays;
+    // The vendor picks the exact weekdays (deliveryDaysList, 0 = Sunday … 6 = Saturday); the presets are still accepted.
+    if (!partial || body.deliveryDays !== undefined || body.deliveryDaysList !== undefined) {
+        let days;
+        if (Array.isArray(body.deliveryDaysList)) {
+            days = [...new Set(body.deliveryDaysList.map(Number))];
+            if (days.some((d) => !Number.isInteger(d) || d < 0 || d > 6)) throw new ValidationError('Delivery days must be weekdays (0 = Sunday … 6 = Saturday)');
+        } else {
+            const preset = clean(body.deliveryDays) || 'full_week';
+            if (!DAY_PRESETS[preset]) throw new ValidationError('Delivery days must be Monday to Friday or the full week');
+            days = DAY_PRESETS[preset];
+        }
+        if (!days.length) throw new ValidationError('Choose at least one delivery day');
+        out.deliveryDaysList = [...days].sort((a, b) => a - b);
+        out.deliveryDays = presetForDays(out.deliveryDaysList);
     }
     if (!partial || body.description !== undefined) {
         const description = clean(body.description);
@@ -132,7 +144,7 @@ export const listVendorPlans = async (vendorId) => {
         { $group: { _id: '$subscriptionPlanId', n: { $sum: 1 } } }
     ]);
     const byPlan = new Map(counts.map((c) => [String(c._id), c.n]));
-    return plans.map((p) => ({ ...p, subscribers: byPlan.get(String(p._id)) || 0 }));
+    return plans.map((p) => ({ ...p, deliveryDaysList: planWeekdays(p), subscribers: byPlan.get(String(p._id)) || 0 }));
 };
 
 export const createVendorPlan = async (vendorId, body = {}) => {
@@ -146,7 +158,7 @@ export const createVendorPlan = async (vendorId, body = {}) => {
         ...fields,
         ...terms,
         vendorId,
-        daysCount: daysCountFor(fields.duration, fields.deliveryDays),
+        daysCount: daysCountFor(fields.duration, fields.deliveryDays, fields.deliveryDaysList),
         status: fields.status || 'active'
     });
     return plan.toObject();
@@ -155,12 +167,13 @@ export const createVendorPlan = async (vendorId, body = {}) => {
 export const updateVendorPlan = async (vendorId, planId, body = {}) => {
     const plan = await ownedPlan(vendorId, planId);
     const fields = readFields(body, { partial: true });
-    const changesShape = (fields.duration && fields.duration !== plan.duration) || (fields.deliveryDays && fields.deliveryDays !== plan.deliveryDays);
+    const changesShape = (fields.duration && fields.duration !== plan.duration)
+        || (fields.deliveryDaysList && fields.deliveryDaysList.join(',') !== planWeekdays(plan).join(','));
     if (changesShape && await DMBSubscription.exists({ subscriptionPlanId: plan._id, status: { $in: IN_USE } })) {
         throw new ValidationError('Customers are subscribed to this plan, so its duration and delivery days cannot change. Create a new plan instead.');
     }
     Object.assign(plan, fields);
-    plan.daysCount = daysCountFor(plan.duration, plan.deliveryDays);
+    plan.daysCount = daysCountFor(plan.duration, plan.deliveryDays, plan.deliveryDaysList);
     await plan.save();
     return plan.toObject();
 };

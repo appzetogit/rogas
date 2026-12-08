@@ -5,7 +5,13 @@ import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 import { dmbVendorAPI } from '../../../services/api';
 
-const EMPTY = { name: '', duration: 'week', deliveryDays: 'full_week', discountPercent: '', description: '' };
+// JS weekdays (0 = Sunday), shown Monday first.
+const WEEK = [1, 2, 3, 4, 5, 6, 0];
+const MON_FRI = [1, 2, 3, 4, 5];
+const planDays = (p) => (p?.deliveryDaysList?.length ? p.deliveryDaysList : p?.deliveryDays === 'mon_fri' ? MON_FRI : WEEK);
+const sameDays = (a, b) => a.length === b.length && a.every((d) => b.includes(d));
+
+const EMPTY = { name: '', duration: 'week', deliveryDaysList: WEEK, discountPercent: '', description: '' };
 
 /**
  * Vendor > Profile > My Subscription Plans. The vendor decides which plans (duration, delivery days, discount) customers can
@@ -26,14 +32,19 @@ export default function SubscriptionPlansScreen() {
 
   const goBack = () => (window.history.state?.idx > 0 ? navigate(-1) : navigate('/vendor/profile', { replace: true }));
   const durationLabel = (d) => (d === 'day' ? t('Daily') : d === 'week' ? t('Weekly') : t('Monthly'));
-  const daysLabel = (d) => (d === 'mon_fri' ? t('Monday–Friday') : t('Full week'));
+  const dayShort = { 0: t('Sun'), 1: t('Mon'), 2: t('Tue'), 3: t('Wed'), 4: t('Thu'), 5: t('Fri'), 6: t('Sat') };
+  const daysLabel = (days) => (days.length === 7 ? t('Full week') : sameDays(days, MON_FRI) ? t('Monday–Friday') : WEEK.filter((d) => days.includes(d)).map((d) => dayShort[d]).join(', '));
+  const toggleDay = (d) => {
+    const cur = form.deliveryDaysList;
+    setForm({ ...form, deliveryDaysList: cur.includes(d) ? cur.filter((x) => x !== d) : [...cur, d] });
+  };
   const locked = Boolean(form?._id && (state.plans.find((p) => p._id === form._id)?.subscribers || 0) > 0);
 
   const save = async () => {
     const body = {
       name: form.name,
       duration: form.duration,
-      deliveryDays: form.deliveryDays,
+      deliveryDaysList: form.deliveryDaysList,
       discountPercent: form.discountPercent === '' ? 0 : Number(form.discountPercent),
       description: form.description
     };
@@ -104,14 +115,14 @@ export default function SubscriptionPlansScreen() {
                 <div className="min-w-0">
                   <p className="font-bold text-[14px] text-slate-900">{p.name}</p>
                   <p className="text-[12px] text-slate-500 mt-0.5">
-                    {durationLabel(p.duration)} · {daysLabel(p.deliveryDays)}
+                    {durationLabel(p.duration)} · {daysLabel(planDays(p))}
                     {Number(p.discountPercent) > 0 ? ` · ${t('{{pct}}% discount', { pct: p.discountPercent })}` : ''}
                   </p>
                   {p.description ? <p className="text-[12px] text-slate-400 mt-1">{p.description}</p> : null}
                   <p className="text-[11px] text-slate-400 mt-1">{t('Active subscribers: {{n}}', { n: p.subscribers || 0 })}</p>
                 </div>
                 <div className="flex items-center gap-1 shrink-0">
-                  <button onClick={() => setForm({ _id: p._id, name: p.name, duration: p.duration, deliveryDays: p.deliveryDays, discountPercent: p.discountPercent || '', description: p.description || '' })} className="p-2 rounded-full hover:bg-slate-100" aria-label={t('Edit')}><Edit2 className="w-4 h-4 text-slate-600" /></button>
+                  <button onClick={() => setForm({ _id: p._id, name: p.name, duration: p.duration, deliveryDaysList: planDays(p), discountPercent: p.discountPercent || '', description: p.description || '' })} className="p-2 rounded-full hover:bg-slate-100" aria-label={t('Edit')}><Edit2 className="w-4 h-4 text-slate-600" /></button>
                   <button onClick={() => remove(p)} className="p-2 rounded-full hover:bg-red-50" aria-label={t('Delete')}><Trash2 className="w-4 h-4 text-red-500" /></button>
                 </div>
               </div>
@@ -133,20 +144,28 @@ export default function SubscriptionPlansScreen() {
             <label className="block text-[11px] font-bold uppercase tracking-wider text-outline">{t('Plan name')}
               <input className={`${input} mt-1`} value={form.name} maxLength={60} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder={t('e.g. Weekly lunch')} />
             </label>
-            <div className="grid grid-cols-2 gap-3">
-              <label className="block text-[11px] font-bold uppercase tracking-wider text-outline">{t('Duration')}
-                <select className={`${input} mt-1`} value={form.duration} disabled={locked} onChange={(e) => setForm({ ...form, duration: e.target.value })}>
-                  <option value="day">{t('Daily')}</option>
-                  <option value="week">{t('Weekly')}</option>
-                  <option value="month">{t('Monthly')}</option>
-                </select>
-              </label>
-              <label className="block text-[11px] font-bold uppercase tracking-wider text-outline">{t('Delivery days')}
-                <select className={`${input} mt-1`} value={form.deliveryDays} disabled={locked} onChange={(e) => setForm({ ...form, deliveryDays: e.target.value })}>
-                  <option value="full_week">{t('Full week')}</option>
-                  <option value="mon_fri">{t('Monday–Friday')}</option>
-                </select>
-              </label>
+            <label className="block text-[11px] font-bold uppercase tracking-wider text-outline">{t('Duration')}
+              <select className={`${input} mt-1`} value={form.duration} disabled={locked} onChange={(e) => setForm({ ...form, duration: e.target.value })}>
+                <option value="day">{t('Daily')}</option>
+                <option value="week">{t('Weekly')}</option>
+                <option value="month">{t('Monthly')}</option>
+              </select>
+            </label>
+            <div>
+              <p className="text-[11px] font-bold uppercase tracking-wider text-outline">{t('Delivery days')}</p>
+              <p className="text-[11px] text-slate-500 mb-2">{t('Customers on this plan get deliveries on these days.')}</p>
+              <div className="flex gap-2 mb-2">
+                <button type="button" disabled={locked} onClick={() => setForm({ ...form, deliveryDaysList: MON_FRI })} className={`h-8 px-3 rounded-full text-[11px] font-bold border disabled:opacity-50 ${sameDays(form.deliveryDaysList, MON_FRI) ? 'bg-primary text-on-primary border-primary' : 'bg-white text-slate-600 border-slate-200'}`}>{t('Monday–Friday')}</button>
+                <button type="button" disabled={locked} onClick={() => setForm({ ...form, deliveryDaysList: WEEK })} className={`h-8 px-3 rounded-full text-[11px] font-bold border disabled:opacity-50 ${form.deliveryDaysList.length === 7 ? 'bg-primary text-on-primary border-primary' : 'bg-white text-slate-600 border-slate-200'}`}>{t('Full week')}</button>
+              </div>
+              <div className="flex flex-wrap gap-1.5">
+                {WEEK.map((d) => (
+                  <button key={d} type="button" disabled={locked} onClick={() => toggleDay(d)}
+                    className={`w-11 h-9 rounded-lg text-[12px] font-bold border disabled:opacity-50 ${form.deliveryDaysList.includes(d) ? 'bg-primary text-on-primary border-primary' : 'bg-white text-slate-600 border-slate-200'}`}>
+                    {dayShort[d]}
+                  </button>
+                ))}
+              </div>
             </div>
             {locked && <p className="text-[11px] text-amber-700">{t('Customers are subscribed to this plan, so its duration and delivery days cannot change.')}</p>}
             <label className="block text-[11px] font-bold uppercase tracking-wider text-outline">{t('Discount on food (%)')}
@@ -155,7 +174,7 @@ export default function SubscriptionPlansScreen() {
             <label className="block text-[11px] font-bold uppercase tracking-wider text-outline">{t('Description (optional)')}
               <textarea className={`${input} mt-1 h-20 py-2 resize-none`} value={form.description} maxLength={500} onChange={(e) => setForm({ ...form, description: e.target.value })} />
             </label>
-            <button onClick={save} disabled={saving || !form.name.trim()} className="w-full h-12 rounded-xl bg-primary text-on-primary font-bold text-[14px] disabled:opacity-50 active:scale-95">
+            <button onClick={save} disabled={saving || !form.name.trim() || !form.deliveryDaysList.length} className="w-full h-12 rounded-xl bg-primary text-on-primary font-bold text-[14px] disabled:opacity-50 active:scale-95">
               {saving ? t('Saving...') : t('Save plan')}
             </button>
           </div>

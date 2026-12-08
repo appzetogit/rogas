@@ -3,7 +3,7 @@ import mongoose from 'mongoose';
 
 // 'razorpay' is no longer offered; it stays valid only so payments recorded before it was removed still load.
 export const PROVIDER_IDS = ['przelewy24', 'stripe', 'mock', 'razorpay'];
-export const PURPOSES = ['subscription', 'pantry', 'wallet_topup', 'tip', 'office', 'driver_deposit', 'one_time_order'];
+export const PURPOSES = ['subscription', 'pantry', 'wallet_topup', 'tip', 'office', 'driver_deposit', 'one_time_order', 'cod_switch'];
 export const TX_STATUSES = ['created', 'pending', 'paid', 'failed', 'expired', 'cancelled', 'partially_refunded', 'refunded'];
 
 const refundSchema = new mongoose.Schema(

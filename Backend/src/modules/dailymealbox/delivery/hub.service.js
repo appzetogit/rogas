@@ -357,6 +357,7 @@ export const pickupAtHub = async ({ transferId, driverId, pin, now = new Date() 
     }
     await emitHub(t.hubVendorId, 'hub_item_collected', { transferId: String(t._id) });
     try { (await import('../subscription/dmb.dailyOrder.service.js')).notifyDriverOfRouteUpdate(driverId); } catch { /* route refresh is best effort */ }
+    if (t.unitKind === 'meal') import('../cod/cod.service.js').then((m) => m.remindCashOnTheWay([t.unitId])).catch(() => {});
     return { transferId: String(t._id), status: 'picked_up' };
 };
 

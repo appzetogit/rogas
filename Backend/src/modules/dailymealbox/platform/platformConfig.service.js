@@ -65,6 +65,7 @@ const valueFrom = (docs, key, cityId) => docs.find((d) => d.key === key && Strin
 export const getControl = async (key, ctx = {}) => {
     const control = ACM_BY_KEY[key];
     if (!control) throw new Error(`Unknown platform control "${key}"`);
+    if (control.retired) return defaultValueOf(control);
     const docs = await loadDocs();
     const value = { ...defaultValueOf(control), ...(valueFrom(docs, key, null) || {}) };
     if (control.perCity) {
@@ -103,7 +104,7 @@ export const getPublicConfig = async (ctx = {}) => {
 /** Admin view: every control with its platform value and (when cityId given) the city override. */
 export const listControlsForAdmin = async ({ cityId } = {}) => {
     const docs = await loadDocs();
-    const rows = ACM_CONTROLS.map((control) => {
+    const rows = ACM_CONTROLS.filter((control) => !control.retired).map((control) => {
         const platformDoc = docs.find((d) => d.key === control.key && !d.cityId);
         const cityDoc = cityId ? docs.find((d) => d.key === control.key && String(d.cityId) === String(cityId)) : null;
         const platformValue = { ...defaultValueOf(control), ...(platformDoc?.value || {}) };
@@ -133,6 +134,7 @@ const permissionError = (message) => {
 export const setControl = async ({ key, cityId = null, value, admin, reason = '', req = null }) => {
     const control = ACM_BY_KEY[key];
     if (!control) throw new Error(`Unknown control "${key}"`);
+    if (control.retired) throw new Error(`ACM-${control.acm} is no longer used`);
     const role = admin?.adminRole || 'SUPER_ADMIN';
     if (role !== 'SUPER_ADMIN' && !(control.roles || []).includes(role)) {
         throw permissionError(`ACM-${control.acm} can only be changed by ${['SUPER_ADMIN', ...(control.roles || [])].join(', ')}`);
@@ -169,6 +171,7 @@ export const setControl = async ({ key, cityId = null, value, admin, reason = ''
 export const clearCityOverride = async ({ key, cityId, admin, req = null }) => {
     const control = ACM_BY_KEY[key];
     if (!control) throw new Error(`Unknown control "${key}"`);
+    if (control.retired) throw new Error(`ACM-${control.acm} is no longer used`);
     const role = admin?.adminRole || 'SUPER_ADMIN';
     if (role !== 'SUPER_ADMIN' && !(control.roles || []).includes(role)) throw permissionError('Not allowed');
     if (role === 'CITY_MANAGER' && !(admin?.assignedCityIds || []).map(String).includes(String(cityId))) throw permissionError('City Managers can only change their own city');

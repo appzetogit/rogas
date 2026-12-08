@@ -238,7 +238,7 @@ export const verifyCollectionPin = async ({ batchId, pinEntered, driverId, colle
 };
 
 // ─── Verify Delivery PIN (Customer to Driver) ──────────────────────────────
-export const verifyDeliveryPin = async ({ orderId, pinEntered, driverId, deliveryGps }) => {
+export const verifyDeliveryPin = async ({ orderId, pinEntered, driverId, deliveryGps, cashCollected }) => {
     const redis = getRedis();
     const io = getIO();
 
@@ -303,7 +303,7 @@ export const verifyDeliveryPin = async ({ orderId, pinEntered, driverId, deliver
     }
 
     // Confirm delivery
-    await confirmDelivery({ orderId, driverId, method: 'pin', deliveryGps, gpsMismatch });
+    await confirmDelivery({ orderId, driverId, method: 'pin', deliveryGps, gpsMismatch, cashCollected });
 
     // Clean up Redis
     if (redis) await redis.del(redisKey);
@@ -322,7 +322,11 @@ export const confirmBundleMates = async ({ orderId, driverId, deliveryGps }) => 
     const bundleId = pantry ? pantry.delivery.bundleId : (await DMBDailyOrder.findById(orderId).select('bundleId').lean())?.bundleId;
     if (!bundleId) return [];
     const mates = [];
-    for (const o of await DMBDailyOrder.find({ bundleId, 'dispatch.deliveryPartnerId': driverId, status: 'out_for_delivery', _id: { $ne: orderId } }).select('_id').lean()) mates.push(String(o._id));
+    // A cash delivery in the bundle is never confirmed on the side: its cash is collected (and confirmed) on its own.
+    for (const o of await DMBDailyOrder.find({ bundleId, 'dispatch.deliveryPartnerId': driverId, status: 'out_for_delivery', _id: { $ne: orderId } }).select('_id paymentMode cod').lean()) {
+        if (o.paymentMode === 'cod' && !o.cod?.collected && (o.cod?.amountDue || 0) > 0) continue;
+        mates.push(String(o._id));
+    }
     const bags = await PantryOrder.find({ dailyDeliveries: { $elemMatch: { bundleId, driverId, status: 'out_for_delivery' } } }).select('dailyDeliveries').lean();
     for (const po of bags) {
         for (const dd of po.dailyDeliveries) if (dd.bundleId === bundleId && String(dd.driverId) === String(driverId) && dd.status === 'out_for_delivery' && String(dd._id) !== String(orderId)) mates.push(String(dd._id));
@@ -340,7 +344,7 @@ export const confirmBundleMates = async ({ orderId, driverId, deliveryGps }) => 
 };
 
 // ─── Confirm Delivery (shared for PIN + Photo) ─────────────────────────────
-export const confirmDelivery = async ({ orderId, driverId, method, deliveryGps, gpsMismatch, proofPhotoUrl }) => {
+export const confirmDelivery = async ({ orderId, driverId, method, deliveryGps, gpsMismatch, proofPhotoUrl, cashCollected }) => {
     const io = getIO();
 
     if (!mongoose.Types.ObjectId.isValid(String(orderId))) throw new Error('Order not found');
@@ -390,12 +394,15 @@ export const confirmDelivery = async ({ orderId, driverId, method, deliveryGps, 
     }
 
     // Check if it is a DMB Daily Order
-    const dmbOrder = await DMBDailyOrder.findById(orderId).select('status dispatch.deliveryPartnerId deliveryAddress.location orderId').lean();
+    const dmbOrder = await DMBDailyOrder.findById(orderId).select('status dispatch.deliveryPartnerId deliveryAddress.location orderId paymentMode cod subscriptionId pricing.currency').lean();
 
     let order;
     if (dmbOrder) {
         assertDriver(dmbOrder.dispatch?.deliveryPartnerId);
         if (['delivered', 'failed', 'skipped'].includes(dmbOrder.status)) throw new Error(`This delivery is already ${dmbOrder.status}`);
+        // Cash on delivery: "Cash collected" (the exact amount due) must come with the proof, before it counts as delivered.
+        const { assertCashCollected } = await import('../cod/cod.service.js');
+        const cashDue = assertCashCollected(dmbOrder, cashCollected);
         let dmbMismatch = Boolean(gpsMismatch);
         const dest = dmbOrder.deliveryAddress?.location?.coordinates;
         if (!dmbMismatch && deliveryGps && Array.isArray(dest) && dest.length === 2 && (dest[0] || dest[1])) {
@@ -403,7 +410,11 @@ export const confirmDelivery = async ({ orderId, driverId, method, deliveryGps, 
             dmbMismatch = Number.isFinite(dist) && dist > GPS_FLAG_METERS;
         }
         order = await DMBDailyOrder.findOneAndUpdate(
-            { _id: orderId, status: { $nin: ['delivered', 'failed', 'skipped'] }, 'dispatch.deliveryPartnerId': dmbOrder.dispatch.deliveryPartnerId },
+            {
+                _id: orderId, status: { $nin: ['delivered', 'failed', 'skipped'] }, 'dispatch.deliveryPartnerId': dmbOrder.dispatch.deliveryPartnerId,
+                // The amount the driver confirmed must still be the amount due (never changed or paid meanwhile).
+                ...(cashDue > 0 ? { 'cod.collected': { $ne: true }, 'cod.amountDue': dmbOrder.cod.amountDue } : {})
+            },
             {
                 $set: {
                     status: 'delivered',
@@ -412,13 +423,18 @@ export const confirmDelivery = async ({ orderId, driverId, method, deliveryGps, 
                     ...(deliveryGps && Number.isFinite(Number(deliveryGps.lat)) && Number.isFinite(Number(deliveryGps.lng))
                         ? { deliveryGps: { lat: Number(deliveryGps.lat), lng: Number(deliveryGps.lng) } }
                         : {}),
-                    gpsMismatch: dmbMismatch
+                    gpsMismatch: dmbMismatch,
+                    ...(cashDue > 0 ? { 'cod.collected': true, 'cod.collectedAt': new Date(), 'cod.collectedBy': driverId } : {})
                 }
             },
             { new: true }
         );
 
         if (!order) throw new Error('This delivery was updated meanwhile — refresh your route');
+        if (cashDue > 0) {
+            const { recordCashCollected } = await import('../cod/codCash.service.js');
+            await recordCashCollected({ order: order.toObject(), driverId, amount: cashDue });
+        }
 
         // GPS far from the address never blocks the delivery, it only flags it for admin review.
         if (dmbMismatch) {

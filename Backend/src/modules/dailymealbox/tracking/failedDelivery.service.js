@@ -11,7 +11,8 @@ import { raiseAdminAlert } from '../platform/platformConfig.service.js';
  */
 
 export const DISPOSITIONS = ['held_by_driver', 'returned_to_vendor', 'left_with_neighbour', 'returned_to_shop'];
-export const REASONS = ['no_one_home', 'wrong_address', 'customer_refused', 'access_issue', 'other'];
+/** could_not_pay applies to cash-on-delivery deliveries only. */
+export const REASONS = ['no_one_home', 'wrong_address', 'customer_refused', 'could_not_pay', 'access_issue', 'other'];
 
 export class FailedDeliveryError extends Error {
     constructor(message, statusCode = 400) {
@@ -32,6 +33,7 @@ export const reportFailedDelivery = async ({ driverId, stopType = 'dmb', id, ...
     const failure = { ...data, reportedAt: new Date() };
 
     if (stopType === 'pantry') {
+        if (data.reason === 'could_not_pay') throw new FailedDeliveryError('"Customer could not pay" applies to cash deliveries only');
         const { PantryOrder } = await import('../../food/restaurant/models/pantryOrder.model.js');
         const order = await PantryOrder.findOne({ 'dailyDeliveries._id': id });
         if (!order) throw new FailedDeliveryError('Delivery not found', 404);
@@ -67,13 +69,27 @@ export const reportFailedDelivery = async ({ driverId, stopType = 'dmb', id, ...
     // dispatch.deliveryPartnerId is set at pickup; only the driver carrying the box can report it failed.
     if (!order.dispatch?.deliveryPartnerId || String(order.dispatch.deliveryPartnerId) !== String(driverId)) throw new FailedDeliveryError('This delivery is not assigned to you', 403);
     if (['delivered', 'failed', 'skipped'].includes(order.status)) throw new FailedDeliveryError(`This delivery is already ${order.status}`);
+    if (data.reason === 'could_not_pay' && order.paymentMode !== 'cod') throw new FailedDeliveryError('"Customer could not pay" applies to cash deliveries only');
     order.status = 'failed';
     order.failure = { ...failure, reportedBy: driverId };
     await order.save();
+    // Cash on delivery: the platform fee moves to the next delivery; a customer-side failure is a COD strike (PRD §8.6).
+    let cod = null;
+    if (order.paymentMode === 'cod') {
+        try {
+            const { handleCodFailure } = await import('../cod/cod.service.js');
+            cod = await handleCodFailure(order.toObject(), data.reason);
+        } catch (err) {
+            const { logger } = await import('../../../utils/logger.js');
+            logger.error(`[cod] strike handling failed for ${order.orderId}: ${err.message}`);
+        }
+    }
     await notify({
         to: 'customer', id: order.userId, event: 'delivery_failed',
         title: msg('We could not deliver your meal'),
-        body: msg('Our driver could not complete today\'s delivery. Customer support will contact you about a refund or redelivery.'),
+        body: order.paymentMode === 'cod'
+            ? msg('Our driver could not complete today\'s cash delivery. Nothing was charged for it.')
+            : msg('Our driver could not complete today\'s delivery. Customer support will contact you about a refund or redelivery.'),
         link: '/user/orders', data: { orderId: String(order._id) }
     });
     if (data.disposition === 'returned_to_vendor') {
@@ -86,5 +102,5 @@ export const reportFailedDelivery = async ({ driverId, stopType = 'dmb', id, ...
         io?.to(`sub_${order.subscriptionId}`).emit('order_status_updated', { _id: order._id, orderId: order.orderId, status: 'failed', updatedAt: new Date().toISOString() });
         io?.to(`vendor_${order.vendorId}`).emit('order_status_update', { _id: order._id, orderId: order.orderId, status: 'failed' });
     } catch { /* sockets optional */ }
-    return { type: 'dmb', status: 'failed' };
+    return { type: 'dmb', status: 'failed', ...(cod ? { cod } : {}) };
 };

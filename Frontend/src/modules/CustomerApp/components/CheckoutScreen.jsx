@@ -2,7 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { IMAGES } from "../types";
 import { dmbCustomerAPI } from "@food/api";
 import useDeliverySlots from "../../../shared/hooks/useDeliverySlots";
-import { ArrowLeft, CheckCircle, Lock } from 'lucide-react';
+import { ArrowLeft, Banknote, CheckCircle, Lock } from 'lucide-react';
 import { dmbLegalAPI } from "@food/api";
 import { useTranslation } from "react-i18next";
 import useMoney from "../../../shared/payments/money";
@@ -11,6 +11,7 @@ import PaymentMethodPicker from "../../../shared/payments/PaymentMethodPicker";
 import { continueHostedPayment, paymentRequestExtras } from "../../../shared/payments/api";
 import { getCurrentLanguage } from "@/shared/i18n";
 import { useQuote, QuoteSummary } from "./amendment/quote";
+import { PaymentModeChooser, CodScheduleSummary } from "./amendment/cod";
 import { trackEvent } from "../../../shared/analytics/ga4";
 
 export function CheckoutScreen({
@@ -51,6 +52,11 @@ export function CheckoutScreen({
     if (plan.vendorId) trackEvent("checkout_began", { vendor_id: plan.vendorId, value: plan.expectedTotal || undefined });
   }, [plan.vendorId]); // eslint-disable-line react-hooks/exhaustive-deps
   const totalPrice = quote?.totals?.total ?? 0;
+  // Cash on delivery ("Pay per delivery"): offered by the server per customer and plan; nothing is charged at checkout.
+  const codOffer = quote?.cashOnDelivery || null;
+  const [payModeChoice, setPayMode] = useState("online");
+  const payMode = payModeChoice === "cod" && codOffer?.available ? "cod" : "online";
+  const fmtShortDate = (d) => new Date(`${d}T00:00:00`).toLocaleDateString(getCurrentLanguage(), { weekday: "short", day: "numeric", month: "short" });
   // Custom days are listed by name (Mon, Wed, Fri) instead of the word "custom".
   const dayName = (d) => new Date(Date.UTC(2024, 0, 7 + Number(d))).toLocaleDateString(getCurrentLanguage(), { weekday: "short", timeZone: "UTC" });
   const customDayList = quote?.deliveryDaysList || plan.quoteInput?.deliveryDaysList || plan.deliveryDaysList || [];
@@ -114,6 +120,26 @@ export function CheckoutScreen({
         setPaying(false);
         return;
       }
+      const orderBody = {
+        ...quoteInput,
+        ...(plan.addressId ? { addressId: plan.addressId } : { deliveryAddress: plan.deliveryAddress }),
+        specialInstructions: specialInstructions.trim() || undefined,
+        invoiceType: invoicePrefs?.receiptType === "vat" ? "b2b_vat" : "receipt",
+        companyNip: invoicePrefs?.nipVat || undefined,
+        companyName: invoicePrefs?.companyName || undefined,
+        billingEmail: invoicePrefs?.billingEmail || undefined,
+      };
+      if (payMode === "cod") {
+        // Pay per delivery: the server activates the subscription at once — no payment page.
+        const res = await dmbCustomerAPI.createSubscriptionOrder({ ...orderBody, paymentMode: "cod", expectedTotal: codOffer.total });
+        if (res.data?.success && res.data?.cod) {
+          onConfirmSubscription();
+          return;
+        }
+        onShowNotificationToast(t("Failed to initiate payment"));
+        setPaying(false);
+        return;
+      }
       const orderRes = await dmbCustomerAPI.createSubscriptionOrder({
         ...quoteInput,
         ...(plan.addressId ? { addressId: plan.addressId } : { deliveryAddress: plan.deliveryAddress }),
@@ -135,9 +161,15 @@ export function CheckoutScreen({
       onShowNotificationToast(t("This payment method is not available. Please choose another one."));
       setPaying(false);
     } catch (err) {
-      if (err?.response?.data?.code === "PRICE_CHANGED") {
+      const code = err?.response?.data?.code;
+      if (code === "PRICE_CHANGED") {
         await refreshQuote();
         onShowNotificationToast(t("The price has changed. Please review the new total and pay again."));
+      } else if (payMode === "cod" && ["COD_DISABLED", "COD_BLOCKED", "COD_OVER_MAX", "PHONE_NOT_VERIFIED", "UNPAID_DEBT", "COD_NOT_FOR_PLAN"].includes(code)) {
+        // The cash option changed meanwhile (switched off, limit, account): show the fresh offer, back on online payment.
+        await refreshQuote();
+        setPayMode("online");
+        onShowNotificationToast(t("Cash on delivery is not available right now. Please choose online payment."));
       } else {
         const msg = err?.response?.data?.message || err.message || t("Failed to initiate payment");
         onShowNotificationToast(" " + msg);
@@ -246,6 +278,9 @@ export function CheckoutScreen({
             </div>
 
             <QuoteSummary quote={quote} loading={quoting} error={quoteError} />
+            {payMode === "cod" && (
+              <CodScheduleSummary offer={codOffer} money={money} onlineTotal={totalPrice} fmtDate={fmtShortDate} slotName={slotName} />
+            )}
           </div>
         </section>
 
@@ -287,13 +322,15 @@ export function CheckoutScreen({
         {/* Payment Method */}
         <section className="space-y-3">
           <h2 className="text-[13px] font-bold text-[#6e7a74] uppercase tracking-widest">{t("Payment")}</h2>
-          <PaymentMethodPicker
-            providers={methods.providers}
-            selected={methods.selected}
-            onSelect={methods.setSelected}
-            loading={methods.loading}
-            error={methods.error}
-          />
+          <PaymentModeChooser offer={codOffer} mode={payMode} onChange={setPayMode} onlineTotal={totalPrice} money={money}>
+            <PaymentMethodPicker
+              providers={methods.providers}
+              selected={methods.selected}
+              onSelect={methods.setSelected}
+              loading={methods.loading}
+              error={methods.error}
+            />
+          </PaymentModeChooser>
         </section>
 
         {/* Special instructions for the kitchen */}
@@ -326,13 +363,18 @@ export function CheckoutScreen({
           </label>
           <button
             onClick={handlePayment}
-            disabled={paying || !termsAccepted || !plan.vendorId || methods.loading || !methods.providers.length || !quote || quoting || Boolean(quoteError)}
+            disabled={paying || !termsAccepted || !plan.vendorId || (payMode === "online" && (methods.loading || !methods.providers.length)) || !quote || quoting || Boolean(quoteError)}
             className="w-full bg-[#1F7A63] disabled:opacity-60 hover:bg-[#155a49] text-white py-4 rounded-2xl font-extrabold text-[15px] shadow-lg active:scale-[0.98] transition-all flex items-center justify-center gap-2"
           >
             {paying ? (
               <>
                 <div className="w-5 h-5 border-2 border-white border-t-transparent rounded-full animate-spin" />
                 {t("Processing...")}
+              </>
+            ) : payMode === "cod" ? (
+              <>
+                <Banknote className="text-[20px]" />
+                {t("Subscribe · pay at the door")}
               </>
             ) : (
               <>
@@ -342,7 +384,9 @@ export function CheckoutScreen({
             )}
           </button>
           <p className="text-center text-[11px] text-[#6e7a74] leading-relaxed px-4">
-            {t("🔒 Secure payment · By subscribing, you agree to our Terms of Service and auto-renewal policy.")}
+            {payMode === "cod"
+              ? t("By subscribing, you agree to our Terms of Service. Nothing is charged now: you pay the driver in cash for each delivery, and the plan renews each period until you cancel.")
+              : t("🔒 Secure payment · By subscribing, you agree to our Terms of Service and auto-renewal policy.")}
           </p>
         </div>
       </main>

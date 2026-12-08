@@ -6,6 +6,7 @@ import { listSlots } from '../deliverySlot/deliverySlot.service.js';
 import { addDays, localToday, storageDateStr } from '../../../utils/platformTime.js';
 import { logger } from '../../../utils/logger.js';
 import { isAllergenNote } from '../mealplan/specialInstructions.js';
+import { paymentFieldsForNewOrder, ensureCodPlatformFee } from '../cod/cod.service.js';
 
 /**
  * Turns a subscription's schedule into DMBDailyOrder rows. Idempotent (one row per subscription/date/slot, enforced by
@@ -46,6 +47,7 @@ export const materializeDate = async (sub, date, { slotDefs, holidays }) => {
             meals.push({ mealPlanId: m.mealPlanId, name, quantity: m.quantity || 1, memberLabel: m.memberLabel || '', temperatureType: info.temperatureType });
         }
         const sets = new Set(meals.map((m) => m.memberLabel).filter(Boolean));
+        const pricing = priceDailyOrder(sub, date, dv);
         try {
             await DMBDailyOrder.create({
                 orderType: 'subscription',
@@ -60,7 +62,9 @@ export const materializeDate = async (sub, date, { slotDefs, holidays }) => {
                 deliveryDate: date,
                 deliverySlot: dv.slot,
                 status: 'scheduled',
-                pricing: priceDailyOrder(sub, date, dv),
+                pricing,
+                // Cash on delivery: the driver collects exactly this delivery's price (+ the one-time fee on the first one).
+                ...paymentFieldsForNewOrder(sub, pricing),
                 deliveryAddress: dv.address || sub.deliveryAddress,
                 specialInstructions: sub.specialInstructions || '',
                 specialInstructionsAllergen: isAllergenNote(sub.specialInstructions)
@@ -70,6 +74,7 @@ export const materializeDate = async (sub, date, { slotDefs, holidays }) => {
             if (err?.code !== 11000) logger.warn(`[orders] ${sub.subscriptionId} ${storageDateStr(date)} ${dv.slot}: ${err.message}`);
         }
     }
+    if (sub.paymentMode === 'cod') await ensureCodPlatformFee(sub._id);
     return created;
 };
 

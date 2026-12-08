@@ -156,10 +156,12 @@ const deliveryPartnerSchema = new mongoose.Schema(
         vehicleRegistrationUrl: { type: String, default: '' },
         /** EU IBAN for earnings payouts */
         bankIban: { type: String, default: '' },
-        /** COD cash held by driver (collected from customers) */
+        /** Legacy, not maintained: the cash a driver holds is the sum of their DMBCashLedger rows (dailymealbox/cod). */
         cashBalance: { type: Number, default: 0, min: 0 },
-        /** Cash limit before driver must report to admin (default 500 PLN) */
+        /** Legacy, not used: the cash limit is the admin's Delivery Cash Limit setting (FoodDeliveryCashLimit). */
         cashLimit: { type: Number, default: 500, min: 0 },
+        /** Short lock while this driver's cash is netted against their earnings (two payouts must not net the same cash). */
+        codNettingLockAt: { type: Date, default: null },
         /** Whether driver is currently online and accepting deliveries */
         isOnline: { type: Boolean, default: false, index: true },
         /** Current active shift */

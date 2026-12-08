@@ -10,6 +10,7 @@ import { completePayment, paymentRequestExtras } from "../../../../shared/paymen
 import useMoney from "../../../../shared/payments/money";
 import { ScreenHeader, Section, Chip, Notice, PrimaryButton, Spinner, TemperatureBadge, DayPicker, useDayNames, errorText } from "./ui";
 import { useQuote, QuoteSummary } from "./quote";
+import { PaymentModeChooser, CodScheduleSummary } from "./cod";
 import { useAddresses, addressTitle, addressLine } from "./addresses";
 
 const CHANGE_NOTICE = {
@@ -422,12 +423,22 @@ export function ChangeSubscriptionScreen({ subscriptionId, initialType, onGoBack
             : null;
   const change = input ? { subscriptionId, type, input } : null;
   const { quote, preview, error: quoteError, loading } = useQuote(change ? { ...change } : null, { change });
+  // Cash on delivery: a cash subscriber can keep paying per delivery (the change starts at once, nothing to pay now).
+  const codOffer = quote?.cashOnDelivery || null;
+  const [payModeChoice, setPayMode] = useState(detail?.paymentMode === "cod" ? "cod" : "online");
+  useEffect(() => { if (detail?.paymentMode === "cod") setPayMode("cod"); }, [detail?.paymentMode]);
+  const payMode = payModeChoice === "cod" && codOffer?.available ? "cod" : "online";
 
   const pay = async () => {
     if (!quote) return;
     setPaying(true);
     setError("");
     try {
+      if (payMode === "cod") {
+        await dmbExtraCustomerAPI.applyChange({ subscriptionId, type, input, expectedTotal: codOffer.total, paymentMode: "cod" });
+        onGoBack?.();
+        return;
+      }
       const res = await dmbExtraCustomerAPI.applyChange({
         subscriptionId,
         type,
@@ -501,10 +512,15 @@ export function ChangeSubscriptionScreen({ subscriptionId, initialType, onGoBack
             {change && <QuoteSummary quote={quote} loading={loading} error={quoteError} />}
             {quote && (
               <>
-                <PaymentMethodPicker providers={methods.providers} selected={methods.selected} onSelect={methods.setSelected} loading={methods.loading} error={methods.error} />
+                <PaymentModeChooser offer={codOffer} mode={payMode} onChange={setPayMode} onlineTotal={quote.totals.total} money={money}>
+                  <PaymentMethodPicker providers={methods.providers} selected={methods.selected} onSelect={methods.setSelected} loading={methods.loading} error={methods.error} />
+                </PaymentModeChooser>
+                {payMode === "cod" && (
+                  <CodScheduleSummary offer={codOffer} money={money} onlineTotal={quote.totals.total} fmtDate={(d) => fmtDay(d, { weekday: "short", day: "numeric", month: "short" })} />
+                )}
                 {error && <Notice tone="error">{error}</Notice>}
-                <PrimaryButton busy={paying} disabled={!methods.providers.length || loading} onClick={pay}>
-                  {t("Pay {{total}}", { total: money(quote.totals.total) })}
+                <PrimaryButton busy={paying} disabled={(payMode === "online" && !methods.providers.length) || loading} onClick={pay}>
+                  {payMode === "cod" ? t("Confirm · pay at the door") : t("Pay {{total}}", { total: money(quote.totals.total) })}
                 </PrimaryButton>
               </>
             )}

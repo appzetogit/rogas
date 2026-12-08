@@ -101,9 +101,12 @@ const nice = (name) => name.replace(/([A-Z])/g, " $1").replace(/^./, (m) => m.to
 function FieldEditor({ name, field, value, onChange, disabled }) {
   if (field.type === "boolean") {
     return (
-      <label className="flex items-center gap-3 text-sm font-semibold text-slate-700">
-        <input type="checkbox" className="w-5 h-5 accent-emerald-700" checked={Boolean(value)} disabled={disabled} onChange={(e) => onChange(e.target.checked)} />
-        {name === "enabled" ? "Enabled" : nice(name)}
+      <label className="block space-y-1">
+        <span className="flex items-center gap-3 text-sm font-semibold text-slate-700">
+          <input type="checkbox" className="w-5 h-5 accent-emerald-700" checked={Boolean(value)} disabled={disabled} onChange={(e) => onChange(e.target.checked)} />
+          {name === "enabled" ? "Enabled" : nice(name)}
+        </span>
+        {field.hint && <span className="block text-[11px] text-slate-400">{field.hint}</span>}
       </label>
     );
   }

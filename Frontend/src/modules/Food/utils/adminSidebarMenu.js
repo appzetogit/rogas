@@ -149,6 +149,7 @@ export const adminSidebarMenu = [
       },
       // { type: "link", label: "Driver Document Review", path: "/admin/food/fleet/driver-documents", icon: "FileText", roles: ["SUPER_ADMIN", "FLEET_MANAGER"] },
       { type: "link", label: "Delivery Cash Limit", path: "/admin/food/delivery-cash-limit", icon: "Wallet" },
+      { type: "link", label: "Cash on Delivery", path: "/admin/food/dmb/cod", icon: "Wallet", roles: ["SUPER_ADMIN", "ACCOUNTANT"] },
       { type: "link", label: "Cash Limit Settlement", path: "/admin/food/cash-limit-settlement", icon: "Receipt" },
       { type: "link", label: "Order-Based Delivery Fee", path: "/admin/food/order-based-delivery-fee", icon: "DollarSign" },
       { type: "link", label: "Pantry Delivery Fee", path: "/admin/food/pantry-delivery-fee", icon: "DollarSign" },

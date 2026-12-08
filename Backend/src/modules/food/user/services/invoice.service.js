@@ -38,6 +38,8 @@ export async function generateInvoicePdf(subscriptionId, user) {
     if (!subscription) throw new ValidationError('Subscription not found');
     if (String(subscription.userId) !== String(customer._id)) throw new ValidationError('Access denied to this subscription');
     if (subscription.status === 'pending_payment') throw new ValidationError('This subscription has not been paid yet');
+    // Cash on delivery: nothing was paid for the period — each delivery paid at the door has its own cash receipt.
+    if (subscription.paymentMode === 'cod') throw new ValidationError('This subscription is paid in cash at the door. Each delivered meal has its own receipt.');
 
     const vendor = await FoodRestaurant.findById(subscription.vendorId).lean();
     if (!vendor) throw new ValidationError('Vendor not found');
@@ -99,8 +101,28 @@ export async function generateInvoicePdf(subscriptionId, user) {
     doc.fontSize(12);
     const currency = subscription.pricing?.currency || subscription.quote?.currency || 'PLN';
     const q = subscription.quote;
-    const total = q?.totals?.total ?? subscription.pricing?.totalPrice ?? 0;
-    if (q?.lines?.length) {
+    const sw = subscription.codSwitch?.txId ? subscription.codSwitch : null;
+    // Started as cash on delivery and switched to online: this document covers only what was paid online.
+    const total = sw ? sw.amount : (q?.totals?.total ?? subscription.pricing?.totalPrice ?? 0);
+    if (sw) {
+        const l = sw.lines || {};
+        const day = (d) => new Date(d).toISOString().slice(0, 10);
+        doc.text(`Deliveries from ${day(sw.boundary)} to ${subscription.endDate ? day(new Date(new Date(subscription.endDate).getTime() - 86_400_000)) : ''} (${sw.deliveries})`);
+        doc.text(`Meals: ${money(currency, l.food)}`);
+        if (isVat || vis.visCustomerVat) doc.text(`Food VAT: ${money(currency, l.foodVat)}`);
+        if (isVat || vis.visCustomerFees) doc.text(`Delivery: ${money(currency, l.delivery)}`);
+        if (isVat || vis.visCustomerVat) doc.text(`Delivery VAT: ${money(currency, l.deliveryVat)}`);
+        if (sw.platformFee > 0 && (isVat || vis.visCustomerFees)) doc.text(`Platform fee (one-time): ${money(currency, sw.platformFee)}`);
+        if (isVat) {
+            const vat = (l.foodVat || 0) + (l.deliveryVat || 0);
+            doc.moveDown();
+            doc.text(`Total VAT: ${money(currency, vat)}`);
+            doc.text(`Total Excluding Tax: ${money(currency, total - vat)}`);
+        } else if (!vis.visCustomerVat) {
+            doc.text('All prices include VAT.');
+        }
+        doc.text('Earlier deliveries were paid in cash at the door and have their own receipts.');
+    } else if (q?.lines?.length) {
         for (const line of q.lines) {
             const isVatLine = line.key === 'food_vat' || line.key === 'delivery_vat';
             const isFeeLine = line.key === 'delivery' || line.key === 'platform_fee';
@@ -128,6 +150,91 @@ export async function generateInvoicePdf(subscriptionId, user) {
     doc.moveDown();
     doc.fontSize(14).text(`Total Paid Amount: ${money(currency, total)}`);
     doc.fontSize(12).text(`Payment Method: ${subscription.paymentMethod || 'Online'}`);
+    doc.end();
+    return doc;
+}
+
+/**
+ * Cash on delivery: the receipt of ONE delivered meal paid in cash at the door (PRD §8.6 — a receipt per delivered
+ * delivery, payment method "cash"). Lines are that delivery's frozen price; the first delivery also carries the one-time
+ * platform fee. B2B customers get the VAT invoice form with their company details.
+ */
+export async function generateCashReceiptPdf(orderId, user) {
+    if (!mongoose.Types.ObjectId.isValid(String(orderId))) throw new ValidationError('Invalid delivery');
+    const userId = user?._id || user?.userId;
+    const { DMBDailyOrder } = await import('../../../dailymealbox/subscription/dmb.dailyOrder.model.js');
+    const order = await DMBDailyOrder.findById(orderId).lean();
+    if (!order || String(order.userId) !== String(userId)) throw new ValidationError('Receipt not found');
+    if (order.paymentMode !== 'cod' || !order.cod?.collected) throw new ValidationError('This delivery has no cash receipt');
+    const [customer, subscription, vendor] = await Promise.all([
+        FoodUser.findById(userId).lean(),
+        DMBSubscription.findById(order.subscriptionId).lean(),
+        FoodRestaurant.findById(order.vendorId).lean()
+    ]);
+    const isVat = (subscription?.invoiceType || customer?.invoiceType) === 'b2b_vat';
+    const company = {
+        name: subscription?.companyName || customer?.companyName,
+        nip: subscription?.companyNip || customer?.companyNip,
+        address: customer?.registeredAddress || customer?.companyAddress || ''
+    };
+    const vis = await loadVisibility(order.zoneId);
+    const currency = order.pricing?.currency || 'PLN';
+    const p = order.pricing || {};
+    const fee = Number(order.cod.platformFee) || 0;
+    const total = Number(order.cod.amountDue) || 0;
+    const day = (d) => new Date(d).toISOString().slice(0, 10);
+
+    const doc = new PDFDocument({ margin: 50, size: 'A4' });
+    doc.fontSize(20).text(isVat && company.nip ? 'Full VAT Invoice' : 'Receipt', { align: 'center' });
+    doc.moveDown();
+    doc.fontSize(12).text(`Receipt Number: RCPT-${order.orderId}`);
+    doc.text(`Date: ${day(order.cod.collectedAt || order.deliveredAt || order.deliveryDate)}`);
+    doc.text('Seller: DailyMealBox Sp. z o.o.');
+    doc.moveDown();
+    if ((isVat || vis.visCustomerVendorName) && vendor?.restaurantName) {
+        doc.fontSize(14).text('Meals by', { underline: true });
+        doc.fontSize(12).text(vendor.restaurantName);
+        doc.moveDown();
+    }
+    if (vis.preparedByCredit && vendor?.vendorType === 'home_cook') {
+        doc.fontSize(12).text(`Prepared by ${String(vendor.ownerName || '').trim().split(/\s+/)[0] || 'our cook'}`);
+        doc.moveDown();
+    }
+    doc.fontSize(14).text('Customer Details', { underline: true });
+    if (isVat && company.nip) {
+        doc.fontSize(12).text(`Company Name: ${company.name || ''}`);
+        doc.text(`VAT Number (NIP): ${company.nip}`);
+        if (company.address) doc.text(`Address: ${company.address}`);
+    } else {
+        doc.fontSize(12).text(`Name: ${customer?.name || ''}`);
+    }
+    doc.moveDown();
+    doc.fontSize(14).text('Delivery', { underline: true });
+    doc.fontSize(12).text(`Order: ${order.orderId}`);
+    if (subscription?.subscriptionId) doc.text(`Subscription: ${subscription.subscriptionId}`);
+    doc.text(`Delivered on: ${day(order.deliveryDate)} (${order.deliverySlot})`);
+    for (const m of order.meals || []) doc.text(`${m.quantity || 1} × ${m.name || 'Meal'}${m.memberLabel ? ` (${m.memberLabel})` : ''}`);
+    doc.moveDown();
+    doc.fontSize(14).text('Billing Details', { underline: true });
+    doc.fontSize(12);
+    const showVat = isVat || vis.visCustomerVat;
+    const showFees = isVat || vis.visCustomerFees;
+    doc.text(`Meals: ${money(currency, p.foodCost)}`);
+    if (showVat && p.foodVatAmount) doc.text(`Food VAT (${p.foodVat || 0}%): ${money(currency, p.foodVatAmount)}`);
+    if (showFees) doc.text(`Delivery: ${money(currency, p.deliveryFee)}`);
+    if (showVat && p.deliveryVatAmount) doc.text(`Delivery VAT (${p.deliveryVat || 0}%): ${money(currency, p.deliveryVatAmount)}`);
+    if (fee > 0 && showFees) doc.text(`Platform fee (one-time): ${money(currency, fee)}`);
+    if (isVat) {
+        const vat = (Number(p.foodVatAmount) || 0) + (Number(p.deliveryVatAmount) || 0);
+        doc.moveDown();
+        doc.text(`Total VAT: ${money(currency, vat)}`);
+        doc.text(`Total Excluding Tax: ${money(currency, total - vat)}`);
+    } else if (!vis.visCustomerVat) {
+        doc.text('All prices include VAT.');
+    }
+    doc.moveDown();
+    doc.fontSize(14).text(`Total Paid Amount: ${money(currency, total)}`);
+    doc.fontSize(12).text('Payment Method: Cash on delivery');
     doc.end();
     return doc;
 }

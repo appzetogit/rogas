@@ -209,6 +209,7 @@ export const getDashboardStatsController = async (req, res, next) => {
         // Fetch the wallet to get live COD cash
         const wallet = await getDeliveryPartnerWalletEnhanced(deliveryPartnerId);
         data.cashInHand = wallet.cashInHand;
+        data.cashLimit = wallet.totalCashLimit || 0;
         data.weeklyBonusProgress = Math.min(10, wallet.deliveriesThisWeek || data.week.deliveries || 0);
 
         return sendResponse(res, 200, 'Dashboard stats fetched successfully', data);

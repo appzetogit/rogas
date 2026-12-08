@@ -69,6 +69,18 @@ export const browseVendors = async ({ zoneId, filters = {}, userId = null }) => 
         byVendor.get(k).push(m);
     }
 
+    // Weekend badges come from the days the maker's own plans deliver on (the vendor chooses them per plan).
+    const { VendorSubscriptionPlan } = await import('../subscription/vendorSubscriptionPlan.model.js');
+    const { planWeekdays } = await import('../subscription/schedule.js');
+    const plans = await VendorSubscriptionPlan.find({ vendorId: { $in: vendors.map((v) => v._id) }, status: 'active' })
+        .select('vendorId deliveryDays deliveryDaysList').lean();
+    const planDaysByVendor = new Map();
+    for (const p of plans) {
+        const k = String(p.vendorId);
+        if (!planDaysByVendor.has(k)) planDaysByVendor.set(k, new Set());
+        planWeekdays(p).forEach((d) => planDaysByVendor.get(k).add(d));
+    }
+
     let ecoPref = false;
     if (userId) {
         const { FoodUser } = await import('../../../core/users/user.model.js');
@@ -80,7 +92,8 @@ export const browseVendors = async ({ zoneId, filters = {}, userId = null }) => 
         const vm = byVendor.get(String(v._id)) || [];
         const activeMeals = vm.filter((m) => m.status === 'active');
         if (!activeMeals.length && !vm.some((m) => m.status === 'pre_order')) continue;
-        const days = Array.isArray(v.deliveryWeekdays) && v.deliveryWeekdays.length ? v.deliveryWeekdays : [1, 2, 3, 4, 5];
+        const days = planDaysByVendor.has(String(v._id)) ? [...planDaysByVendor.get(String(v._id))]
+            : Array.isArray(v.deliveryWeekdays) && v.deliveryWeekdays.length ? v.deliveryWeekdays : [1, 2, 3, 4, 5];
         const sat = days.includes(6) && weekend.saturday;
         const sun = days.includes(0) && weekend.sunday;
         const eco = await ecoBadgeVisible(v);

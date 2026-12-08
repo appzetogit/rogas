@@ -28,6 +28,12 @@ export function BadDebtPage() {
             { label: "Refunds", key: "refunds", right: true },
             { label: "Chargebacks", key: "chargebacks", right: true },
             { label: "Debt", right: true, render: (c) => money(c.debtAmount) },
+            { label: "COD strikes", right: true, render: (c) => (
+              <div>
+                <p>{c.codStrikes || 0}</p>
+                {c.codDebt > 0 && <p className="text-xs text-red-700 font-semibold">owes {money(c.codDebt)}</p>}
+              </div>
+            ) },
             { label: "Last active", render: (c) => fmtDate(c.lastActive) },
             { label: "State", render: (c) => (
               <div className="flex flex-wrap gap-1">
@@ -40,6 +46,7 @@ export function BadDebtPage() {
             { label: "Actions", render: (c) => (
               <div className="flex flex-wrap gap-1 max-w-xs">
                 <Btn size="sm" variant="outline" busy={busy === `${c.userId}${c.codBlocked ? "cod_unblock" : "cod_block"}`} onClick={() => act(c, c.codBlocked ? "cod_unblock" : "cod_block")}>{c.codBlocked ? "Allow COD" : "Block COD"}</Btn>
+                {c.codDebt > 0 && <Btn size="sm" variant="outline" busy={busy === `${c.userId}cod_debt_clear`} onClick={() => window.confirm(`Mark the cash-on-delivery debt of ${money(c.codDebt)} as paid?`) && act(c, "cod_debt_clear")}>COD debt paid</Btn>}
                 <Btn size="sm" variant="outline" busy={busy === `${c.userId}${c.subscriptionBlocked ? "subscription_unblock" : "subscription_block"}`} onClick={() => act(c, c.subscriptionBlocked ? "subscription_unblock" : "subscription_block")}>{c.subscriptionBlocked ? "Allow subscriptions" : "Block subscriptions"}</Btn>
                 {!c.escalated && <Btn size="sm" variant="outline" onClick={() => act(c, "escalate", { note: window.prompt("Why escalate to Super Admin?") || "" })}>Escalate</Btn>}
                 <Btn size="sm" variant="ghost" onClick={() => { setNoteFor(c); setNote(""); }}>Notes ({c.notes.length})</Btn>

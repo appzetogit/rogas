@@ -209,7 +209,10 @@ export default function VendorsTab({
   const slotNames = (keys) => (keys || []).map((k) => slotLabelOf(k) || k).join(', ');
   const planLabel = (plan) => {
     const kind = plan.duration === 'week' ? t("Weekly plan") : plan.duration === 'month' ? t("Monthly plan") : plan.duration === 'day' ? t("Daily plan") : plan.duration;
-    const days = plan.deliveryDays === 'mon_fri' ? t("Monday to Friday") : t("Every day");
+    const days = plan.deliveryDays === 'mon_fri' ? t("Monday to Friday")
+      : plan.deliveryDays === 'custom' && plan.deliveryDaysList?.length
+        ? [...plan.deliveryDaysList].sort((a, b) => ((a + 6) % 7) - ((b + 6) % 7)).map((d) => new Date(Date.UTC(2024, 0, 7 + Number(d))).toLocaleDateString(undefined, { weekday: 'short', timeZone: 'UTC' })).join(', ')
+        : t("Every day");
     return `${kind} · ${days}`;
   };
 

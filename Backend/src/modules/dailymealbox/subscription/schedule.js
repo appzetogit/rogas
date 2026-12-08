@@ -35,6 +35,21 @@ export const deliveryWeekdays = (sub) => {
     return DAY_PRESETS[sub?.deliveryDays] || DAY_PRESETS.mon_fri;
 };
 
+/** The weekdays a subscription plan delivers on (the vendor's own choice; old plans only have the preset). */
+export const planWeekdays = (plan) => {
+    const list = uniqSortedDays(plan?.deliveryDaysList);
+    if (plan?.deliveryDays === 'custom' && list.length) return list;
+    return DAY_PRESETS[plan?.deliveryDays] || DAY_PRESETS.mon_fri;
+};
+
+/** The preset name for a set of weekdays: mon_fri, full_week, or custom. */
+export const presetForDays = (days) => {
+    const list = uniqSortedDays(days);
+    if (list.length === 7) return 'full_week';
+    if (list.join(',') === DAY_PRESETS.mon_fri.join(',')) return 'mon_fri';
+    return 'custom';
+};
+
 /**
  * Calendar length (days) of one billing period. Monthly keeps the existing plan semantics (20 deliveries Mon–Fri =
  * 4 weeks, 30 days for a full week); annual is 52 weeks (365 days for a full week).

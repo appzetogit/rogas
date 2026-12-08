@@ -194,6 +194,21 @@ const dmbDailyOrderSchema = new mongoose.Schema(
         /** Select mode → subscription conversion tracking (Gap AG). */
         conversionPromptSentAt: { type: Date, default: null },
         convertedToSubscriptionId: { type: mongoose.Schema.Types.ObjectId, ref: 'DMBSubscription', default: null },
+        /** Copied from the subscription: 'cod' deliveries are paid in cash at the door. */
+        paymentMode: { type: String, enum: ['prepaid', 'cod'], default: 'prepaid' },
+        /**
+         * Cash on delivery. amountDue = this delivery's price (pricing.totalPrice) + platformFee (the subscription's one-time
+         * fee, on its first delivery only). It is fixed when the order is created, and the driver must collect exactly it.
+         */
+        cod: {
+            amountDue: { type: Number, default: 0, min: 0 },
+            platformFee: { type: Number, default: 0, min: 0 },
+            collected: { type: Boolean, default: false },
+            collectedAt: { type: Date, default: null },
+            collectedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'FoodDeliveryPartner', default: null },
+            /** Set when a customer-side failure was counted as a COD strike (once per order). */
+            strikeAt: { type: Date, default: null }
+        },
         /** Payment for orders not paid through a subscription (Select mode, pre-orders). */
         paymentStatus: { type: String, enum: ['not_required', 'pending', 'paid', 'failed', 'refunded'], default: 'not_required' },
         paymentTransactionId: { type: String, default: '' }

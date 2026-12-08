@@ -5,7 +5,7 @@ import { VendorSubscriptionPlan } from './vendorSubscriptionPlan.model.js';
 import { DMBSubscription } from './subscription.model.js';
 import { DMBMealPlan } from '../mealplan/mealPlan.model.js';
 import { FoodRestaurant } from '../../food/restaurant/models/restaurant.model.js';
-import { buildPeriod, cycleFromPlanDuration, cleanDaySlots, cleanWeekdays, DAY_PRESETS, deliveriesOn, deliveryWeekdays } from './schedule.js';
+import { buildPeriod, cycleFromPlanDuration, cleanDaySlots, cleanWeekdays, DAY_PRESETS, deliveriesOn, deliveryWeekdays, planWeekdays } from './schedule.js';
 import { getControl, cityIdForZone } from '../platform/platformConfig.service.js';
 import { holidaySetForCity } from '../platform/holiday.service.js';
 import { deliveryFeeFor } from '../platform/zoneFee.js';
@@ -143,17 +143,23 @@ export const quoteSubscription = async (input = {}, { userId = null } = {}) => {
     if (isRotation && isFamily) throw new QuoteError('A Family Box cannot be combined with Smart Rotation');
 
     // ── Days ──────────────────────────────────────────────────────────────────────────────────────────
-    let deliveryDays = plan.deliveryDays === 'full_week' ? 'full_week' : 'mon_fri';
-    let deliveryDaysList;
+    // The vendor chose the plan's weekdays; a customer picking their own days can only pick among those.
+    const planDays = planWeekdays(plan);
+    let deliveryDays = plan.deliveryDays === 'custom' ? 'custom' : plan.deliveryDays === 'full_week' ? 'full_week' : 'mon_fri';
+    let deliveryDaysList = deliveryDays === 'custom' ? planDays : undefined;
     if (input.deliveryDays === 'custom' || isRotation) {
-        if (!isRotation && !customDays.enabled) throw new QuoteError('Choosing individual delivery days is not available in your area', 'FEATURE_DISABLED');
         deliveryDaysList = cleanWeekdays(input.deliveryDaysList);
         if (!deliveryDaysList.length) throw new QuoteError('Select at least one delivery day');
+        // Exactly the plan's own days (e.g. a renewal of a custom-days plan) is not the customer choosing days.
+        const samePlanDays = deliveryDaysList.join(',') === planDays.join(',');
+        if (!isRotation && !customDays.enabled && !samePlanDays) throw new QuoteError('Choosing individual delivery days is not available in your area', 'FEATURE_DISABLED');
+        if (!isRotation) {
+            const outside = deliveryDaysList.filter((d) => !planDays.includes(d));
+            if (outside.length) throw new QuoteError(`This plan does not deliver on ${outside.map((d) => DAY_NAMES[d]).join(', ')}`, 'PLAN_DAYS');
+        }
         deliveryDays = 'custom';
     }
     const weekdays = deliveryDays === 'custom' ? deliveryDaysList : DAY_PRESETS[deliveryDays];
-    if (weekdays.includes(6) && !weekend.saturday) throw new QuoteError('Saturday delivery is not available in your area yet', 'WEEKEND_CLOSED');
-    if (weekdays.includes(0) && !weekend.sunday) throw new QuoteError('Sunday delivery is not available in your area yet', 'WEEKEND_CLOSED');
 
     // ── Slots ─────────────────────────────────────────────────────────────────────────────────────────
     const offered = await offeredSlots({ cityId, weekend });
@@ -268,7 +274,9 @@ export const quoteSubscription = async (input = {}, { userId = null } = {}) => {
         }
         if (!(await vendorHasValidLocation(v))) throw new QuoteError(`${v.restaurantName} is not available right now (its kitchen location is not set up correctly).`, 'VENDOR_LOCATION_INVALID');
         if (isRotation && v.vendorType && !allowedTypes.includes(v.vendorType)) throw new QuoteError(`${v.restaurantName} cannot be part of a rotation`, 'ROTATION_TYPE');
-        const vendorDays = Array.isArray(v.deliveryWeekdays) && v.deliveryWeekdays.length ? v.deliveryWeekdays : null;
+        // A vendor's own plan already says which days it delivers; the vendor-wide weekdays only limit rotations and
+        // the old platform plans.
+        const vendorDays = (isRotation || !plan.vendorId) && Array.isArray(v.deliveryWeekdays) && v.deliveryWeekdays.length ? v.deliveryWeekdays : null;
         const mustCover = isRotation ? rotation.find((r) => r.vendorId === id).days : weekdays;
         if (vendorDays) {
             const missing = mustCover.filter((d) => !vendorDays.includes(d));
@@ -414,7 +422,7 @@ export const quoteSubscription = async (input = {}, { userId = null } = {}) => {
     const { currency } = await resolvePaymentContext({ zoneId });
     const colorOf = (vid) => ROTATION_COLORS[(rotation || []).findIndex((r) => r.vendorId === vid) % ROTATION_COLORS.length] || ROTATION_COLORS[0];
 
-    return {
+    const result = {
         currency,
         cycle,
         subscriptionPlanId: String(plan._id),
@@ -458,6 +466,15 @@ export const quoteSubscription = async (input = {}, { userId = null } = {}) => {
         totals: { crossZoneSurcharge: surcharge, food: r2(foodNet), foodGross: r2(foodGross), foodVat: r2(foodVat), delivery: r2(deliveryNet), deliveryVat: r2(deliveryVat), platformFee: r2(platformFee), discount: r2(familyDiscount + planDiscount + periodDiscount), total },
         preview: period.dates.slice(0, 14).map((x) => ({ date: storageDateStr(x.date), slots: x.deliveries.map((d) => d.slot), vendorId: String(x.deliveries[0]?.vendorId || '') }))
     };
+    // What each delivery will cost on its own — priced by the same function that prices the generated daily orders, so
+    // a "pay per delivery" (cash) amount shown at checkout is exactly what the driver later collects. Annual plans can
+    // never be paid per delivery, so they skip it.
+    if (cycle !== 'annual') {
+        const asSubscription = subscriptionFieldsFromQuote(result);
+        result.deliveryAmounts = period.dates.flatMap(({ date, deliveries }) =>
+            deliveries.map((dv) => ({ date: storageDateStr(date), slot: dv.slot, amount: priceDailyOrder(asSubscription, date, dv).totalPrice })));
+    }
+    return result;
 };
 
 /** Price of one generated daily order, using the discounts and unit prices frozen on the subscription. */

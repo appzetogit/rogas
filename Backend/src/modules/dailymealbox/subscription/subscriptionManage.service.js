@@ -95,19 +95,33 @@ export const changeSubscriptionAddress = async ({ userId, subscriptionId, addres
     return sub.toObject();
 };
 
-/** Same cut-off rules as skip/change meal: not today, not after the slot's cut-off. */
-const assertOrderEditable = async (order) => {
+/**
+ * Why a delivery (an order, or { deliveryDate, deliverySlot } of one not generated yet) is locked — today or earlier, past
+ * the slot's cut-off, or tomorrow after the meal-change cut-off — or null while it can still change. Its content, address
+ * and (for cash on delivery) the amount to pay are fixed from then on.
+ */
+export const orderLockReason = async (order, { slots = null, mealChangeCutoff = null } = {}) => {
     const dateStr = storageDateStr(order.deliveryDate);
-    if (dateStr <= localDateStr()) throw new ManageError("Today's and past deliveries can't be changed");
-    const slot = (await listSlots()).find((s) => s.key === order.deliverySlot);
+    if (dateStr <= localDateStr()) return "Today's and past deliveries can't be changed";
+    const slot = (slots || await listSlots()).find((s) => s.key === order.deliverySlot);
     if (slot?.orderCutoffHours > 0 && Date.now() >= zonedInstant(dateStr, slot.startTime).getTime() - slot.orderCutoffHours * 3600_000) {
-        throw new ManageError(`Changes to ${slot.name} deliveries close ${slot.orderCutoffHours} hour(s) before the slot`);
+        return `Changes to ${slot.name} deliveries close ${slot.orderCutoffHours} hour(s) before the slot`;
     }
     if (dateStr === storageDateStr(addDays(localToday(), 1))) {
-        const { VendorTimingSettings } = await import('../../food/admin/models/vendorTimingSettings.model.js');
-        const cutoff = (await VendorTimingSettings.findOne({ isActive: true }).lean())?.mealChangeCutoffTime || '20:00';
-        if (localTimeHHMM() >= cutoff) throw new ManageError(`Tomorrow's delivery can't be changed after ${cutoff}`);
+        let cutoff = mealChangeCutoff;
+        if (!cutoff) {
+            const { VendorTimingSettings } = await import('../../food/admin/models/vendorTimingSettings.model.js');
+            cutoff = (await VendorTimingSettings.findOne({ isActive: true }).lean())?.mealChangeCutoffTime || '20:00';
+        }
+        if (localTimeHHMM() >= cutoff) return `Tomorrow's delivery can't be changed after ${cutoff}`;
     }
+    return null;
+};
+
+/** Same cut-off rules as skip/change meal: not today, not after the slot's cut-off. */
+const assertOrderEditable = async (order) => {
+    const locked = await orderLockReason(order);
+    if (locked) throw new ManageError(locked);
     if (order.status !== 'scheduled') throw new ManageError('This delivery is already being prepared');
 };
 
@@ -161,6 +175,18 @@ export const upcomingDeliveries = async ({ userId, subscriptionId, days }) => {
         const vendorIds = [...new Set([String(s.vendorId), ...((s.rotation || []).map((r) => String(r.vendorId)))])];
         const vendors = new Map((await FoodRestaurant.find({ _id: { $in: vendorIds } }).select('restaurantName profileImage').lean()).map((v) => [String(v._id), v]));
         const rotationColor = new Map((s.rotation || []).map((r, i) => [String(r.vendorId), colors[i % colors.length]]));
+        // Cash on delivery: "Pay at door" per slot. Generated orders carry their fixed amount; for later days it is the same
+        // per-delivery price, and the one-time platform fee goes on the first delivery while no order carries it yet.
+        const isCod = s.paymentMode === 'cod';
+        let feeToShow = isCod && !s.codPlatformFee?.collected && !s.codPlatformFee?.orderId ? Number(s.codPlatformFee?.amount) || 0 : 0;
+        const { priceDailyOrder } = isCod ? await import('./pricing.service.js') : {};
+        const payAtDoor = (order, date, dv) => {
+            if (!isCod) return null;
+            if (order) return order.paymentMode === 'cod' && !order.cod?.collected && !['skipped', 'failed'].includes(order.status) ? Math.round((order.cod?.amountDue || 0) * 100) / 100 : null;
+            const amount = Math.round((priceDailyOrder(s, date, dv).totalPrice + feeToShow) * 100) / 100;
+            feeToShow = 0;
+            return amount;
+        };
         const daysOut = [];
         for (let i = 0; i < span; i++) {
             const date = addDays(today, i);
@@ -193,14 +219,16 @@ export const upcomingDeliveries = async ({ userId, subscriptionId, days }) => {
                     vendorId: dv.vendorId, vendorName: vendor?.restaurantName || '',
                     vendorColor: s.subscriptionType === 'rotation' ? rotationColor.get(String(dv.vendorId)) : null,
                     meals, menuStatus: meals.length && meals.every((m) => m.menuConfirmed) ? 'confirmed' : 'pending',
-                    locked: Boolean(locked), address: order?.deliveryAddress || dv.address, addressOverridden: Boolean(order?.addressOverridden)
+                    locked: Boolean(locked), address: order?.deliveryAddress || dv.address, addressOverridden: Boolean(order?.addressOverridden),
+                    payAtDoor: payAtDoor(order, date, dv)
                 });
             }
             daysOut.push({ date: key, weekday: DAY_NAMES[date.getUTCDay()], isToday: i === 0, holiday: holiday ? { name: holiday.name, icon: holiday.icon } : null, slots });
         }
         out.push({
             subscriptionId: s.subscriptionId, _id: s._id, status: s.status, subscriptionType: s.subscriptionType || 'dedicated',
-            deliveryPattern: s.deliveryPattern, startDate: s.startDate, endDate: s.endDate, days: daysOut
+            deliveryPattern: s.deliveryPattern, startDate: s.startDate, endDate: s.endDate, paymentMode: s.paymentMode || 'prepaid',
+            currency: s.pricing?.currency || 'PLN', days: daysOut
         });
     }
     return { previewDays: span, subscriptions: out };

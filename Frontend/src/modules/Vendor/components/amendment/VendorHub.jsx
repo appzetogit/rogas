@@ -49,7 +49,6 @@ export default function VendorHub({ profile }) {
   if (!section) {
     return (
       <div className="px-4 md:px-8 py-5 max-w-3xl w-full mx-auto space-y-3">
-        <MenuCoverageNudge compact onOpen={() => navigate("/vendor/more/menu-coverage")} />
         {visible.map(({ key, icon: Icon, title, hint }) => (
           <button key={key} type="button" onClick={() => navigate(`/vendor/more/${key}`)} className="w-full bg-white rounded-2xl border border-slate-200/80 p-4 flex items-center gap-3 text-left hover:border-[#00604c]/40">
             <span className="w-10 h-10 rounded-xl bg-emerald-50 text-[#00604c] flex items-center justify-center shrink-0"><Icon size={20} /></span>

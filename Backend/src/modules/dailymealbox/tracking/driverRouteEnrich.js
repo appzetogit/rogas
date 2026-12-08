@@ -27,6 +27,7 @@ export const enrichDriverRoute = async ({ stops = [], orders = [], zoneId }) => 
             hasColdMeal: Boolean(order.hasColdMeal),
             orderType: order.orderType || order.type || 'subscription',
             pricing: driverPricingView(order.pricing || {}, vis),
+            ...codView(order),
             ...(vis.visDriverEarningsBreakdown ? {} : { riderEarning: undefined })
         };
     });
@@ -34,7 +35,20 @@ export const enrichDriverRoute = async ({ stops = [], orders = [], zoneId }) => 
     const maskedOrders = orders.map((o) => ({
         ...o,
         userId: o.userId ? { ...o.userId, ...driverCustomerView({ name: o.userId.name, phone: o.userId.phone }, vis) } : o.userId,
-        pricing: driverPricingView(o.pricing || {}, vis)
+        pricing: driverPricingView(o.pricing || {}, vis),
+        ...codView(o)
     }));
-    return { stops: out, orders: maskedOrders, hasColdMeals, coldBagNotice: hasColdMeals ? 'Cold meals in today\'s route — use insulated bag' : null };
+    // Cash still to collect on this route (shown in the route summary).
+    const codTotal = Math.round(maskedOrders.reduce((s, o) => s + (o.codAmountDue || 0), 0) * 100) / 100;
+    return { stops: out, orders: maskedOrders, hasColdMeals, coldBagNotice: hasColdMeals ? 'Cold meals in today\'s route — use insulated bag' : null, codTotal };
+};
+
+/**
+ * Cash on delivery: what the driver must collect at this door. Always shown, whatever the order-value visibility (ACM-143)
+ * says — the driver cannot collect an amount they cannot see.
+ */
+const codView = (order) => {
+    const due = order.paymentMode === 'cod' && !order.cod?.collected && !['delivered', 'failed', 'skipped'].includes(order.status)
+        ? Math.round((order.cod?.amountDue || 0) * 100) / 100 : 0;
+    return { paymentMode: order.paymentMode === 'cod' ? 'cod' : 'prepaid', codAmountDue: due, codCollected: Boolean(order.cod?.collected) };
 };

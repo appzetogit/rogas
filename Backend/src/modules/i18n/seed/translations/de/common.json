@@ -34,6 +34,9 @@
  "Cancel": "Abbrechen",
  "Cancelled": "Storniert",
  "Card, Apple Pay, Google Pay": "Karte, Apple Pay, Google Pay",
+ "Cash on delivery has ended in your area. Pay online to keep receiving your meals.": "Barzahlung bei Lieferung ist in deiner Gegend beendet. Bezahle online, um weiterhin Mahlzeiten zu erhalten.",
+ "Cash on delivery is ending in your area. Switch to online payment by {{date}} to keep your meals coming.": "Barzahlung bei Lieferung endet bald in deiner Gegend. Wechsle bis {{date}} zur Online-Zahlung, damit deine Mahlzeiten weiter kommen.",
+ "Cash on delivery is no longer available on your account. Pay online to keep receiving your meals.": "Barzahlung bei Lieferung ist für dein Konto nicht mehr verfügbar. Bezahle online, um weiterhin Mahlzeiten zu erhalten.",
  "Category": "Kategorie",
  "Change": "Ändern",
  "Change Language": "Sprache ändern",
@@ -180,7 +183,6 @@
  "Payment expired": "Zahlung abgelaufen",
  "Payment failed": "Zahlung fehlgeschlagen",
  "Payment method": "Zahlungsmethode",
- "Payment Method": "Zahlungsmethode",
  "Payment received": "Zahlung erhalten",
  "Pending": "Ausstehend",
  "Personal emergency": "Persönlicher Notfall",
@@ -285,5 +287,6 @@
  "Welcome, {{newName}}!": "Willkommen, {{newName}}!",
  "Withdrawal Requests": "Auszahlungsanträge",
  "You have not been charged. You can try again.": "Es wurde nichts abgebucht. Sie können es erneut versuchen.",
- "Your account is deactivated. Please contact support.": "Ihr Konto ist deaktiviert. Bitte kontaktieren Sie den Support."
+ "Your account is deactivated. Please contact support.": "Ihr Konto ist deaktiviert. Bitte kontaktieren Sie den Support.",
+ "Your meals are on hold": "Deine Mahlzeiten sind angehalten"
 }

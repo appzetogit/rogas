@@ -1,7 +1,7 @@
 import { useState, useMemo, useEffect, useRef } from "react"
 import { 
   Search, Filter, Eye, Check, X, ArrowUpDown, Loader2,
-  FileText, Image as ImageIcon, ExternalLink, CreditCard, Calendar, Star, Building2, User, Phone, Mail, MapPin, Clock, Map, ShieldAlert, Award
+  FileText, Image as ImageIcon, ExternalLink, CreditCard, Calendar, Star, Building2, User, Phone, Mail, MapPin, Map, ShieldAlert, Award
 } from "lucide-react"
 import { adminAPI } from "@food/api"
 
@@ -923,26 +923,6 @@ export default function VendorRequest() {
                           )}
                         </div>
                       </div>
-                    </div>
-
-                    {/* Offered Meal Slots */}
-                    <div className="pb-6 border-b border-slate-200">
-                      <h4 className="text-sm font-bold text-slate-400 uppercase tracking-wider mb-3">Offered Meal Slots</h4>
-                      {r.mealSlots && r.mealSlots.length > 0 ? (
-                        <div className="flex flex-wrap gap-3">
-                          {r.mealSlots.map((slot, idx) => (
-                            <span 
-                              key={idx} 
-                              className="px-4 py-2 bg-indigo-50 border border-indigo-100 text-indigo-700 rounded-xl text-xs font-bold uppercase tracking-wider flex items-center gap-2"
-                            >
-                              <Clock className="w-3.5 h-3.5 text-indigo-500" />
-                              {slot}
-                            </span>
-                          ))}
-                        </div>
-                      ) : (
-                        <p className="text-sm font-medium text-slate-500">No meal slots selected / N/A</p>
-                      )}
                     </div>
 
                     {/* EU Food Licence Document preview */}

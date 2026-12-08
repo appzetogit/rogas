@@ -34,6 +34,9 @@
  "Cancel": "Отмена",
  "Cancelled": "Отменено",
  "Card, Apple Pay, Google Pay": "Карта, Apple Pay, Google Pay",
+ "Cash on delivery has ended in your area. Pay online to keep receiving your meals.": "Оплата наличными при доставке в вашем районе прекращена. Оплатите онлайн, чтобы продолжать получать блюда.",
+ "Cash on delivery is ending in your area. Switch to online payment by {{date}} to keep your meals coming.": "Оплата наличными при доставке в вашем районе скоро прекратится. Перейдите на онлайн-оплату до {{date}}, чтобы доставки продолжались.",
+ "Cash on delivery is no longer available on your account. Pay online to keep receiving your meals.": "Оплата наличными при доставке для вашего аккаунта больше недоступна. Оплатите онлайн, чтобы продолжать получать блюда.",
  "Category": "Категория",
  "Change": "Изменить",
  "Change Language": "Сменить язык",
@@ -180,7 +183,6 @@
  "Payment expired": "Срок платежа истёк",
  "Payment failed": "Платёж не выполнен",
  "Payment method": "Способ оплаты",
- "Payment Method": "Способ оплаты",
  "Payment received": "Платёж получен",
  "Pending": "Ожидает",
  "Personal emergency": "Личные обстоятельства",
@@ -285,5 +287,6 @@
  "Welcome, {{newName}}!": "Добро пожаловать, {{newName}}!",
  "Withdrawal Requests": "Запросы на вывод средств",
  "You have not been charged. You can try again.": "Средства не списаны. Вы можете повторить попытку.",
- "Your account is deactivated. Please contact support.": "Ваш аккаунт деактивирован. Свяжитесь со службой поддержки."
+ "Your account is deactivated. Please contact support.": "Ваш аккаунт деактивирован. Свяжитесь со службой поддержки.",
+ "Your meals are on hold": "Ваши доставки приостановлены"
 }

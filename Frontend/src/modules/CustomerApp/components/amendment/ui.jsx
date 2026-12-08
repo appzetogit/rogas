@@ -103,7 +103,7 @@ export function PrimaryButton({ children, disabled, onClick, busy, className = "
   );
 }
 
-/** Weekday chips. `allowed` limits which days can be picked (e.g. weekend closed by the admin, ACM-177). */
+/** Weekday chips. `allowed` limits which days can be picked (e.g. the days the vendor set on the plan). */
 export function DayPicker({ value = [], onChange, allowed = WEEK }) {
   const { short } = useDayNames();
   const toggle = (d) => onChange(value.includes(d) ? value.filter((x) => x !== d) : [...value, d].sort((a, b) => WEEK.indexOf(a) - WEEK.indexOf(b)));

@@ -42,7 +42,7 @@ export const cellUnits = async ({ zoneId, date, slotKey }) => {
     const keys = await slotKeysOfShift(slotKey);
     const [orders, vendors] = await Promise.all([
         DMBDailyOrder.find({ zoneId, deliveryDate: d, deliverySlot: { $in: keys }, status: { $nin: ['skipped', 'failed'] } })
-            .select('userId vendorId meals deliveryAddress status deliverySlot dispatch orderId deliveryPin bundleId').lean(),
+            .select('userId vendorId meals deliveryAddress status deliverySlot dispatch orderId deliveryPin bundleId paymentMode cod').lean(),
         FoodRestaurant.find({ zoneId }).select('_id').lean()
     ]);
     const next = addDays(d, 1);
@@ -61,7 +61,9 @@ export const cellUnits = async ({ zoneId, date, slotKey }) => {
             driverId: o.dispatch?.deliveryPartnerId ? String(o.dispatch.deliveryPartnerId) : null,
             weight: (o.meals || []).reduce((s, m) => s + (Number(m.quantity) || 1), 0) || 1,
             lat: c?.lat ?? null, lng: c?.lng ?? null, key: stopKey(o.userId, c), area: o.deliveryAddress?.street || '',
-            pin: o.deliveryPin || '', bundleId: o.bundleId || ''
+            pin: o.deliveryPin || '', bundleId: o.bundleId || '',
+            // Cash on delivery still to collect for this item (counts against the carrying driver's cash limit).
+            cash: o.paymentMode === 'cod' && !o.cod?.collected ? Number(o.cod?.amountDue) || 0 : 0
         });
     }
     for (const po of pantry) {
@@ -194,14 +196,30 @@ export const splitCell = async ({ zoneId, date, slotKey }) => {
 
     const byStop = new Map();
     for (const u of open) {
-        const s = byStop.get(u.key) || { key: u.key, units: [], weight: 0, lat: u.lat, lng: u.lng };
-        s.units.push(u); s.weight += u.weight;
+        const s = byStop.get(u.key) || { key: u.key, units: [], weight: 0, cash: 0, lat: u.lat, lng: u.lng };
+        s.units.push(u); s.weight += u.weight; s.cash += u.cash || 0;
         byStop.set(u.key, s);
     }
-    const placements = splitStops([...byStop.values()], accepted, loads);
+    const split = splitStops([...byStop.values()], accepted, loads);
+    // Cash on delivery: a driver at their cash limit gets no new cash stops (PRD §8.6). A cash stop no driver has room for
+    // stays unplaced and admin is told — never a silent fallback.
+    const assignedCash = {};
+    for (const u of units) if (u.driverId && accepted.includes(u.driverId) && !open.includes(u)) assignedCash[u.driverId] = (assignedCash[u.driverId] || 0) + (u.cash || 0);
+    const { cashHeadroom, enforceCashHeadroom } = await import('../cod/codCash.service.js');
+    const { placements, unplaced } = enforceCashHeadroom(split, await cashHeadroom(accepted, assignedCash));
     await persistPlacement(new Map([...placements].map(([d, stops]) => [d, stops.flatMap((s) => s.units)])));
     await hub.syncZoneDrivers([...placements].flatMap(([d, stops]) => stops.flatMap((s) => s.units.map((u) => ({ ...u, driverId: d })))));
-    return { drivers: accepted, placed: open.length, unplaced: 0, perDriver: Object.fromEntries([...placements].map(([d, s]) => [d, s.reduce((a, x) => a + x.weight, 0)])) };
+    const unplacedUnits = unplaced.flatMap((s) => s.units).length;
+    if (unplacedUnits) {
+        const { raiseAdminAlert } = await import('../platform/platformConfig.service.js');
+        await raiseAdminAlert({
+            type: 'cod_no_cash_headroom', severity: 'warning',
+            title: `${unplaced.length} cash deliveries have no driver with cash room (${slotKey}, ${typeof date === 'string' ? date : day(date).toISOString().slice(0, 10)})`,
+            message: 'Every accepted driver of this zone and slot is at their cash limit. Ask a driver to deposit cash, or assign the deliveries by hand.',
+            entityType: 'FoodZone', entityId: zoneId, link: '/admin/food/dmb/cod', dedupeKey: `cod_headroom:${zoneId}:${slotKey}:${typeof date === 'string' ? date : day(date).toISOString().slice(0, 10)}`
+        }).catch(() => {});
+    }
+    return { drivers: accepted, placed: open.length - unplacedUnits, unplaced: unplacedUnits, perDriver: Object.fromEntries([...placements].map(([d, s]) => [d, s.reduce((a, x) => a + x.weight, 0)])) };
 };
 
 const slotLockAt = (slot, dateStr) => {

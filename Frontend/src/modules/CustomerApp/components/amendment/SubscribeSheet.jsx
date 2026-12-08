@@ -17,13 +17,18 @@ const todayStr = () => {
   return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
 };
 const PRESET_DAYS = { mon_fri: [1, 2, 3, 4, 5], full_week: [1, 2, 3, 4, 5, 6, 0] };
+/** The weekdays the vendor set on a plan, Monday first (old plans only carry the preset name). */
+const planDaysOf = (p) => {
+  const list = p?.deliveryDaysList?.length ? p.deliveryDaysList : PRESET_DAYS[p?.deliveryDays] || PRESET_DAYS.mon_fri;
+  return WEEK.filter((d) => list.includes(d));
+};
 const CYCLE_OF = { day: "one_day", week: "weekly", fortnight: "fortnightly", month: "monthly", year: "annual" };
 
 /**
  * Subscribe to one maker (CA-06 / CA-09). Everything the Amendment adds is offered only where the admin switched it on
  * (read live from the server controls): custom days (ACM-146), a different slot per day (ACM-147), slots per day limit
  * (ACM-148), annual (ACM-149) and fortnightly (ACM-151) plans, the trial (ACM-150, shown in the price), Family Box
- * (ACM-172) and weekend days (ACM-177). The price is always the server's quote.
+ * (ACM-172). Delivery days are the ones the vendor set on the plan. The price is always the server's quote.
  */
 export function SubscribeSheet({ vendor, onClose, onProceedToCheckout, dietaryPrefs, matchDietary }) {
   useScrollLock(); // the page behind the sheet must not scroll
@@ -88,18 +93,20 @@ export function SubscribeSheet({ vendor, onClose, onProceedToCheckout, dietaryPr
 
   const plan = plans.find((p) => p._id === planId);
   const cycle = CYCLE_OF[plan?.duration] || "weekly";
-  const weekend = get("weekendDelivery");
-  const vendorDays = vendor.deliveryWeekdays?.length ? vendor.deliveryWeekdays : [1, 2, 3, 4, 5, 6, 0];
-  const allowedDays = WEEK.filter((d) => vendorDays.includes(d) && (d !== 6 || weekend.saturday) && (d !== 0 || weekend.sunday));
   const customOn = isOn("customDaySelection");
   const perDayOn = isOn("perDaySlots");
   const familyCfg = get("familyBox");
   const maxSlots = Math.max(1, Number(get("maxSlotsPerDay").value) || 1);
-  // The plan's usual days, limited to the days this maker really delivers (and weekend days that are switched on).
-  const planPreset = PRESET_DAYS[plan?.deliveryDays || "mon_fri"] || PRESET_DAYS.mon_fri;
-  const presetDays = planPreset.filter((d) => allowedDays.includes(d));
-  const presetIsLimited = presetDays.length !== planPreset.length;
+  // The days the vendor set on this plan; customers choosing their own days pick among these.
+  const presetDays = planDaysOf(plan);
+  const allowedDays = presetDays;
   const effectiveDays = customDays && customOn ? days : presetDays;
+  const daysText = (list) => (list.length === 7 ? t("Every day") : list.join(",") === "1,2,3,4,5" ? t("Mon – Fri") : list.map((d) => dayShort[d]).join(", ") || t("No delivery days"));
+  // Switching to a plan with other days drops the picked days it does not deliver on.
+  useEffect(() => {
+    setDays((prev) => prev.filter((d) => presetDays.includes(d)));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [planId]);
 
   // Keep the selection valid when the admin's switches or the plan change.
   useEffect(() => {
@@ -148,9 +155,9 @@ export function SubscribeSheet({ vendor, onClose, onProceedToCheckout, dietaryPr
       zoneId: String(address.zoneId),
       startDate,
       subscriptionType: "dedicated",
-      // A maker that skips some of the plan's days is sent as a custom list so the price matches what is really delivered.
-      deliveryDays: customOn && (customDays || presetIsLimited) ? "custom" : plan.deliveryDays || "mon_fri",
-      deliveryDaysList: customOn && (customDays || presetIsLimited) ? (customDays ? days : presetDays) : undefined,
+      // A plan with the vendor's own set of days is sent as that list (the server accepts it as the plan's days).
+      deliveryDays: (customOn && customDays) || plan.deliveryDays === "custom" ? "custom" : plan.deliveryDays || "mon_fri",
+      deliveryDaysList: customOn && customDays ? days : plan.deliveryDays === "custom" ? presetDays : undefined,
     };
     if (!effectiveDays.length) return null;
     if (family) {
@@ -285,7 +292,7 @@ export function SubscribeSheet({ vendor, onClose, onProceedToCheckout, dietaryPr
                       <div className="min-w-0">
                         <p className="font-extrabold text-[14px] text-[#1b1c1c]">{p.name}</p>
                         <p className="text-[12px] text-[#6e7a74] mt-0.5">
-                          {cycleLabel(p)} · {p.deliveryDays === "full_week" ? t("Full Week") : t("Monday–Friday")}
+                          {cycleLabel(p)} · {daysText(planDaysOf(p))}
                         </p>
                         {Number(p.discountPercent) > 0 && (
                           <span className="inline-block mt-1.5 mr-1.5 text-[10px] font-bold px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800">
@@ -309,7 +316,7 @@ export function SubscribeSheet({ vendor, onClose, onProceedToCheckout, dietaryPr
                   <>
                     <div className="flex gap-2">
                       <Chip active={!customDays} onClick={() => setCustomDays(false)}>
-                        {presetDays.length === 7 ? t("Every day") : !presetIsLimited && plan?.deliveryDays !== "full_week" ? t("Mon – Fri") : presetDays.map((d) => dayShort[d]).join(", ") || t("No delivery days")}
+                        {daysText(presetDays)}
                       </Chip>
                       <Chip active={customDays} onClick={() => { setCustomDays(true); if (!days.length) setDays(presetDays); }}>{t("Choose my days")}</Chip>
                     </div>
@@ -318,7 +325,6 @@ export function SubscribeSheet({ vendor, onClose, onProceedToCheckout, dietaryPr
                 ) : (
                   <p className="text-[13px] font-bold text-[#1b1c1c]">{effectiveDays.map((d) => dayShort[d]).join(", ")}</p>
                 )}
-                {(!weekend.saturday || !weekend.sunday) && <p className="text-[11px] text-[#6e7a74]">{t("Weekend delivery is not available in your area yet.")}</p>}
               </Section>
 
               {!family && (

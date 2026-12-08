@@ -1678,6 +1678,13 @@ const formatOrderCard = (order) => ({
         temperatureType: m.temperatureType || null
     })),
     pricing: order.pricing,
+    /**
+     * Cash on delivery ("Pay at door"): amountDue is what to hand the driver (incl. the one-time platform fee on the first
+     * delivery). The final price to pay is never hidden by the visibility controls (EU law).
+     */
+    payment: order.paymentMode === 'cod'
+        ? { mode: 'cod', amountDue: Math.round((order.cod?.amountDue || 0) * 100) / 100, platformFee: order.cod?.platformFee || 0, collected: Boolean(order.cod?.collected), currency: order.pricing?.currency || 'PLN' }
+        : { mode: 'prepaid' },
     subscriptionId: order.subscriptionId?._id || order.subscriptionId,
     /** Set when the employee's company paid for this meal (skipping it credits nothing to the employee's wallet). */
     paidBy: order.subscriptionId?.source === 'office' ? { companyName: order.subscriptionId.companyName || '' } : null,

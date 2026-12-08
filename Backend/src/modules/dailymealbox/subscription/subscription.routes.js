@@ -58,6 +58,8 @@ const modificationBlockedReason = async (order, verb) => {
  */
 const paidForOrder = (order, sub) => {
     if (sub?.source === 'office') return 0;
+    // Cash on delivery: nothing was paid in advance (PRD §8.6 — skip needs no compensation).
+    if (order.paymentMode === 'cod') return 0;
     const paid = Number(order.pricing?.totalPrice) || 0;
     if (paid > 0) return paid;
     return Number(sub?.pricing?.basePricePerDay) || Number(order.pricing?.foodCost) || 0;
@@ -167,6 +169,11 @@ router.patch('/daily-orders/:orderId/skip', authMiddleware, requireRoles('USER',
 
             // One order is one slot on one day: credit exactly what was paid for it (it used to credit every slot).
             creditAmount = paidForOrder(order, sub);
+            // A skipped cash delivery that carried the one-time platform fee passes it on to the next delivery.
+            if (order.paymentMode === 'cod') {
+                const { releaseCodPlatformFee } = await import('../cod/cod.service.js');
+                await releaseCodPlatformFee(order._id).catch((err) => console.error('Failed to move the COD platform fee on skip:', err));
+            }
             if (creditAmount > 0) {
                 await refundWalletBalance(userId, creditAmount, `Meal skipped on ${orderDateStr}`, {
                     orderId: order._id,
@@ -388,7 +395,9 @@ router.patch('/:subscriptionId/keep', authMiddleware, requireRoles('USER', 'EMPL
 });
 
 // ─── Activate After Payment ────────────────────────────────────────────────
-router.patch('/:subscriptionId/activate', authMiddleware, async (req, res) => {
+// Admin only: a customer subscription is activated by its payment (or, for cash on delivery, at checkout). Open to any
+// logged-in user this would activate an unpaid subscription for free.
+router.patch('/:subscriptionId/activate', authMiddleware, requireRoles('ADMIN'), async (req, res) => {
     try {
         const sub = await activateSubscription(req.params.subscriptionId);
         res.json({ success: true, subscription: sub });
@@ -409,13 +418,14 @@ router.get('/plans', async (req, res) => {
         const wanted = req.query.vendorId;
         const planFilter = { status: 'active', vendorId: wanted && mongooseLib.Types.ObjectId.isValid(String(wanted)) ? wanted : null };
         const all = await VendorSubscriptionPlan.find(planFilter).sort({ createdAt: -1 }).lean();
-        // Annual (ACM-149), fortnightly (ACM-151) and weekend (ACM-177) plans are offered only where switched on.
+        // Annual (ACM-149) and fortnightly (ACM-151) plans are offered only where switched on. Delivery days are the vendor's choice.
         const { getControl } = await import('../platform/platformConfig.service.js');
         const ctx = { zoneId: req.query.zoneId || req.zoneId };
-        const [annual, fortnight, weekend] = await Promise.all([getControl('annualPlan', ctx), getControl('fortnightlyPlan', ctx), getControl('weekendDelivery', ctx)]);
+        const [annual, fortnight] = await Promise.all([getControl('annualPlan', ctx), getControl('fortnightlyPlan', ctx)]);
+        const { planWeekdays } = await import('./schedule.js');
         const list = all.filter((p) => (p.duration !== 'year' || annual.enabled)
-            && (p.duration !== 'fortnight' || fortnight.enabled)
-            && (p.deliveryDays !== 'full_week' || (weekend.saturday && weekend.sunday)));
+            && (p.duration !== 'fortnight' || fortnight.enabled))
+            .map((p) => ({ ...p, deliveryDaysList: planWeekdays(p) }));
 
         const { deliveryFeeForZone } = await import('../platform/zoneFee.js');
         const { fee: feePerOrder } = await deliveryFeeForZone(ctx.zoneId);
