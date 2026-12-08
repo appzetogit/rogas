@@ -35,6 +35,7 @@ import HubActivity, { HubEntry } from './components/HubActivity';
 import LegalAcceptanceGate from '../../shared/components/LegalAcceptanceGate';
 // Import DMB Services & Clients
 import { requestRestaurantOtp, verifyRestaurantOtp, getMe, logout } from '../../services/api/auth';
+import { isModuleAuthenticated } from '@food/utils/auth';
 import { restaurantClient } from '../../services/api/axios';
 import { dmbVendorAPI, authAPI, restaurantAPI } from '../../services/api/index';
 import { Menu, MoreVertical, Home, Receipt, UtensilsCrossed, Banknote, MoreHorizontal, CheckCircle, ChefHat, LogOut, ArrowLeft, Star } from 'lucide-react';
@@ -108,7 +109,8 @@ export default function App() {
         return { ...parsed, isRegistered: true };
       }
     } catch (_) { }
-    return { ...INITIAL_PROFILE, isRegistered: false };
+    // A saved session without the cached user still counts; the profile is filled in by getMe on mount.
+    return { ...INITIAL_PROFILE, isRegistered: isModuleAuthenticated('restaurant') };
   });
   const [meals, setMeals] = useState([]);
   const [pantryItems, setPantryItems] = useState([]);
@@ -231,15 +233,17 @@ export default function App() {
     initAuth();
   }, []);
 
-  // Check auth route redirection
+  // Check auth route redirection. A signed-in vendor never sees welcome/login (the app wrapper opens the login URL on
+  // every launch) until they sign out; the legal pages stay reachable either way.
+  const isLegalRoute = location.pathname.includes('/termsandcondition') || location.pathname.includes('/privacy');
+  const isSignInRoute = location.pathname.includes('/auth') || location.pathname.includes('/welcome');
   useEffect(() => {
-    const isAuthRoute = location.pathname.includes('/auth') || location.pathname.includes('/welcome') || location.pathname.includes('/termsandcondition') || location.pathname.includes('/privacy');
-    if (!profile.isRegistered && !isAuthRoute && location.pathname !== '/') {
-      navigate('/vendor/welcome');
-    } else if (profile.isRegistered && isAuthRoute) {
-      navigate('/vendor/dashboard');
+    if (!profile.isRegistered && !isSignInRoute && !isLegalRoute && location.pathname !== '/') {
+      navigate('/vendor/welcome', { replace: true });
+    } else if (profile.isRegistered && isSignInRoute) {
+      navigate('/vendor/dashboard', { replace: true });
     }
-  }, [profile.isRegistered, location.pathname, navigate]);
+  }, [profile.isRegistered, isSignInRoute, isLegalRoute, location.pathname, navigate]);
 
   // Load vendor timing settings
   useEffect(() => {
@@ -561,7 +565,12 @@ export default function App() {
     return <SubViewsOverlay viewType={showSubView} onClose={() => setShowSubView(null)} />;
   }
 
-  const isAuthView = location.pathname.includes('/auth') || location.pathname.includes('/welcome') || location.pathname.includes('/termsandcondition') || location.pathname.includes('/privacy');
+  // Don't flash the login screen for a signed-in vendor; go straight to the dashboard.
+  if (profile.isRegistered && isSignInRoute) {
+    return <Navigate to="/vendor/dashboard" replace />;
+  }
+
+  const isAuthView = isSignInRoute || (isLegalRoute && !profile.isRegistered);
 
   if (isAuthView) {
     const isAuthCardView = location.pathname.includes('/auth');

@@ -1,6 +1,7 @@
 import React, { Suspense, lazy } from 'react';
 import { Routes, Route, Navigate } from 'react-router-dom';
 import ProtectedRoute from './components/ProtectedRoute';
+import GuestRoute from './components/GuestRoute';
 import Loader from "@food/components/Loader";
 
 // Auth Pages (Lazy loaded)
@@ -42,8 +43,8 @@ const DeliveryV2Router = () => {
     <Suspense fallback={<Loader />}>
       <Routes>
         {/* Auth routes */}
-        <Route path="welcome" element={<Welcome />} />
-        <Route path="login" element={<SignIn />} />
+        <Route path="welcome" element={<GuestRoute><Welcome /></GuestRoute>} />
+        <Route path="login" element={<GuestRoute><SignIn /></GuestRoute>} />
         <Route path="otp" element={<OTP />} />
         <Route path="support" element={<SupportInfo />} />
         <Route path="pending" element={<PendingApproval />} />
