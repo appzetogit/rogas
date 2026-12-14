@@ -9,6 +9,12 @@ import { useNavigate } from "react-router-dom";
 import { Loader2, Camera, User, ArrowRight, Globe, ClipboardList, Building2, HelpCircle, Utensils, Receipt, Wallet, Gift, LogOut, Trash2, ArrowLeft, Info, Mail, Phone, Calendar, Lock, CheckCircle2, Sparkles, ShieldCheck, MapPin, Bell, ShoppingBag } from 'lucide-react';
 import { InvoiceDeliveryCard } from "./amendment/settings";
 
+// Local calendar date (YYYY-MM-DD): the latest allowed date of birth.
+const todayIso = () => {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+};
+
 export function ProfileScreen({
   onGoBack,
   onGoToDietAndAllergens,
@@ -48,6 +54,24 @@ export function ProfileScreen({
   }, []);
 
   const [showDangerDialog, setShowDangerDialog] = useState(null);
+  // A pending account-deletion request (GDPR, 30 days) is shown instead of offering the action again.
+  const [deletion, setDeletion] = useState(null);
+  useEffect(() => {
+    let alive = true;
+    dmbCustomerAPI.accountDeletionStatus()
+      .then((res) => { if (alive && res.data?.requested) setDeletion(res.data); })
+      .catch(() => {});
+    return () => { alive = false; };
+  }, []);
+  // Referral reward and progress come from the admin's referral settings (no reward set = no referral card).
+  const [referral, setReferral] = useState(null);
+  useEffect(() => {
+    let alive = true;
+    userAPI.getReferralStats()
+      .then((res) => { if (alive) setReferral(res.data?.data || res.data || null); })
+      .catch(() => {});
+    return () => { alive = false; };
+  }, []);
   const [isEditing, setIsEditing] = useState(false);
   const [imageUploading, setImageUploading] = useState(false);
   const [formData, setFormData] = useState({
@@ -121,6 +145,9 @@ export function ProfileScreen({
       if (!formData.name.trim()) {
         throw new Error("Name is required");
       }
+      if (formData.dateOfBirth && formData.dateOfBirth > todayIso()) {
+        throw new Error(t("Date of birth cannot be in the future"));
+      }
 
       const payload = {
         name: formData.name.trim(),
@@ -146,18 +173,37 @@ export function ProfileScreen({
     // The backend's referral code is the user's own id, so older cached profiles without the field still work.
     const code = currentUser?.referralCode || currentUser?.refCode || currentUser?._id || currentUser?.id;
     // The signup screen reads ?ref= and sends it with the OTP verification, which credits the referrer.
-    const link = `${window.location.origin}/user/auth/signup${code ? `?ref=${encodeURIComponent(code)}` : ""}`;
-    try {
-      if (navigator.share) {
-        await navigator.share({ url: link });
+    // Inside the app wrapper the page origin can be file:// ("null"), so a configured public address wins.
+    const origin = import.meta.env.VITE_PUBLIC_APP_URL || (/^https?:/.test(window.location.origin) ? window.location.origin : "");
+    const link = `${origin.replace(/\/$/, "")}/user/auth/signup${code ? `?ref=${encodeURIComponent(code)}` : ""}`;
+    const text = t("Join me on DailyMealBox: {{link}}", { link });
+    if (navigator.share) {
+      try {
+        await navigator.share({ text, url: link });
         return;
+      } catch (err) {
+        if (err?.name === "AbortError") return; // the customer closed the share sheet
       }
-      await navigator.clipboard.writeText(link);
-      onShowNotificationToast(t("Referral link copied to clipboard! Share with friends to earn PLN 15."));
-    } catch (err) {
-      // Closing the native share sheet rejects with AbortError; that is not a failure.
-      if (err?.name !== "AbortError") onShowNotificationToast(link);
     }
+    // App WebViews often have no share sheet and may block the async clipboard API: fall back to a hidden textarea.
+    let copied = false;
+    try {
+      await navigator.clipboard.writeText(link);
+      copied = true;
+    } catch {
+      try {
+        const area = document.createElement("textarea");
+        area.value = link;
+        area.setAttribute("readonly", "");
+        area.style.position = "fixed";
+        area.style.opacity = "0";
+        document.body.appendChild(area);
+        area.select();
+        copied = document.execCommand("copy");
+        area.remove();
+      } catch { /* nothing else to try */ }
+    }
+    onShowNotificationToast(copied ? t("Referral link copied. Share it with your friends.") : link);
   };
 
   const handleDangerActionConfirm = async (action) => {
@@ -166,6 +212,7 @@ export function ProfileScreen({
       try {
         const res = await dmbCustomerAPI.requestAccountDeletion();
         const due = res?.data?.dueAt ? new Date(res.data.dueAt).toLocaleDateString(getCurrentLanguage(), { day: "numeric", month: "long", year: "numeric" }) : "";
+        if (res?.data?.dueAt) setDeletion({ requested: true, requestedAt: res.data.requestedAt, dueAt: res.data.dueAt });
         onShowNotificationToast(res?.data?.alreadyRequested
           ? t("Your deletion request is already being processed.")
           : t("Deletion requested. Your personal data will be deleted by {{date}}.", { date: due }));
@@ -315,6 +362,7 @@ export function ProfileScreen({
                         <Calendar className="absolute left-3.5 top-1/2 -translate-y-1/2 text-slate-400" size={18} />
                         <input
                           type="date"
+                          max={todayIso()}
                           value={formData.dateOfBirth}
                           onChange={(e) => setFormData(prev => ({ ...prev, dateOfBirth: e.target.value }))}
                           className="w-full text-sm pl-10 pr-4 py-3 bg-slate-50/70 border border-slate-200 rounded-xl focus:outline-none focus:border-[#1f7a63] focus:ring-2 focus:ring-[#1f7a63]/20 focus:bg-white transition-all font-medium text-slate-800 cursor-pointer"
@@ -654,6 +702,7 @@ export function ProfileScreen({
           </div>
 
           {/* Referral Card */}
+          {referral?.rewardAmount > 0 && (
           <div className="bg-primary hover:bg-[#155a49] text-white rounded-2xl p-5 shadow-md flex items-center justify-between overflow-hidden relative transition-all duration-300">
             <div className="flex items-center gap-4 z-10">
               <div className="bg-white/20 p-2.5 rounded-xl">
@@ -661,7 +710,10 @@ export function ProfileScreen({
               </div>
               <div className="space-y-0.5">
                 <h3 className="text-base font-bold text-white">{t("Referral Programme")}</h3>
-                <p className="text-xs text-white/80 font-medium">{t("Invite friends, earn PLN 15 voucher")}</p>
+                <p className="text-xs text-white/80 font-medium">{t("Invite friends and earn {{amount}} in your wallet for each new customer", { amount: money(referral.rewardAmount) })}</p>
+                {referral.referralCount > 0 && (
+                  <p className="text-[11px] text-white/90 font-bold">{t("{{count}} friends joined · {{amount}} earned", { count: referral.referralCount, amount: money(referral.totalReferralEarnings) })}</p>
+                )}
               </div>
             </div>
             <button onClick={handleShareReferral} className="bg-white hover:bg-slate-50 text-primary px-5 py-2 rounded-full font-bold text-xs z-10 transition-transform active:scale-95 shadow">
@@ -671,6 +723,7 @@ export function ProfileScreen({
               <Gift className="text-[120px]" />
             </div>
           </div>
+          )}
 
 
           {/* Danger zone actions */}
@@ -683,10 +736,22 @@ export function ProfileScreen({
                 <LogOut className="text-primary" />
                 <span className="font-bold text-[13px] text-primary"> {t("Logout")}</span>
               </button>
+              {deletion ? (
+                <div className="w-full flex items-start gap-3 p-4 bg-red-50/60">
+                  <Trash2 className="text-brand-red shrink-0 mt-0.5" />
+                  <div className="space-y-0.5">
+                    <p className="font-bold text-[13px] text-brand-red">{t("Account deletion requested")}</p>
+                    <p className="text-[12px] text-[#3e4945]">
+                      {t("Your personal data will be deleted by {{date}}. Contact support if you change your mind.", { date: new Date(deletion.dueAt).toLocaleDateString(getCurrentLanguage(), { day: "numeric", month: "long", year: "numeric" }) })}
+                    </p>
+                  </div>
+                </div>
+              ) : (
               <button onClick={() => setShowDangerDialog("Delete My Account")} className="w-full flex items-center gap-3 p-4 hover:bg-slate-50 transition-colors active:bg-slate-100 text-left shadow-inner">
                 <Trash2 className="text-brand-red" />
                 <span className="font-bold text-[13px] text-brand-red"> {t("Delete My Account")}</span>
               </button>
+              )}
             </div>
           </div>
         </div>

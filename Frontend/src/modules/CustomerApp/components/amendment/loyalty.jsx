@@ -34,6 +34,12 @@ const HISTORY_LABELS = {
   recharge: tKey("Used at checkout"),
   adjust: tKey("Adjusted by support"),
 };
+// One-time rewards (ACM-190 milestones), by the source kind of an "earn" row.
+const MILESTONE_LABELS = {
+  welcome: tKey("Welcome bonus"),
+  profile_complete: tKey("Profile completed"),
+  first_subscription: tKey("First subscription"),
+};
 
 /** Home screen card: balance, progress to the first redemption, and the real points history. */
 export function RewardPointsCard({ fallbackBalance = 0, money }) {
@@ -74,6 +80,21 @@ export function RewardPointsCard({ fallbackBalance = 0, money }) {
         </button>
       </div>
 
+      {/* One-time rewards: what the customer already got and what is still to earn */}
+      {(data?.milestones || []).length > 0 && (
+        <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+          {data.milestones.map((m) => (
+            <div key={m.kind} className={`flex items-center justify-between gap-2 rounded-2xl px-3 py-2 border text-[12px] font-bold ${m.done ? "bg-emerald-50 border-emerald-100 text-emerald-800" : "bg-slate-50 border-slate-100 text-slate-600"}`}>
+              <span className="flex items-center gap-1.5 min-w-0">
+                <span>{m.done ? "✓" : "○"}</span>
+                <span className="truncate">{t(MILESTONE_LABELS[m.kind] || m.label)}</span>
+              </span>
+              {m.points > 0 && <span className="shrink-0">+{m.points} {t("pts")}</span>}
+            </div>
+          ))}
+        </div>
+      )}
+
       {open ? (
         <div className="bg-slate-50 p-4 rounded-2xl space-y-2 text-xs font-semibold border border-slate-100 max-h-72 overflow-y-auto">
           {(data?.history || []).length === 0 ? (
@@ -82,7 +103,7 @@ export function RewardPointsCard({ fallbackBalance = 0, money }) {
             data.history.map((h) => (
               <div key={h._id} className="flex justify-between gap-3">
                 <span className="min-w-0">
-                  <span className="text-slate-800">{t(HISTORY_LABELS[h.type] || h.type)}</span>
+                  <span className="text-slate-800">{t((h.type === "earn" && MILESTONE_LABELS[h.source?.kind]) || HISTORY_LABELS[h.type] || h.type)}</span>
                   <span className="block text-[10px] text-slate-400 font-medium truncate">
                     {fmtDate(h.createdAt)}
                     {h.type === "adjust" && h.note ? ` · ${h.note}` : ""}

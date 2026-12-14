@@ -226,7 +226,7 @@ export const ProfileBankV2 = () => {
             )}
          </div>
 
-         <div className="pt-24 px-4 pb-10 space-y-6">
+         <div className="pt-6 px-4 pb-10 space-y-6">
             <div className="space-y-4">
                {FIELDS.map(({ label, key }) => {
                   const config = FIELD_CONFIG[key];

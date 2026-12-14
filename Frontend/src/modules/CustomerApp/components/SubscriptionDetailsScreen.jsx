@@ -207,33 +207,10 @@ export function SubscriptionDetailsScreen({ onGoBack, onGoToPlans, onShowNotific
   const handleDownloadInvoice = async (sub) => {
     try {
       setDownloadingId(sub._id);
-      const token = localStorage.getItem("user_accessToken");
-      const url = `${import.meta.env.VITE_API_BASE_URL || "/api"}/food/user/invoices/${sub._id}/download`;
-      
-      const response = await fetch(url, {
-        method: "GET",
-        headers: {
-          Authorization: `Bearer ${token}`
-        }
-      });
-  
-      if (!response.ok) {
-        const errorData = await response.json().catch(() => null);
-        throw new Error(errorData?.message || "Failed to download invoice. Check VAT profile settings.");
-      }
-  
-      const blob = await response.blob();
-      const objUrl = window.URL.createObjectURL(blob);
-      const link = document.createElement("a");
-      link.href = objUrl;
-      link.download = `Invoice-${sub.subscriptionId || sub._id}.pdf`;
-      document.body.appendChild(link);
-      link.click();
-      link.remove();
-      window.URL.revokeObjectURL(objUrl);
+      await downloadSubscriptionInvoice(sub._id, `Invoice-${sub.subscriptionId || sub._id}.pdf`);
       onShowNotificationToast(t("🧾 Invoice downloaded successfully!"));
     } catch (error) {
-      onShowNotificationToast(error.message);
+      onShowNotificationToast(error.message || t("Could not download the invoice. Please try again."));
     } finally {
       setDownloadingId(null);
     }

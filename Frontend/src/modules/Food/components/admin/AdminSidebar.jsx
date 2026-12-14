@@ -215,6 +215,12 @@ export default function AdminSidebar({ isOpen = false, onClose, onCollapseChange
     const l = label.toLowerCase()
     const p = path?.toLowerCase() || ""
 
+    // By page first: menu labels get renamed ("Vendor Request", "New Join Request"), the pages do not.
+    if (p.endsWith("/vendor-request")) return badges.restaurants
+    if (p.endsWith("/delivery-partners/join-request")) return badges.deliveryPartners
+    if (p.endsWith("/food-approval")) return badges.foodApprovals
+    if (p.endsWith("/delivery-support-tickets")) return badges.deliverySupportTickets
+    if (l === "deliveryman") return badges.deliveryPartners // expandable parent of the join requests
     if (l.includes("food approval")) return badges.foodApprovals
     if (l === "foods") return badges.foods
     if (l === "restaurants" || l.includes("new joining request")) return badges.restaurants

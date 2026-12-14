@@ -13,6 +13,11 @@ export function PantryItemsList() {
   const { t } = useTranslation("customer");
   const [items, setItems] = useState([]);
   const [searchQuery, setSearchQuery] = useState("");
+  const [favoriteIds, setFavoriteIds] = useState([]);
+  const [onlyFavorites, setOnlyFavorites] = useState(false);
+  useEffect(() => {
+    dmbCustomerAPI.favoritePantryItems().then((res) => setFavoriteIds(res.data?.itemIds || [])).catch(() => {});
+  }, []);
   const [loading, setLoading] = useState(true);
   const { cart, addItem, removeItem, getItemQuantity, cartTotal, totalItems } = usePantryCart();
   const { money } = useMoney({ vendorId: cart?.vendorId });
@@ -58,6 +63,7 @@ export function PantryItemsList() {
   };
 
   const filteredItems = items.filter((i) => {
+    if (onlyFavorites && !favoriteIds.includes(String(i._id))) return false;
     const q = searchQuery.toLowerCase().trim();
     if (!q) return true;
     const titleMatch = (i.title || "").toLowerCase().includes(q);
@@ -76,6 +82,15 @@ export function PantryItemsList() {
 
   return (
     <div className="relative pb-24">
+      {favoriteIds.length > 0 && (
+        <button
+          type="button"
+          onClick={() => setOnlyFavorites((v) => !v)}
+          className={`mb-3 inline-flex items-center gap-1.5 px-3 py-1.5 rounded-full text-[12px] font-bold border ${onlyFavorites ? "bg-[#1F7A63] text-white border-[#1F7A63]" : "bg-white text-[#1b1c1c] border-[#e4e2e1]"}`}
+        >
+          ♥ {t("Favourites")} ({favoriteIds.length})
+        </button>
+      )}
       {/* Functional Search Bar */}
       <div className="mb-6 relative max-w-xl">
         <Search className="absolute left-4 top-1/2 -translate-y-1/2 text-slate-400 w-5 h-5" />

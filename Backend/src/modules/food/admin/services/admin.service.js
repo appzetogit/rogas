@@ -242,7 +242,7 @@ export async function globalSearch(query = '') {
         id: i._id,
         type: 'Product',
         title: i.name,
-        description: `Price: â‚¹${i.price}`,
+        description: `Price: ₹${i.price}`,
         path: `/admin/food/foods?productId=${i._id}`
     }));
 
@@ -258,7 +258,7 @@ export async function globalSearch(query = '') {
         id: a._id,
         type: 'Addon',
         title: a.name,
-        description: `Price: â‚¹${a.price}`,
+        description: `Price: ₹${a.price}`,
         path: `/admin/food/addons`
     }));
 
@@ -737,7 +737,15 @@ export async function getDashboardStats(query = {}) {
             }
         }
     ]);
-    const revenueMtdVal = mtdRevenueAgg[0]?.total || 0;
+    let revenueMtdVal = mtdRevenueAgg[0]?.total || 0;
+    try {
+        const { PaymentTransaction } = await import('../../../payments/payments.models.js');
+        const dmbMtdAgg = await PaymentTransaction.aggregate([
+            { $match: { status: 'paid', createdAt: { $gte: startOfMonth, $lte: endOfMonth } } },
+            { $group: { _id: null, total: { $sum: { $ifNull: ['$amount', 0] } } } }
+        ]);
+        revenueMtdVal += Number(dmbMtdAgg[0]?.total || 0);
+    } catch { /* ignore */ }
 
     // 5. Today's operations
     const startOfToday = new Date();
@@ -765,6 +773,30 @@ export async function getDashboardStats(query = {}) {
         }
     ]);
     const todayOpsData = todayOpsAgg[0] || { placed: 0, delivered: 0, pending: 0, failed: 0 };
+    try {
+        const { DMBDailyOrder } = await import('../../../dailymealbox/subscription/dmb.dailyOrder.model.js');
+        const dmbTodayMatch = { deliveryDate: { $gte: startOfToday, $lte: endOfToday } };
+        if (zoneId) dmbTodayMatch.zoneId = zoneId;
+        const dmbTodayAgg = await DMBDailyOrder.aggregate([
+            { $match: dmbTodayMatch },
+            {
+                $group: {
+                    _id: null,
+                    placed: { $sum: 1 },
+                    delivered: { $sum: { $cond: [{ $eq: ['$status', 'delivered'] }, 1, 0] } },
+                    pending: { $sum: { $cond: [{ $in: ['$status', ['scheduled', 'preparing', 'ready', 'out_for_delivery']] }, 1, 0] } },
+                    failed: { $sum: { $cond: [{ $in: ['$status', ['skipped', 'failed']] }, 1, 0] } }
+                }
+            }
+        ]);
+        const dmbOps = dmbTodayAgg[0];
+        if (dmbOps) {
+            todayOpsData.placed += dmbOps.placed || 0;
+            todayOpsData.delivered += dmbOps.delivered || 0;
+            todayOpsData.pending += dmbOps.pending || 0;
+            todayOpsData.failed += dmbOps.failed || 0;
+        }
+    } catch { /* ignore */ }
     const todayVendorsActive = await FoodRestaurant.countDocuments({ ...restaurantMatch, status: 'approved' });
 
     // 6. 7-Day Revenue
@@ -791,6 +823,20 @@ export async function getDashboardStats(query = {}) {
         { $sort: { _id: 1 } }
     ]);
 
+    let dmbWeeklyRevAgg = [];
+    try {
+        const { PaymentTransaction } = await import('../../../payments/payments.models.js');
+        dmbWeeklyRevAgg = await PaymentTransaction.aggregate([
+            { $match: { status: 'paid', createdAt: { $gte: last7DaysStart } } },
+            {
+                $group: {
+                    _id: { $dateToString: { format: "%Y-%m-%d", date: "$createdAt" } },
+                    revenue: { $sum: { $ifNull: ['$amount', 0] } }
+                }
+            }
+        ]);
+    } catch { /* ignore */ }
+
     // Build the 7-day revenue array filled with 0s for missing days
     const weeklyRevenue = [];
     const dayNames = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
@@ -800,9 +846,10 @@ export async function getDashboardStats(query = {}) {
         const dateStr = d.toISOString().split('T')[0];
         const dayName = dayNames[d.getDay()];
         const matched = weeklyRevAgg.find(row => row._id === dateStr);
+        const dmbMatched = dmbWeeklyRevAgg.find(row => row._id === dateStr);
         weeklyRevenue.push({
             day: dayName,
-            revenue: matched ? matched.revenue : 0
+            revenue: Math.round(((matched ? matched.revenue : 0) + (dmbMatched ? dmbMatched.revenue : 0)) * 100) / 100
         });
     }
 
@@ -3388,7 +3435,7 @@ export async function approveRestaurantAddon(addonId) {
             await notifyOwnersSafely(
                 [{ ownerType: 'RESTAURANT', ownerId: updated.restaurantId }],
                 {
-                    title: 'Addon Approved! Ã¢Å“â€¦',
+                    title: 'Addon Approved! ✅',
                     body: `Your addon "${updated.published?.name || 'New Addon'}" has been approved and is now live.`,
                     image: 'https://i.ibb.co/3m2Yh7r/Appzeto-Brand-Image.png',
                     data: {
@@ -3431,7 +3478,7 @@ export async function rejectRestaurantAddon(addonId, reason) {
             await notifyOwnersSafely(
                 [{ ownerType: 'RESTAURANT', ownerId: updated.restaurantId }],
                 {
-                    title: 'Addon Rejected Ã¢ÂÅ’',
+                    title: 'Addon Rejected ❌',
                     body: `Your addon request for "${updated.draft?.name || 'New Addon'}" was rejected. Reason: ${rejectionReason}`,
                     image: 'https://i.ibb.co/3m2Yh7r/Appzeto-Brand-Image.png',
                     data: {
@@ -4135,7 +4182,7 @@ export async function createAdminOffer(body) {
             await notifyOwnersSafely(
                 [{ ownerType: 'RESTAURANT', ownerId: doc.restaurantId }],
                 {
-                    title: 'New Campaign Invitation! Ã°Å¸â€œÂ¢',
+                    title: 'New Campaign Invitation! 📢',
                     body: `You have been invited to join a new campaign: "${doc.couponCode}". Check it out now!`,
                     image: 'https://i.ibb.co/3m2Yh7r/Appzeto-Brand-Image.png',
                     data: {
@@ -4531,11 +4578,19 @@ export async function addDeliveryPartnerBonus(body, adminUser) {
 
     try {
         const { notifyOwnerSafely } = await import('../../../../core/notifications/firebase.service.js');
+        // The amount in the driver's own currency (their zone decides it), never a fixed rupee sign.
+        let amountText = Number(body.amount).toFixed(2);
+        try {
+            const { resolvePaymentContext } = await import('../../../payments/payments.settings.js');
+            const zoneId = partner.primaryZoneId || (partner.zoneIds || [])[0] || partner.zoneId;
+            const { currency } = await resolvePaymentContext({ zoneId });
+            if (currency) amountText = new Intl.NumberFormat('en', { style: 'currency', currency }).format(Number(body.amount));
+        } catch { /* plain number */ }
         await notifyOwnerSafely(
             { ownerType: 'DELIVERY_PARTNER', ownerId: body.deliveryPartnerId },
             {
-                title: 'Bonus Credited! Ã°Å¸Å½Å ',
-                body: `You have received a bonus of \u20B9${body.amount}. ${body.reference || 'Great job!'}`,
+                title: 'Bonus credited! 🎉',
+                body: `You have received a bonus of ${amountText}. ${body.reference || 'Great job!'}`,
                 image: 'https://i.ibb.co/3m2Yh7r/Appzeto-Brand-Image.png',
                 data: {
                     type: 'bonus_credited',
@@ -5042,7 +5097,7 @@ export async function creditEarningAddonHistory(historyId, notes) {
         await notifyOwnerSafely(
             { ownerType: 'DELIVERY_PARTNER', ownerId: doc.deliveryPartnerId },
             {
-                title: 'Incentive Credited! Ã°Å¸Å½Â¯',
+                title: 'Incentive Credited! 🎯',
                 body: `Your incentive for "${doc.offerId?.title || 'Earning Addon'}" has been approved and moved to your pocket.`,
                 image: 'https://i.ibb.co/3m2Yh7r/Appzeto-Brand-Image.png',
                 data: {
@@ -5074,7 +5129,7 @@ export async function cancelEarningAddonHistory(historyId, reason) {
         await notifyOwnerSafely(
             { ownerType: 'DELIVERY_PARTNER', ownerId: doc.deliveryPartnerId },
             {
-                title: 'Incentive Update Ã°Å¸â€œâ€¹',
+                title: 'Incentive Update 📋',
                 body: `Your incentive request for "${doc.offerId?.title || 'Earning Addon'}" was not approved. Reason: ${doc.cancelReason || 'Ineligible'}`,
                 image: 'https://i.ibb.co/3m2Yh7r/Appzeto-Brand-Image.png',
                 data: {
@@ -5362,7 +5417,7 @@ export async function approveDeliveryPartner(id, zoneIds, allowedShifts, maxVend
         await notifyOwnerSafely(
             { ownerType: 'DELIVERY_PARTNER', ownerId: partner._id },
             {
-                title: 'Welcome Aboard! Ã°Å¸Å¡Â²',
+                title: 'Welcome Aboard! 🚲',
                 body: `Your delivery partner application has been approved. You can now go online and start earning!`,
                 image: 'https://i.ibb.co/3m2Yh7r/Appzeto-Brand-Image.png',
                 data: {
@@ -5455,7 +5510,7 @@ export async function rejectDeliveryPartner(id, reason) {
             await notifyOwnerSafely(
                 { ownerType: 'DELIVERY_PARTNER', ownerId: updated._id },
                 {
-                    title: 'Onboarding Update Ã°Å¸â€œâ€¹',
+                    title: 'Onboarding Update 📋',
                     body: `Your application to join as a delivery partner was rejected. Reason: ${reason || 'Incomplete documents'}.`,
                     image: 'https://i.ibb.co/3m2Yh7r/Appzeto-Brand-Image.png',
                     data: {
@@ -6103,13 +6158,43 @@ export async function getCashLimitSettlements(query = {}) {
         razorpayPaymentId: d.razorpayPaymentId || '-'
     }));
 
+    let extraTotal = 0;
+    try {
+        const { PaymentTransaction } = await import('../../../payments/payments.models.js');
+        const payFilter = { purpose: 'driver_deposit', status: 'paid' };
+        if (query.search) payFilter.publicId = { $regex: new RegExp(String(query.search).trim(), 'i') };
+        const [payRows, payCount] = await Promise.all([
+            PaymentTransaction.find(payFilter).sort({ createdAt: -1 }).limit(limit).lean(),
+            PaymentTransaction.countDocuments(payFilter)
+        ]);
+        extraTotal = payCount;
+        const driverIds = [...new Set(payRows.map(p => p.refs?.driverId || p.userId).filter(Boolean).map(String))];
+        const drivers = driverIds.length ? await FoodDeliveryPartner.find({ _id: { $in: driverIds } }).select('name phone').lean() : [];
+        const driverMap = new Map(drivers.map(dr => [String(dr._id), dr]));
+        for (const p of payRows) {
+            const dr = driverMap.get(String(p.refs?.driverId || p.userId || ''));
+            transactions.push({
+                id: p._id,
+                createdAt: p.createdAt,
+                deliveryId: dr?._id || p.userId,
+                deliveryName: dr?.name || 'Driver',
+                deliveryIdString: dr?.phone || 'N/A',
+                amount: Number(p.amount || 0),
+                status: p.status,
+                razorpayPaymentId: p.publicId || p.gateway?.paymentIntentId || '-'
+            });
+        }
+        transactions.sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt));
+    } catch { /* ignore */ }
+
+    const combinedTotal = total + extraTotal;
     return { 
-        transactions, 
+        transactions: transactions.slice(0, limit), 
         pagination: { 
-            total, 
+            total: combinedTotal, 
             page, 
             limit, 
-            pages: Math.ceil(total / limit) || 1 
+            pages: Math.ceil(combinedTotal / limit) || 1 
         } 
     };
 }

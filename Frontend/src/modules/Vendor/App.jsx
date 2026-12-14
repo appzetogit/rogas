@@ -38,7 +38,7 @@ import { requestRestaurantOtp, verifyRestaurantOtp, getMe, logout } from '../../
 import { isModuleAuthenticated } from '@food/utils/auth';
 import { restaurantClient } from '../../services/api/axios';
 import { dmbVendorAPI, authAPI, restaurantAPI } from '../../services/api/index';
-import { Menu, MoreVertical, Home, Receipt, UtensilsCrossed, Banknote, MoreHorizontal, CheckCircle, ChefHat, LogOut, ArrowLeft, Star } from 'lucide-react';
+import { Menu, MoreVertical, Home, Receipt, UtensilsCrossed, Banknote, MoreHorizontal, CheckCircle, ChefHat, LogOut, ArrowLeft, Star, Bell, X } from 'lucide-react';
 import useDeliverySlots, { pickCurrentSlot } from '../../shared/hooks/useDeliverySlots';
 import { useTranslation } from "react-i18next";
 
@@ -119,6 +119,50 @@ export default function App() {
   const [vacation, setVacation] = useState({ ...INITIAL_VACATION });
   const [cutoff, setCutoff] = useState({ ...INITIAL_CUTOFF });
   const [subscriberCount, setSubscriberCount] = useState(null);
+  const [notifications, setNotifications] = useState([]);
+  const [showNotifs, setShowNotifs] = useState(false);
+
+  const loadNotifications = async () => {
+    try {
+      const res = await dmbVendorAPI.getNotifications({ limit: 30 });
+      const list = res?.data?.data?.notifications || res?.data?.data?.items || res?.data?.notifications || [];
+      setNotifications(Array.isArray(list) ? list : []);
+    } catch { /* ignore */ }
+  };
+
+  useEffect(() => {
+    if (!profile.isRegistered) return;
+    loadNotifications();
+    const id = setInterval(loadNotifications, 60000);
+    return () => clearInterval(id);
+  }, [profile.isRegistered]);
+
+  const unreadNotifCount = notifications.filter((n) => !n.isRead).length;
+
+  const handleOpenNotifs = () => {
+    setShowNotifs(true);
+    loadNotifications();
+  };
+
+  const handleClearNotifs = async () => {
+    try {
+      await dmbVendorAPI.dismissAllNotifications();
+      setNotifications([]);
+    } catch { /* ignore */ }
+  };
+
+  const handleNotifClick = async (n) => {
+    try {
+      if (!n.isRead && n._id) {
+        await dmbVendorAPI.markNotificationRead(n._id);
+        setNotifications((prev) => prev.map((x) => (x._id === n._id ? { ...x, isRead: true } : x)));
+      }
+    } catch { /* ignore */ }
+    if (n.type === 'temperature_reminder' || /Hot or Cold/i.test(n.title || '')) {
+      setShowNotifs(false);
+      navigate('/vendor/menu');
+    }
+  };
   const [timingConfig, setTimingConfig] = useState(null);
   const { slots: slotList } = useDeliverySlots();
 
@@ -285,7 +329,7 @@ export default function App() {
           const mappedOrders = ordersRes.data.orders.map(o => ({
             id: o._id,
             zone: o.userId?.city || 'Ursynow',
-            itemsName: o.mealPlanId?.name || 'Weekly Meal Plan',
+            itemsName: o.mealPlanId?.name || (Array.isArray(o.items) && o.items.length ? o.items.map((i) => i.name).filter(Boolean).join(', ') : tr("Order")),
             type: o.orderType === 'subscription' ? 'Subscription' : 'One-time',
             status: o.orderStatus === 'ready_for_pickup' ? 'Ready' : (o.orderStatus === 'preparing' ? 'Preparing' : 'Accepted'),
             code: o.collectionPin || 'C-000',
@@ -328,7 +372,7 @@ export default function App() {
     };
 
     loadData();
-  }, [profile.isRegistered]);
+  }, [profile.isRegistered, profile.vendorType]);
 
   // Actions
   const handleCompleteRegistration = (userData) => {
@@ -851,8 +895,18 @@ export default function App() {
               {getPageTitle()}
             </h1>
 
-            {/* Spacer to keep title centered */}
-            <div className="w-8 shrink-0" />
+            {/* Notifications Bell */}
+            <button
+              type="button"
+              onClick={handleOpenNotifs}
+              className="relative w-8 h-8 flex items-center justify-center rounded-full hover:bg-slate-100 text-[#00604c] transition-colors cursor-pointer shrink-0"
+              aria-label={tr("Notifications")}
+            >
+              <Bell className="w-5 h-5" />
+              {unreadNotifCount > 0 && (
+                <span className="absolute top-1 right-1 w-2 h-2 rounded-full bg-red-500" />
+              )}
+            </button>
           </header>
         )}
 
@@ -905,7 +959,7 @@ export default function App() {
               </div>
             )}
             <Routes>
-              <Route path="/dashboard" element={<HomeDashboard profile={profile} orders={orders} meals={meals} transactions={transactions} onMarkAllReady={handleMarkAllReady} onNavigateToTab={(t) => navigate(`/vendor/${t.toLowerCase()}`)} onOpenSubView={setShowSubView} subscriberCount={subscriberCount} />} />
+              <Route path="/dashboard" element={<HomeDashboard profile={profile} orders={orders} meals={meals} transactions={transactions} onMarkAllReady={handleMarkAllReady} onNavigateToTab={(t) => navigate(`/vendor/${t.toLowerCase()}`)} onOpenSubView={setShowSubView} subscriberCount={subscriberCount} unreadNotifCount={unreadNotifCount} onOpenNotifications={handleOpenNotifs} />} />
               {profile.vendorType === 'pantry_shop' ? (
                 <Route path="/orders" element={<PantryOrdersManager orders={orders} onUpdateOrderStatus={handleUpdateOrderStatus} />} />
               ) : (
@@ -971,6 +1025,47 @@ export default function App() {
         </nav>
 
         <LegalAcceptanceGate panel="vendor" enabled={profile.isRegistered} />
+
+        {/* Vendor Notifications Modal (#100) */}
+        {showNotifs && (
+          <div className="fixed inset-0 bg-black/50 z-[120] flex items-end sm:items-center justify-center" onClick={() => setShowNotifs(false)}>
+            <div className="bg-white w-full max-w-md rounded-t-2xl sm:rounded-2xl max-h-[80vh] flex flex-col overflow-hidden shadow-2xl" onClick={(e) => e.stopPropagation()}>
+              <div className="px-4 py-3.5 border-b border-slate-100 flex items-center justify-between">
+                <h3 className="font-bold text-[15px] text-slate-900 flex items-center gap-2">
+                  <Bell className="w-4 h-4 text-primary" /> {tr("Notifications")}
+                </h3>
+                <div className="flex items-center gap-2">
+                  {notifications.length > 0 && (
+                    <button type="button" onClick={handleClearNotifs} className="text-[11px] font-bold text-slate-500 hover:text-red-600 px-2 py-1">
+                      {tr("Clear all")}
+                    </button>
+                  )}
+                  <button type="button" onClick={() => setShowNotifs(false)} className="p-1 rounded-full hover:bg-slate-100">
+                    <X className="w-4 h-4 text-slate-500" />
+                  </button>
+                </div>
+              </div>
+              <div className="p-4 overflow-y-auto space-y-2.5">
+                {notifications.length === 0 ? (
+                  <p className="text-center text-[13px] text-slate-500 py-8">{tr("No notifications yet.")}</p>
+                ) : (
+                  notifications.map((n) => (
+                    <button
+                      key={n._id}
+                      type="button"
+                      onClick={() => handleNotifClick(n)}
+                      className={`w-full text-left p-3 rounded-xl border transition-colors ${n.isRead ? 'bg-white border-slate-100' : 'bg-emerald-50/60 border-emerald-200'}`}
+                    >
+                      <p className="font-bold text-[13px] text-slate-900">{n.title}</p>
+                      {n.body && <p className="text-[12px] text-slate-600 mt-0.5 leading-snug">{n.body}</p>}
+                      {n.createdAt && <p className="text-[10px] text-slate-400 mt-1">{new Date(n.createdAt).toLocaleString()}</p>}
+                    </button>
+                  ))
+                )}
+              </div>
+            </div>
+          </div>
+        )}
 
         {/* Global Toast notifications overlay */}
         <div

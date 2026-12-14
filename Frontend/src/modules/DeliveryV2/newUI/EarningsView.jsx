@@ -32,7 +32,8 @@ const EarningsView = ({ stats }) => {
     };
 
     const baseData = {
-      total: periodData.earned + periodData.tips + periodData.topUp,
+      total: periodData.earned + periodData.tips + periodData.topUp + (periodData.bonus || 0),
+      bonus: periodData.bonus || 0,
       deliveries: periodData.earned,
       tips: periodData.tips,
       topUp: periodData.topUp,
@@ -42,6 +43,7 @@ const EarningsView = ({ stats }) => {
     return baseData;
   };
   const data = getTotalsByTab();
+  const [showTotalInfo, setShowTotalInfo] = useState(false);
 
   const [walletBalance, setWalletBalance] = useState(0);
   const [walletData, setWalletData] = useState(null);
@@ -170,11 +172,18 @@ const EarningsView = ({ stats }) => {
           <span className="text-[11px] font-bold text-[#3e4945] uppercase tracking-widest">
             {activeTab === "today" ? t("Today's Total") : activeTab === "week" ? t("Weekly Total") : t("Monthly Total")}
           </span>
-          <Info className="w-4 h-4 text-[#bec9c3] cursor-pointer" />
+          <button type="button" onClick={() => setShowTotalInfo((v) => !v)} aria-label={t("What is included")} className="p-1 -m-1 rounded-full active:scale-90">
+            <Info className={`w-4 h-4 ${showTotalInfo ? "text-[#00604c]" : "text-[#bec9c3]"}`} />
+          </button>
         </div>
+        {showTotalInfo && (
+          <p className="text-[11px] text-[#3e4945] bg-[#f1f4f1] rounded-lg px-2.5 py-2 mb-2">
+            {t("Everything you earned in this period: delivery pay, tips, guarantee top-ups and bonuses. Your withdrawable balance is shown below.")}
+          </p>
+        )}
         
         <div className="flex items-baseline gap-1.5">
-          <span className="text-3xl font-extrabold text-[#00604c] tracking-tight">{money(walletBalance > 0 ? walletBalance : data.total)}</span>
+          <span className="text-3xl font-extrabold text-[#00604c] tracking-tight">{money(data.total)}</span>
         </div>
 
         <hr className="my-4 border-[#e0e3e0]" />
@@ -194,6 +203,13 @@ const EarningsView = ({ stats }) => {
               <span className="font-bold text-gray-900">{money(data.tips)}</span>
             </div>
           </div>
+
+          {data.bonus > 0 && (
+            <div className="flex justify-between items-center text-xs bg-amber-50 border border-amber-200 rounded-lg px-2 py-1.5 -mx-2">
+              <span className="font-bold text-amber-800">🎉 {t("Bonus")}</span>
+              <span className="font-extrabold text-amber-800">+{money(data.bonus)}</span>
+            </div>
+          )}
 
           <div className="flex justify-between items-center text-xs">
             <span className="font-semibold text-[#3e4945]">{t("Guarantee top-up")}</span>

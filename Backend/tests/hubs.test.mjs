@@ -359,12 +359,15 @@ test('a single meal from another zone: refused while cross-zone is off; with it 
     assert.ok(Math.abs(p.totalPrice - (p.foodCost + p.foodVatAmount + p.deliveryFee + p.crossZoneSurcharge + p.deliveryVatAmount)) < 0.011, 'the total includes the surcharge');
     assert.ok(p.deliveryVatAmount >= Math.round((p.deliveryFee + 3) * p.deliveryVat) / 100 - 0.011, 'delivery VAT applies to the surcharge');
 
-    const second = await order(2);
-    assert.equal(second.pricing.crossZoneSurcharge, 0, 'the slot already pays the surcharge');
+    const unpaidSecond = await order(2);
+    assert.equal(unpaidSecond.pricing.crossZoneSurcharge, 3, 'an unpaid first order does not cover the slot');
+    await DMBOneTimeOrder.deleteOne({ _id: unpaidSecond._id });
 
     // paid: it becomes a daily order that carries the surcharge and, once split, a hub transfer
     const { fulfilOneTimeOrder } = oneTime;
     await fulfilOneTimeOrder(first._id, { paidWith: 'online', transactionId: 'tx-1' });
+    const second = await order(2);
+    assert.equal(second.pricing.crossZoneSurcharge, 0, 'the slot already pays the surcharge');
     const paidOrder = await DMBOneTimeOrder.findById(first._id).lean();
     const daily = await w.DMBDailyOrder.findById(paidOrder.dailyOrderId).lean();
     assert.equal(daily.hasCrossZone, true);

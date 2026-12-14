@@ -16,7 +16,8 @@ import { addDays, dateOnlyFromStr, storageDateStr } from '../../../utils/platfor
  */
 export const deliveryKey = (date, slot) => `${typeof date === 'string' ? date : storageDateStr(date)}:${slot}`;
 
-const ABANDONED_CHECKOUT_MS = 60 * 60_000;
+// An unpaid checkout (status pending_payment) never covers a delivery: when a customer leaves the payment page and checks out
+// again, the abandoned attempt must not make the new one free of the delivery fee (it would then never be paid by anyone).
 
 /**
  * The delivery keys, among `dates`, that an EARLIER live subscription of the customer already sends through a hub (it paid the
@@ -27,29 +28,26 @@ export const coveredCrossZoneKeys = async ({ userId, dates, excludeSubscriptionI
     if (!userId || !dates?.length) return keys;
     const days = dates.map((d) => dateOnlyFromStr(d));
     const subs = await DMBSubscription.find({
-        userId, _id: { $nin: excludeSubscriptionIds.filter(Boolean) }, status: { $in: ['active', 'pending_payment'] }, source: { $ne: 'office' },
+        userId, _id: { $nin: excludeSubscriptionIds.filter(Boolean) }, status: 'active', source: { $ne: 'office' },
         'quote.crossZoneKeys.0': { $exists: true }, startDate: { $lte: new Date(Math.max(...days)) }
     }).select('quote.crossZoneKeys feeSeniorityAt createdAt status').lean();
     const wanted = new Set(dates);
     const singles = await DMBOneTimeOrder.find({
-        userId, crossZone: true, createdAt: { $lt: before }, status: { $in: ['paid', 'pending_payment'] },
+        userId, crossZone: true, createdAt: { $lt: before }, status: 'paid',
         deliveryDate: { $gte: new Date(Math.min(...days)), $lt: addDays(new Date(Math.max(...days)), 1) }
     }).select('deliveryDate deliverySlot status createdAt').lean();
     for (const o of singles) {
-        if (o.status === 'pending_payment' && Date.now() - new Date(o.createdAt).getTime() > ABANDONED_CHECKOUT_MS) continue;
         keys.add(deliveryKey(o.deliveryDate, o.deliverySlot));
     }
     // Pantry bags that already came through a hub paid it for their slot.
     const { PantryOrder } = await import('../../food/restaurant/models/pantryOrder.model.js');
     const first = new Date(Math.min(...days));
     const last = addDays(new Date(Math.max(...days)), 1);
-    for (const po of await PantryOrder.find({ userId, crossZone: true, createdAt: { $lt: before }, status: { $in: ['paid', 'pending_payment'] }, 'dailyDeliveries.date': { $gte: first, $lt: last } }).select('dailyDeliveries.date dailyDeliveries.slot status createdAt').lean()) {
-        if (po.status === 'pending_payment' && Date.now() - new Date(po.createdAt).getTime() > ABANDONED_CHECKOUT_MS) continue;
+    for (const po of await PantryOrder.find({ userId, crossZone: true, createdAt: { $lt: before }, status: 'paid', 'dailyDeliveries.date': { $gte: first, $lt: last } }).select('dailyDeliveries.date dailyDeliveries.slot status createdAt').lean()) {
         for (const dd of po.dailyDeliveries) if (dd.date >= first && dd.date < last) keys.add(deliveryKey(dd.date, dd.slot));
     }
     for (const sub of subs) {
         if (new Date(sub.feeSeniorityAt || sub.createdAt) >= before) continue;
-        if (sub.status === 'pending_payment' && Date.now() - new Date(sub.createdAt).getTime() > ABANDONED_CHECKOUT_MS) continue;
         for (const k of sub.quote.crossZoneKeys) if (wanted.has(k.split(':')[0])) keys.add(k);
     }
     return keys;
@@ -74,14 +72,13 @@ export const coveredDeliveryKeys = async ({ userId, zoneId, dates, excludeSubscr
     const subs = await DMBSubscription.find({
         userId,
         _id: { $nin: excludeSubscriptionIds.filter(Boolean) },
-        status: { $in: ['active', 'pending_payment'] },
+        status: 'active',
         source: { $ne: 'office' },
         startDate: { $lte: last },
         $or: [{ endDate: null }, { endDate: { $gt: first } }]
     }).lean();
     for (const sub of subs) {
         if (new Date(sub.feeSeniorityAt || sub.createdAt) >= before) continue; // bought after: it is the one riding on us
-        if (sub.status === 'pending_payment' && Date.now() - new Date(sub.createdAt).getTime() > ABANDONED_CHECKOUT_MS) continue;
         for (const date of days) {
             if (sub.pausedUntil && date <= new Date(sub.pausedUntil)) continue;
             for (const d of deliveriesOn(sub, date)) {
@@ -95,10 +92,9 @@ export const coveredDeliveryKeys = async ({ userId, zoneId, dates, excludeSubscr
     const singles = await DMBOneTimeOrder.find({
         userId, createdAt: { $lt: before },
         deliveryDate: { $gte: first, $lt: addDays(last, 1) },
-        status: { $in: ['paid', 'reserved', 'payment_pending', 'pending_payment'] }
+        status: { $in: ['paid', 'reserved', 'payment_pending'] }
     }).select('deliveryDate deliverySlot zoneId status createdAt').lean();
     for (const o of singles) {
-        if (o.status === 'pending_payment' && Date.now() - new Date(o.createdAt).getTime() > ABANDONED_CHECKOUT_MS) continue;
         if (sameZone(o.zoneId)) covered.add(deliveryKey(o.deliveryDate, o.deliverySlot));
     }
 

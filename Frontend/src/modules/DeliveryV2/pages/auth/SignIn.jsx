@@ -1,4 +1,4 @@
-import { useState, useRef } from "react";
+import { useState, useRef, useEffect } from "react";
 import { useNavigate, Link } from "react-router-dom";
 import { toast } from "sonner";
 import { deliveryAPI } from "@food/api";
@@ -77,8 +77,13 @@ export default function DeliverySignIn() {
         if (data.phone) return matchCountryFromPhone(data.phone);
       } catch (e) { }
     }
-    return SUPPORTED_COUNTRIES.find(c => c.code === "+48") || SUPPORTED_COUNTRIES[0];
+    // The country this phone used last (kept after logout), else the platform's home market.
+    const last = localStorage.getItem("delivery_last_country");
+    return SUPPORTED_COUNTRIES.find(c => c.code === last) || SUPPORTED_COUNTRIES.find(c => c.code === "+48") || SUPPORTED_COUNTRIES[0];
   });
+  useEffect(() => {
+    try { localStorage.setItem("delivery_last_country", selectedCountry.code); } catch { /* private mode */ }
+  }, [selectedCountry]);
 
   const [phone, setPhone] = useState(() => {
     let draft = sessionStorage.getItem("delivery_draft_phone") || "";

@@ -215,6 +215,9 @@ export const verifyUserOtpAndLogin = async (
 
   // The stored dial code drives payment-currency fallbacks, so it must match the phone (the schema default is +91).
   const dialCode = dialCodeFromPhone(phone);
+  // Referral rewards are for accounts created by this sign-up only (a name typed at sign-up must not cancel the reward,
+  // and an older account without a name must not earn the referrer a reward on every login through an invite link).
+  const accountCreatedNow = !userDoc;
   if (!userDoc) {
     userDoc = await FoodUser.create({
       phone,
@@ -277,9 +280,14 @@ export const verifyUserOtpAndLogin = async (
     await userDoc.save();
   }
 
+  // Welcome bonus reward points: once, for the account created by this sign-up.
+  if (accountCreatedNow) {
+    import("../../modules/dailymealbox/loyalty/loyalty.service.js").then((m) => m.awardMilestoneSafe(userDoc._id, "welcome")).catch(() => {});
+  }
+
   // Referral crediting: only for brand new accounts.
   const refRaw = typeof ref === "string" ? String(ref).trim() : "";
-  if (isNewUser && refRaw) {
+  if (accountCreatedNow && refRaw) {
     try {
       if (mongoose.Types.ObjectId.isValid(refRaw)) {
         const referrerId = new mongoose.Types.ObjectId(refRaw);

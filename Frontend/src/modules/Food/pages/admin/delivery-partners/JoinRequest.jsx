@@ -96,6 +96,16 @@ export default function JoinRequest() {
     }
   }
 
+  useEffect(() => {
+    adminAPI.getZones({ isActive: true })
+      .then((res) => {
+        if (res?.data?.success && res?.data?.data?.zones) {
+          setAvailableZones(res.data.data.zones)
+        }
+      })
+      .catch(() => {})
+  }, [])
+
   // Single effect: fetch only when tab, debounced search, filters, or filter dialog state change (avoids multiple calls on mount)
   useEffect(() => {
     if (!isFilterOpen) {
@@ -245,8 +255,18 @@ export default function JoinRequest() {
   }
 
   const activeFiltersCount = Object.values(filters).filter(v => v).length
-  const zones = [...new Set(requests.map(r => r.zone))].filter(Boolean)
-  const vehicleTypes = [...new Set(requests.map(r => r.vehicleType))].filter(Boolean)
+  const zones = [...new Set([
+    ...availableZones.map(z => z.name || z.zoneName),
+    ...requests.map(r => r.zone)
+  ])].filter(Boolean)
+  const vehicleTypes = [...new Set([
+    "bike",
+    "scooter",
+    "bicycle",
+    "car",
+    "van",
+    ...requests.map(r => r.vehicleType)
+  ])].filter(Boolean)
 
   return (
     <div className="p-4 lg:p-6 bg-slate-50 min-h-screen">

@@ -2,6 +2,16 @@ import React, { useState, useEffect } from 'react';
 import { dmbCustomerAPI } from "@food/api";
 import { ArrowLeft, PlusCircle, Loader2, Info } from 'lucide-react';
 import { useTranslation } from "react-i18next";
+import { tKey } from "../../../shared/i18n";
+
+// What a card payment was for (wallet top-ups are already in the wallet's own history).
+const PURPOSE_LABELS = {
+    subscription: tKey("Subscription payment"),
+    one_time_order: tKey("Single meal payment"),
+    pantry: tKey("Pantry order payment"),
+    tip: tKey("Driver tip"),
+    cod_switch: tKey("Subscription payment"),
+};
 import useMoney from "../../../shared/payments/money";
 import usePaymentMethods from "../../../shared/payments/usePaymentMethods";
 import PaymentMethodPicker from "../../../shared/payments/PaymentMethodPicker";
@@ -21,13 +31,18 @@ export function WalletScreen({ onBack, currentUser }) {
         fetchWallet();
     }, []);
 
+    const [cardPayments, setCardPayments] = useState([]);
     const fetchWallet = async () => {
         try {
             setLoading(true);
-            const res = await dmbCustomerAPI.getWallet();
+            const [res, pays] = await Promise.all([
+                dmbCustomerAPI.getWallet(),
+                dmbCustomerAPI.getMyPayments().catch(() => null),
+            ]);
             if (res.data?.success) {
                 setWalletData(res.data.data.wallet);
             }
+            setCardPayments((pays?.data?.payments || []).filter((p) => PURPOSE_LABELS[p.purpose]));
         } catch (error) {
             console.error("Error fetching wallet", error);
         } finally {
@@ -64,7 +79,17 @@ export function WalletScreen({ onBack, currentUser }) {
     };
 
     const balance = walletData?.balance || 0;
-    const transactions = walletData?.transactions || [];
+    // Wallet movements and card payments in one history, newest first.
+    const transactions = [
+        ...(walletData?.transactions || []),
+        ...cardPayments.map((p) => ({
+            _id: p.id,
+            type: 'card_payment',
+            amount: p.amount,
+            description: `${t(PURPOSE_LABELS[p.purpose])}${p.refunded > 0 ? ` · ${t("refunded {{amount}}", { amount: money(p.refunded) })}` : ''}`,
+            createdAt: p.date,
+        })),
+    ].sort((a, b) => new Date(b.createdAt || b.date) - new Date(a.createdAt || a.date));
 
     const getIcon = (type) => {
         if (type === 'addition') return { icon: 'payments', bg: 'bg-[#1f7a63]/10', color: 'text-[#1f7a63]' };
@@ -142,15 +167,6 @@ export function WalletScreen({ onBack, currentUser }) {
                     )}
                 </section>
 
-                {/* Quick Tips / Promotions */}
-                <section className="mt-6 mb-8">
-                    <div className="bg-[#fea619]/10 border border-[#fea619]/20 rounded-xl p-4 flex gap-4">
-                        <Info className="text-[#855300]" />
-                        <p className="font-normal text-[14px] text-[#684000]">
-                            {t("Use wallet funds to receive 2% cashback on every order.")}
-                        </p>
-                    </div>
-                </section>
             </main>
 
             {/* Top-up Modal */}

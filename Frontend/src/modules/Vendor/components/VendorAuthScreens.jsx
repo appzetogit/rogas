@@ -19,9 +19,10 @@ export function PhoneScreen({ mode, onBack, onSendOtp }) {
   const { t: tr } = useTranslation("vendor");
   const location = useLocation();
   const [selectedCountry, setSelectedCountry] = useState(() => {
-    return SUPPORTED_COUNTRIES.find(c => c.code === "+48") || SUPPORTED_COUNTRIES[0];
+    const savedCode = sessionStorage.getItem('vendor_auth_country');
+    return SUPPORTED_COUNTRIES.find(c => c.code === savedCode) || SUPPORTED_COUNTRIES.find(c => c.code === "+48") || SUPPORTED_COUNTRIES[0];
   });
-  const [phone, setPhone] = useState('');
+  const [phone, setPhone] = useState(() => sessionStorage.getItem('vendor_auth_phone') || '');
 
   const handleSubmit = (e) => {
     e.preventDefault();
@@ -69,6 +70,8 @@ export function PhoneScreen({ mode, onBack, onSendOtp }) {
                 onSelect={(country) => {
                   setSelectedCountry(country);
                   setPhone("");
+                  sessionStorage.setItem('vendor_auth_country', country.code);
+                  sessionStorage.removeItem('vendor_auth_phone');
                 }}
                 className="shrink-0"
                 buttonClassName="flex items-center justify-between gap-1 px-4 h-14 border-r border-outline-variant bg-white dark:bg-white text-slate-800 dark:text-slate-800 text-sm font-bold min-w-[95px] cursor-pointer"
@@ -79,6 +82,7 @@ export function PhoneScreen({ mode, onBack, onSendOtp }) {
                 onChange={(e) => {
                   const val = e.target.value.replace(/\D/g, "").slice(0, selectedCountry.phoneLength);
                   setPhone(val);
+                  sessionStorage.setItem('vendor_auth_phone', val);
                 }}
                 placeholder={tr("Enter {{n}}-digit number", { n: selectedCountry.phoneLength })}
                 className="flex-1 px-4 text-[14px] font-semibold text-on-surface focus:outline-none bg-white"
@@ -1076,8 +1080,12 @@ export function UnderReviewScreen({ onApproved }) {
       setRestaurantName(data.restaurantName || '');
 
       if (data.status === 'approved') {
-        alert(tr("Your application has been approved! Redirecting you to welcome login."));
-        navigate('/vendor/welcome');
+        if (localStorage.getItem('restaurant_accessToken')) {
+          window.location.href = '/vendor/dashboard';
+        } else {
+          alert(tr("Your application has been approved! Redirecting you to welcome login."));
+          navigate('/vendor/welcome');
+        }
       }
     } catch (err) {
       console.error(err);

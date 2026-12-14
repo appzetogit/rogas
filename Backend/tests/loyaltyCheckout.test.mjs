@@ -35,6 +35,8 @@ before(async () => {
     const { listSlots } = await import('../src/modules/dailymealbox/deliverySlot/deliverySlot.service.js');
     await listSlots();
     await setControl('weekendDelivery', { saturday: true, sunday: true });
+    // These tests check redemption only: the one-time first-subscription reward is tested in loyaltyPoints.test.mjs.
+    await setControl('loyaltyPoints', { firstSubscriptionPoints: 0 });
     Tx = (await import('../src/modules/dailymealbox/loyalty/loyalty.model.js')).DMBLoyaltyTransaction;
     await Tx.init();
     PaymentTransaction = (await import('../src/modules/payments/payments.models.js')).PaymentTransaction;

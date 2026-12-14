@@ -4,8 +4,6 @@ import { useState, useEffect, useRef } from "react";
 import { useLocation, useNavigate } from "react-router-dom";
 import {
   INITIAL_DRIVER_STATS,
-  INITIAL_ORDERS,
-  INITIAL_STOPS,
   INITIAL_SHIFTS
 } from "./data";
 import { DashboardHome } from "./DashboardHome";
@@ -88,7 +86,26 @@ function NewDeliveryDashboard({ children }) {
     return 'home';
   };
 
-  const [currentScreen, setCurrentScreen] = useState(getScreenFromPath(location.pathname));
+  const [currentScreen, setCurrentScreen] = useState(() => {
+    const pathScreen = getScreenFromPath(location.pathname);
+    if (pathScreen === 'route') {
+      try {
+        const saved = sessionStorage.getItem('dmb_route_step');
+        if (saved && ['route', 'pickup', 'delivery'].includes(saved)) return saved;
+      } catch { /* ignore */ }
+    }
+    return pathScreen;
+  });
+
+  useEffect(() => {
+    try {
+      if (['route', 'pickup', 'delivery'].includes(currentScreen)) {
+        sessionStorage.setItem('dmb_route_step', currentScreen);
+      } else {
+        sessionStorage.removeItem('dmb_route_step');
+      }
+    } catch { /* ignore */ }
+  }, [currentScreen]);
   // The route is accepted once per day on this device; it must survive a reload (coming back from the maps app reloads the page).
   const acceptedKey = `dmb_route_accepted_${new Date().toISOString().slice(0, 10)}`;
   const [isRouteAccepted, setIsRouteAccepted] = useState(() => {
@@ -187,7 +204,6 @@ function NewDeliveryDashboard({ children }) {
 
       return () => {
         socket.off('reconnect');
-        socket.emit('leave_driver_room', driverId);
       };
     }
   }, [driverId, socket]);
@@ -225,17 +241,17 @@ function NewDeliveryDashboard({ children }) {
           const mappedOrders = res.data.orders.map(o => ({
             id: o._id,
             vendorName: o.vendorId?.restaurantName || '',
-            vendorAddress: o.vendorId?.addressLine1 || '',
+            vendorAddress: o.vendorId?.addressLine1 || o.vendorId?.location?.formattedAddress || o.vendorId?.location?.addressLine1 || [o.vendorId?.location?.street, o.vendorId?.location?.city || o.vendorId?.city].filter(Boolean).join(', ') || '',
             vendorPhone: o.vendorId?.phone || '',
             vendorLat: o.vendorId?.location?.latitude || o.vendorId?.location?.coordinates?.[1] || null,
             vendorLng: o.vendorId?.location?.longitude || o.vendorId?.location?.coordinates?.[0] || null,
             customerName: o.userId?.name || '',
-            customerAddress: o.deliveryAddress?.addressLine1 || o.deliveryAddress?.street || o.deliveryAddress?.city || '',
+            customerAddress: [...new Set([o.deliveryAddress?.addressLine1, o.deliveryAddress?.street, o.deliveryAddress?.city, o.deliveryAddress?.state, o.deliveryAddress?.pincode || o.deliveryAddress?.zipCode].map(s => (typeof s === 'string' ? s.trim() : '')).filter(Boolean))].join(', '),
             customerLat: o.deliveryAddress?.location?.latitude || o.deliveryAddress?.location?.coordinates?.[1] || null,
             customerLng: o.deliveryAddress?.location?.longitude || o.deliveryAddress?.location?.coordinates?.[0] || null,
             customerPhone: o.userId?.phone || '',
             deliveryInstructions: o.deliveryInstructions || "",
-            boxCount: o.meals?.reduce((acc, m) => acc + (m.quantity || 1), 0) || 1,
+            boxCount: Number(o.boxCount) || o.meals?.reduce((acc, m) => acc + (m.quantity || 1), 0) || (o.isFamilyBox ? (Number(o.setCount) || 1) : 1),
             status: o.status,
             deliveryPin: o.deliveryPin,
             pin: o.pin,
@@ -327,6 +343,18 @@ function NewDeliveryDashboard({ children }) {
       }
     };
     syncOnlineStatus();
+    const onVisible = () => {
+      if (!document.hidden) {
+        fetchActiveRoute();
+        fetchDashboardStats();
+      }
+    };
+    document.addEventListener('visibilitychange', onVisible);
+    window.addEventListener('focus', onVisible);
+    return () => {
+      document.removeEventListener('visibilitychange', onVisible);
+      window.removeEventListener('focus', onVisible);
+    };
   }, []);
 
   useEffect(() => {
@@ -440,14 +468,6 @@ function NewDeliveryDashboard({ children }) {
     setCurrentScreen("route");
   };
 
-  const handleResetSimulator = () => {
-    setStats(INITIAL_DRIVER_STATS);
-    setOrders(INITIAL_ORDERS);
-    setStops(INITIAL_STOPS);
-    setShifts(INITIAL_SHIFTS);
-    setIsRouteAccepted(false);
-    setCurrentScreen("home");
-  };
 
   const handleLogout = async () => {
     try {
@@ -560,6 +580,7 @@ function NewDeliveryDashboard({ children }) {
           onAcceptRoute={handleAcceptRoute}
           isAccepted={isRouteAccepted}
           onNextStep={handleNextRouteStep}
+          onSelectStop={handleSelectOrder}
           activeOrder={activeOrder}
           routeMetadata={routeMetadata}
           totalEarnings={totalEarnings}
@@ -688,7 +709,7 @@ function NewDeliveryDashboard({ children }) {
 
         {/* ─── FIX: New Batch Request Modal ─────────────────────────────────── */}
         {newBatchRequest && (
-          <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4">
+          <div className="fixed inset-0 z-[999] bg-black/60 flex items-center justify-center p-4">
             <div className="bg-white rounded-2xl shadow-2xl w-full max-w-sm overflow-hidden">
 
               {/* Header */}

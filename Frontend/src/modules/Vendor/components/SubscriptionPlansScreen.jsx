@@ -23,6 +23,7 @@ export default function SubscriptionPlansScreen() {
   const [state, setState] = useState({ loading: true, error: '', plans: [] });
   const [form, setForm] = useState(null); // null = closed, else { _id?, ...fields }
   const [saving, setSaving] = useState(false);
+  const [formError, setFormError] = useState('');
 
   const load = () => dmbVendorAPI.getSubscriptionPlans()
     .then((res) => setState({ loading: false, error: '', plans: res.data?.plans || [] }))
@@ -49,6 +50,7 @@ export default function SubscriptionPlansScreen() {
       description: form.description
     };
     setSaving(true);
+    setFormError('');
     try {
       if (form._id) await dmbVendorAPI.updateSubscriptionPlan(form._id, body);
       else await dmbVendorAPI.createSubscriptionPlan(body);
@@ -56,7 +58,9 @@ export default function SubscriptionPlansScreen() {
       setForm(null);
       await load();
     } catch (err) {
-      toast.error(err.response?.data?.message || t('Could not save the plan'));
+      const msg = err.response?.data?.message || t('Could not save the plan');
+      setFormError(msg);
+      toast.error(msg);
     } finally {
       setSaving(false);
     }
@@ -93,7 +97,7 @@ export default function SubscriptionPlansScreen() {
         <h1 className="text-[18px] font-extrabold text-primary flex items-center gap-2 flex-1">
           <Award className="w-5 h-5" /> {t('My Subscription Plans')}
         </h1>
-        <button onClick={() => setForm({ ...EMPTY })} className="h-9 px-3 rounded-lg bg-primary text-on-primary text-[12px] font-bold flex items-center gap-1 active:scale-95">
+        <button onClick={() => { setFormError(''); setForm({ ...EMPTY }); }} className="h-9 px-3 rounded-lg bg-primary text-on-primary text-[12px] font-bold flex items-center gap-1 active:scale-95">
           <Plus className="w-4 h-4" /> {t('New plan')}
         </button>
       </div>
@@ -141,6 +145,7 @@ export default function SubscriptionPlansScreen() {
               <h2 className="text-[16px] font-bold text-on-surface">{form._id ? t('Edit plan') : t('New plan')}</h2>
               <button onClick={() => setForm(null)} aria-label={t('Close')}><X className="w-5 h-5 text-slate-500" /></button>
             </div>
+            {formError && <p className="text-[12px] text-red-700 bg-red-50 border border-red-200 rounded-lg px-3 py-2 font-medium">{formError}</p>}
             <label className="block text-[11px] font-bold uppercase tracking-wider text-outline">{t('Plan name')}
               <input className={`${input} mt-1`} value={form.name} maxLength={60} onChange={(e) => setForm({ ...form, name: e.target.value })} placeholder={t('e.g. Weekly lunch')} />
             </label>

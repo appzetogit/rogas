@@ -49,6 +49,8 @@ export default function OrdersManager({ orders: legacyOrders, onUpdateOrderStatu
   const [loading, setLoading] = useState(false);
   const [toast, setToast] = useState('');
   const [isRequestingDelivery, setIsRequestingDelivery] = useState(false);
+  const [busyOrderId, setBusyOrderId] = useState(null);
+  const [markingAllReady, setMarkingAllReady] = useState(false);
 
   const [now, setNow] = useState(new Date());
 
@@ -186,6 +188,7 @@ export default function OrdersManager({ orders: legacyOrders, onUpdateOrderStatu
     }
 
     try {
+      setBusyOrderId(orderId);
       await dmbVendorAPI.updateDailyOrderStatus(orderId, newStatus);
       setDailyOrders(prev =>
         prev.map(o => o._id === orderId ? { ...o, status: newStatus } : o)
@@ -193,6 +196,8 @@ export default function OrdersManager({ orders: legacyOrders, onUpdateOrderStatu
       showToast(newStatus === 'preparing' ? t("✅ Order In Preparation!") : t("✅ Order Marked Ready!"));
     } catch (err) {
       showToast(err.response?.data?.message || t("Failed to update status"));
+    } finally {
+      setBusyOrderId(null);
     }
   };
 
@@ -205,6 +210,7 @@ export default function OrdersManager({ orders: legacyOrders, onUpdateOrderStatu
       return;
     }
     try {
+      setMarkingAllReady(true);
       const dateParam = activeDate === 'tomorrow'
         ? new Date(Date.now() + 86400000).toISOString().split('T')[0]
         : new Date().toISOString().split('T')[0];
@@ -220,6 +226,8 @@ export default function OrdersManager({ orders: legacyOrders, onUpdateOrderStatu
       showToast(t("✅ {{slotLabel}} orders marked as Ready!", { slotLabel }));
     } catch (err) {
       showToast(err.response?.data?.message || t("Failed to mark all ready"));
+    } finally {
+      setMarkingAllReady(false);
     }
   };
 
@@ -391,10 +399,11 @@ export default function OrdersManager({ orders: legacyOrders, onUpdateOrderStatu
           {pendingCount > 0 && (
             <button
               onClick={handleMarkAllReady}
-              className="w-full bg-primary text-white py-3 rounded-xl font-bold text-[14px] flex items-center justify-center gap-2 active:scale-95 transition-transform shadow-sm"
+              disabled={markingAllReady}
+              className="w-full bg-primary text-white py-3 rounded-xl font-bold text-[14px] flex items-center justify-center gap-2 active:scale-95 transition-transform shadow-sm disabled:opacity-60"
             >
               <CheckCheck className="text-[18px]" />
-              {t("Mark All {{pendingCount}}", { pendingCount })} {slotName(activeSlot)} {t("Orders as Ready")}
+              {markingAllReady ? t("Marking Ready…") : <>{t("Mark All {{pendingCount}}", { pendingCount })} {slotName(activeSlot)} {t("Orders as Ready")}</>}
             </button>
           )}
 
@@ -512,19 +521,21 @@ export default function OrdersManager({ orders: legacyOrders, onUpdateOrderStatu
                           {canPrepare && (
                             <button
                               onClick={() => handleStatusChange(order._id, 'preparing', order.deliverySlot)}
-                              className="flex-1 bg-amber-500 text-white py-2 rounded-lg font-bold text-[12px] flex items-center justify-center gap-1 active:scale-95 transition-transform"
+                              disabled={busyOrderId === order._id}
+                              className="flex-1 bg-amber-500 text-white py-2 rounded-lg font-bold text-[12px] flex items-center justify-center gap-1 active:scale-95 transition-transform disabled:opacity-60"
                             >
                               <Soup className="text-[16px]" />
-                              {t("Start Preparing")}
+                              {busyOrderId === order._id ? t("Updating…") : t("Start Preparing")}
                             </button>
                           )}
                           {canReady && (
                             <button
                               onClick={() => handleStatusChange(order._id, 'ready')}
-                              className="flex-1 bg-primary text-white py-2 rounded-lg font-bold text-[12px] flex items-center justify-center gap-1 active:scale-95 transition-transform"
+                              disabled={busyOrderId === order._id}
+                              className="flex-1 bg-primary text-white py-2 rounded-lg font-bold text-[12px] flex items-center justify-center gap-1 active:scale-95 transition-transform disabled:opacity-60"
                             >
                               <CheckCircle className="text-[16px]" />
-                              {t("Mark Ready")}
+                              {busyOrderId === order._id ? t("Updating…") : t("Mark Ready")}
                             </button>
                           )}
                           {order.status === 'ready' && (

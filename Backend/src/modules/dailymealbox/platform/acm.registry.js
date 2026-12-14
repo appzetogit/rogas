@@ -163,7 +163,10 @@ export const ACM_CONTROLS = [
         pointsPerDelivery: num(10, 0, 1000, { hint: 'Points a customer earns when a meal box is delivered (office employees do not earn points)' }),
         pointValue: num(0.01, 0.001, 10, { step: 0.001, hint: 'Money value of one point in the order currency (0.01 = 100 points are worth 1.00)' }),
         minRedeemPoints: num(100, 1, 100000, { hint: 'Smallest number of points a customer can spend at once' }),
-        maxRedeemPct: num(50, 1, 90, { hint: 'Highest share of an order total that points can pay for' })
+        maxRedeemPct: num(50, 1, 90, { hint: 'Highest share of an order total that points can pay for' }),
+        welcomeBonusPoints: num(50, 0, 100000, { hint: 'Points a new customer gets once when they sign up (0 = off)' }),
+        profileCompletePoints: num(25, 0, 100000, { hint: 'Points once the customer has filled in name, email and date of birth (0 = off)' }),
+        firstSubscriptionPoints: num(100, 0, 100000, { hint: 'Points once the customer starts their first paid or cash subscription (0 = off)' })
     }, roles: ['MARKETING_MANAGER'] }
 ];
 

@@ -33,7 +33,7 @@ import {
     getDietaryPreferencesController, 
     updateDietaryPreferencesController 
 } from '../controllers/dietaryPreferences.controller.js';
-import { downloadInvoiceController } from '../controllers/invoice.controller.js';
+import { downloadInvoiceController, invoiceLinkController } from '../controllers/invoice.controller.js';
 
 const router = express.Router();
 
@@ -43,6 +43,7 @@ router.post('/profile/profile-image', upload.single('file'), uploadCurrentUserPr
 
 // Invoice Download
 router.get('/invoices/:orderId/download', downloadInvoiceController);
+router.get('/invoices/:orderId/link', invoiceLinkController);
 
 // Wallet (Bearer USER)
 router.get('/wallet', getUserWalletController);
@@ -53,6 +54,21 @@ router.get('/dietary-preferences', getDietaryPreferencesController);
 router.put('/dietary-preferences', updateDietaryPreferencesController);
 
 // Referral stats (Bearer USER)
+// Favourite pantry items (the heart on an item): list the ids, or toggle one.
+router.get('/favorites/pantry', async (req, res) => {
+    const { FoodUser } = await import('../../../../core/users/user.model.js');
+    const u = await FoodUser.findById(req.user?.userId).select('favoritePantryItems').lean();
+    res.json({ success: true, itemIds: (u?.favoritePantryItems || []).map(String) });
+});
+router.put('/favorites/pantry/:itemId', async (req, res) => {
+    const mongoose = (await import('mongoose')).default;
+    if (!mongoose.Types.ObjectId.isValid(req.params.itemId)) return res.status(400).json({ success: false, message: 'Invalid item' });
+    const { FoodUser } = await import('../../../../core/users/user.model.js');
+    const id = new mongoose.Types.ObjectId(req.params.itemId);
+    const liked = req.body?.liked !== false;
+    await FoodUser.updateOne({ _id: req.user?.userId }, liked ? { $addToSet: { favoritePantryItems: id } } : { $pull: { favoritePantryItems: id } });
+    res.json({ success: true, liked });
+});
 router.get('/referrals/stats', getUserReferralStatsController);
 router.get('/referrals/details', getUserReferralDetailsController);
 

@@ -20,7 +20,26 @@ import { PICKUP_REASONS, PickupProblemError, reportPickupProblem, openBlockingIs
 const router = express.Router();
 
 /** Meal boxes in one order: every meal counts by its quantity (2 meals = 2 boxes); a pantry bag counts as one. */
-const mealBoxesOf = (o) => (Array.isArray(o?.meals) && o.meals.length ? o.meals.reduce((sum, m) => sum + (Number(m.quantity) || 1), 0) : 1);
+const mealBoxesOf = (o) => {
+    const sum = Array.isArray(o?.meals) && o.meals.length ? o.meals.reduce((acc, m) => acc + (Number(m.quantity) || 1), 0) : 1;
+    return o?.isFamilyBox ? Math.max(Number(o?.setCount) || 1, sum) : sum;
+};
+const formatVendorAddress = (v) => {
+    if (!v) return '';
+    return v.addressLine1
+        || v.location?.formattedAddress
+        || v.location?.addressLine1
+        || [v.location?.street, v.location?.city || v.city, v.location?.state, v.location?.zipCode].filter(Boolean).join(', ')
+        || v.city
+        || '';
+};
+const formatCustomerAddress = (a) => {
+    if (!a) return '';
+    const parts = [a.addressLine1, a.street, a.city, a.state, a.pincode || a.zipCode]
+        .map((s) => (typeof s === 'string' ? s.trim() : ''))
+        .filter(Boolean);
+    return [...new Set(parts)].join(', ');
+};
 
 /** The delivery fee admin set in Fee Settings (what a driver earns per delivery), or null when none is set. Never invented. */
 const configuredDriverFee = async () => {
@@ -500,7 +519,7 @@ router.get('/my-route', authMiddleware, requireRoles('DELIVERY_PARTNER'), async 
         const batches = await CollectionBatch.find({
             driverId: (req.user.userId || req.user._id),
             status: { $in: ['driver_assigned', 'driver_en_route', 'collected'] }
-        }).populate('vendorId', 'restaurantName location addressLine1 phone').sort({ createdAt: -1 });
+        }).populate('vendorId', 'restaurantName location addressLine1 city phone').sort({ createdAt: -1 });
 
         // Hub hand-overs of this driver (drop an item at a hub / collect one from it): a separate list, so the stops below keep
         // their two familiar types.
@@ -549,14 +568,14 @@ router.get('/my-route', authMiddleware, requireRoles('DELIVERY_PARTNER'), async 
             const candidateOrders = await DMBDailyOrder.find({
                 _id: { $in: candidate.orderIds }
             })
-                .populate('vendorId', 'restaurantName location addressLine1 phone')
+                .populate('vendorId', 'restaurantName location addressLine1 city phone')
                 .populate('userId', 'name phone')
                 .sort({ deliverySlot: 1 });
 
             const candidatePantryOrders = await PantryOrder.find({
                 'dailyDeliveries._id': { $in: candidate.orderIds }
             })
-                .populate('vendorId', 'restaurantName location addressLine1 phone')
+                .populate('vendorId', 'restaurantName location addressLine1 city phone')
                 .populate('userId', 'name phone');
 
             const mappedPantryOrders = [];
@@ -620,6 +639,7 @@ router.get('/my-route', authMiddleware, requireRoles('DELIVERY_PARTNER'), async 
             for (const order of [...entry.orders, ...entry.pOrders]) {
                 const orderObj = order.toObject ? order.toObject() : order;
                 orderObj.pin = batchOtpMap.get(orderObj._id.toString()) || '';
+                orderObj.boxCount = mealBoxesOf(orderObj);
 
                 orderObj.riderEarning = await earningOf(orderObj);
 
@@ -648,7 +668,7 @@ router.get('/my-route', authMiddleware, requireRoles('DELIVERY_PARTNER'), async 
         const ordersWithPins = chosen.flatMap(e => e.withPins);
 
         const vendorName = [...new Set(chosen.map(e => e.batch.vendorId?.restaurantName).filter(Boolean))].join(' + ');
-        const vendorAddress = batch.vendorId?.addressLine1 || '';
+        const vendorAddress = formatVendorAddress(batch.vendorId);
         const vendorPhone = batch.vendorId?.phone || '';
         const vendorLocation = batch.vendorId?.location || null;
         const { listSlots: _listSlots, getSlotLabel: _getSlotLabel } = await import('../deliverySlot/deliverySlot.service.js');
@@ -672,7 +692,7 @@ router.get('/my-route', authMiddleware, requireRoles('DELIVERY_PARTNER'), async 
             id: 'delivery_' + order._id,
             type: 'D',
             name: order.userId?.name || '',
-            address: order.deliveryAddress?.addressLine1 || order.deliveryAddress?.city,
+            address: formatCustomerAddress(order.deliveryAddress),
             status,
             orderId: order._id,
             customerLat: order.deliveryAddress?.location?.latitude || (order.deliveryAddress?.location?.coordinates && order.deliveryAddress.location.coordinates[1]),
@@ -694,7 +714,7 @@ router.get('/my-route', authMiddleware, requireRoles('DELIVERY_PARTNER'), async 
                 id: 'pickup_' + entry.batch._id,
                 type: 'P',
                 name: entry.batch.vendorId?.restaurantName || '',
-                address: entry.batch.vendorId?.addressLine1 || '',
+                address: formatVendorAddress(entry.batch.vendorId),
                 status: 'READY',
                 orderId: entry.pickupLoad[0]?._id,
                 // The pickup is ONE stop for every order in the batch: all customers of this vendor and slot.

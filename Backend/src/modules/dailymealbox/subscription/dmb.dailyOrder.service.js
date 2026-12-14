@@ -1163,6 +1163,7 @@ export const getVendorDailyOrders = async (vendorId, { date, slot } = {}) => {
     return orders.map(o => ({
         _id: o._id,
         orderId: o.orderId,
+        orderType: o.orderType || (o.subscriptionId ? 'subscription' : 'one_time'),
         status: o.status,
         deliverySlot: o.deliverySlot,
         deliveryDate: o.deliveryDate,
@@ -1269,7 +1270,7 @@ const alertNoDriverForPickup = async ({ vendor, batch, slot, reason }) => {
             type: 'pickup_no_driver', severity: 'critical', cityId,
             title: `No driver for pickup: ${vendor?.restaurantName || 'vendor'} (${slot})`,
             message: `${batch.boxCount} box(es) at ${vendor?.restaurantName || 'a vendor'} for the ${slot} slot are ready but ${reason}. Assign a driver.`,
-            entityType: 'CollectionBatch', entityId: batch._id, link: '/admin/food/delivery-partners/attendance',
+            entityType: 'CollectionBatch', entityId: batch._id, link: '/admin/food/delivery-partners/assignments',
             dedupeKey: `pickup_no_driver:${batch._id}`
         });
     } catch (err) {
@@ -1577,14 +1578,15 @@ export const markAllOrdersReady = async (vendorId, { date, slot }) => {
 
 
     const io = getIO();
-    let count = 0;
+    const readyAt = new Date();
+    const orderIds = orders.map((o) => o._id);
+    await DMBDailyOrder.updateMany(
+        { _id: { $in: orderIds } },
+        { $set: { status: 'ready', readyAt } }
+    );
+    const count = orders.length;
 
     for (const order of orders) {
-        order.status = 'ready';
-        order.readyAt = new Date();
-        await order.save();
-        count++;
-
         if (io) {
             io.to(`sub_${order.subscriptionId}`).emit('order_status_updated', {
                 orderId: order.orderId,
@@ -1592,7 +1594,7 @@ export const markAllOrdersReady = async (vendorId, { date, slot }) => {
                 status: 'ready',
                 deliveryDate: order.deliveryDate,
                 deliverySlot: order.deliverySlot,
-                updatedAt: new Date().toISOString()
+                updatedAt: readyAt.toISOString()
             });
         }
 

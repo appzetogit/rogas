@@ -9,6 +9,7 @@ import { Sparkles, ClipboardCheck, UserPlus, Star, Search, X, Utensils, Check, A
 import { motion, AnimatePresence } from 'framer-motion';
 import { getSubscriptionPlansApi, quoteAssignmentApi } from '../services/officeApi';
 import useDeliverySlots from '../../../shared/hooks/useDeliverySlots';
+import useScrollLock from '../../../shared/hooks/useScrollLock';
 import { Trans, useTranslation } from "react-i18next";
 import usePaymentMethods from '../../../shared/payments/usePaymentMethods';
 import useMoney from '../../../shared/payments/money';
@@ -46,6 +47,8 @@ export default function VendorsTab({
   // Active Assignment Wizard State
   const [selectedVendor, setSelectedVendor] = useState(null);
   const [viewMealVendor, setViewMealVendor] = useState(null);
+  // The page behind the menu / assign dialogs must not scroll.
+  useScrollLock(Boolean(selectedVendor || viewMealVendor));
   const [wizardStep, setWizardStep] = useState(1);
   const [wizardSearch, setWizardSearch] = useState('');
   const [selectedEmployeeIds, setSelectedEmployeeIds] = useState([]);
@@ -70,7 +73,11 @@ export default function VendorsTab({
     // The subscription plans (duration and delivery days) the selected vendor offers.
     getSubscriptionPlansApi(selectedVendor.id)
       .then((res) => {
-        if (!cancelled) setSubscriptionPlans(res.data.plans || []);
+        // A platform plan whose days the maker does not deliver on can never be paid for (the server refuses it at
+        // checkout): only offer plans the maker can actually deliver.
+        const vendorDays = Array.isArray(selectedVendor.deliveryWeekdays) && selectedVendor.deliveryWeekdays.length ? selectedVendor.deliveryWeekdays.map(Number) : null;
+        const deliverable = (plan) => plan.vendorId || !vendorDays || (plan.deliveryDaysList || []).every((d) => vendorDays.includes(Number(d)));
+        if (!cancelled) setSubscriptionPlans((res.data.plans || []).filter(deliverable));
       })
       .catch((err) => console.error('Failed to fetch subscription plans', err));
     return () => {
@@ -754,7 +761,7 @@ export default function VendorsTab({
                     <button
                       onClick={handleConfirmAssignment}
                       disabled={isProcessingPayment || quoteLoading || !quote || quote.conflicts?.length > 0 || methods.loading || !methods.providers.length}
-                      className="px-6 py-2 bg-[#6b9d8a] hover:bg-[#5a8674] disabled:opacity-40 text-white rounded-lg font-bold text-sm shadow-md transition-all flex items-center gap-2 cursor-pointer w-full sm:w-auto justify-center"
+                      className="px-6 py-2 bg-[#00604c] hover:bg-[#004d3d] disabled:opacity-40 text-white rounded-lg font-bold text-sm shadow-md transition-all flex items-center gap-2 cursor-pointer w-full sm:w-auto justify-center"
                     >
                       <ClipboardCheck className="w-4 h-4" />
                       {isProcessingPayment ? t("Processing...") : t("Proceed to Checkout")}

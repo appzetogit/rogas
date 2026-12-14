@@ -57,6 +57,7 @@ export function AddressForm({ initial, onSaved, onCancel }) {
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const [zoneHint, setZoneHint] = useState(null);
+  const [locating, setLocating] = useState(false);
   const { isLoaded } = useJsApiLoader({ id: "google-map-script", googleMapsApiKey: import.meta.env.VITE_GOOGLE_MAPS_API_KEY || "", libraries: MAP_LIBRARIES });
 
   const set = (k) => (e) => setForm((f) => ({ ...f, [k]: e.target.value }));
@@ -66,12 +67,14 @@ export function AddressForm({ initial, onSaved, onCancel }) {
     new window.google.maps.Geocoder().geocode({ location: { lat, lng } }, (results, status) => {
       if (status !== "OK" || !results?.[0]) return;
       const comp = (type) => results[0].address_components.find((c) => c.types.includes(type))?.long_name || "";
+      // A new pin is a new address: replace the fields (the customer can still edit them), never keep an older street.
+      const street = [comp("route"), comp("street_number")].filter(Boolean).join(" ") || comp("sublocality") || comp("neighborhood") || results[0].formatted_address;
       setForm((f) => ({
         ...f,
-        street: f.street || [comp("route"), comp("street_number")].filter(Boolean).join(" ") || results[0].formatted_address,
-        city: comp("locality") || comp("postal_town") || f.city,
+        street,
+        city: comp("locality") || comp("postal_town") || comp("administrative_area_level_2") || f.city,
         state: comp("administrative_area_level_1") || f.state,
-        zipCode: comp("postal_code") || f.zipCode,
+        zipCode: comp("postal_code") || "",
       }));
     });
   };
@@ -89,12 +92,22 @@ export function AddressForm({ initial, onSaved, onCancel }) {
 
   const useMyLocation = () => {
     if (!navigator.geolocation) return setError(t("Location is not available in this browser"));
+    setError("");
+    setLocating(true);
     navigator.geolocation.getCurrentPosition(
       (p) => {
+        setLocating(false);
         setCenter({ lat: p.coords.latitude, lng: p.coords.longitude });
         placePin(p.coords.latitude, p.coords.longitude);
       },
-      () => setError(t("Allow location access, or place the pin on the map yourself")),
+      (err) => {
+        setLocating(false);
+        setError(err?.code === 1
+          ? t("Allow location access, or place the pin on the map yourself")
+          : t("We couldn't get your location. Turn on GPS and try again, or place the pin on the map yourself."));
+      },
+      // GPS, not a cached or network (cell tower) position, which on phones can be hundreds of metres off.
+      { enableHighAccuracy: true, timeout: 20000, maximumAge: 0 },
     );
   };
 
@@ -147,8 +160,8 @@ export function AddressForm({ initial, onSaved, onCancel }) {
             <div className="h-full flex items-center justify-center text-[12px] text-[#6e7a74]">{t("Loading Map...")}</div>
           )}
         </div>
-        <button type="button" onClick={useMyLocation} className="w-full py-2 rounded-xl text-[12px] font-bold bg-[#1F7A63]/10 text-[#1F7A63] flex items-center justify-center gap-1.5">
-          <Locate size={16} /> {t("Use my current location")}
+        <button type="button" onClick={useMyLocation} disabled={locating} className="w-full py-2 rounded-xl text-[12px] font-bold bg-[#1F7A63]/10 text-[#1F7A63] flex items-center justify-center gap-1.5 disabled:opacity-60">
+          <Locate size={16} /> {locating ? t("Finding your location...") : t("Use my current location")}
         </button>
         {zoneHint && (zoneHint.inZone ? (
           <Notice tone="success">{t("Great — we deliver here ({{zone}}).", { zone: zoneHint.zoneName || "" })}</Notice>

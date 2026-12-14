@@ -1399,6 +1399,7 @@ export const deliveryAPI = {
     if (!formData || !(formData instanceof FormData)) {
       return Promise.reject(new Error("FormData is required"));
     }
+    deliveryMeCached = null; // the next profile read must show what was just uploaded
     return deliveryClient.patch("/food/delivery/profile", formData);
   },
   /** POST /food/delivery/profile/photo-base64 - Flutter in-app camera base64 upload. */
@@ -2109,6 +2110,10 @@ export const dmbVendorAPI = {
   verifyBatchOtp: (batchId, otp) => restaurantClient.post("/dmb/vendor/daily-orders/verify-otp", { batchId, otp }),
   /** Get admin-configured meal timing windows */
   getTimingSettings: () => restaurantClient.get("/dmb/vendor/timing-settings"),
+  /** Vendor in-app notifications inbox */
+  getNotifications: (params = {}) => restaurantClient.get("/food/notifications/inbox", { params }),
+  markNotificationRead: (id) => restaurantClient.patch(`/food/notifications/${String(id)}/read`, {}),
+  dismissAllNotifications: () => restaurantClient.delete("/food/notifications/inbox/all"),
   /** NEW: Live dynamic earnings breakdown from food restaurant module (replaces static earnings) */
   getVendorEarningsSummary: (tab, page = 1, limit = 10) => {
     let url = `/food/restaurant/earnings?page=${page}&limit=${limit}`;
@@ -2152,6 +2157,8 @@ export const dmbCustomerAPI = {
   createPantryOrder: (data) => userClient.post("/dmb/pantry-orders/create-order", data),
   /** One payment for the whole cart: { vendorId, groups: [{ items, deliveryDates, deliverySlots }], deliveryAddress, expectedTotal, provider, returnPath, cancelPath } */
   createPantryCheckout: (data) => userClient.post("/dmb/pantry-orders/checkout", data),
+  /** The exact price the pantry checkout will charge (server-side, nothing is saved). */
+  quotePantryCart: (data) => userClient.post("/dmb/pantry-orders/quote", data),
   getMyPantryOrders: (params) => {
     if (typeof params === 'string') return userClient.get("/dmb/pantry-orders/my-orders", { params: { type: params } });
     return userClient.get("/dmb/pantry-orders/my-orders", { params });
@@ -2160,6 +2167,8 @@ export const dmbCustomerAPI = {
   getMySubscriptions: (status) => userClient.get("/dmb/subscriptions/my", { params: status ? { status } : {} }),
   /** The real invoice / receipt PDF of a paid subscription, built by the server from what was charged. */
   downloadInvoice: (subscriptionId) => userClient.get(`/food/user/invoices/${subscriptionId}/download`, { responseType: "blob" }),
+  /** A short-lived signed link to that PDF (opened as a URL inside the mobile app, where blob downloads do not work). */
+  invoiceLink: (subscriptionId) => userClient.get(`/food/user/invoices/${subscriptionId}/link`),
   // Cash on delivery ("Pay per delivery")
   codSwitchPreview: (subscriptionId) => userClient.get(`/dmb/cod/subscriptions/${subscriptionId}/switch-preview`),
   codSwitchToOnline: (subscriptionId, body) => userClient.post(`/dmb/cod/subscriptions/${subscriptionId}/switch-to-online`, body),
@@ -2198,6 +2207,7 @@ export const dmbCustomerAPI = {
   keepSubscription: (subscriptionId) => userClient.patch(`/dmb/subscriptions/${subscriptionId}/keep`),
   /** GDPR: asks for the account (and personal data) to be deleted within 30 days. */
   requestAccountDeletion: () => userClient.post("/dmb/gdpr/deletion-request"),
+  accountDeletionStatus: () => userClient.get("/dmb/gdpr/status"),
   /** Get vendor's available meal plans (for change-meal selection) */
   getVendorMealPlansForSub: (vendorId) => userClient.get(`/dmb/vendor/${vendorId}/menu`),
   /** Rate a delivered order (rating + optional feedback + tip) */
@@ -2206,6 +2216,10 @@ export const dmbCustomerAPI = {
   createTipOrder: (orderId, amount, extra = {}) => userClient.post(`/dmb/subscriptions/daily-orders/${orderId}/tip/payment-order`, { amount, ...extra }),
   /** Customer Wallet APIs */
   getWallet: () => userClient.get("/food/user/wallet"),
+  /** The customer's completed card payments (subscriptions, single meals, pantry, top-ups) for the transaction history. */
+  getMyPayments: () => userClient.get("/payments/mine"),
+  favoritePantryItems: () => userClient.get("/food/user/favorites/pantry"),
+  setFavoritePantryItem: (itemId, liked) => userClient.put(`/food/user/favorites/pantry/${itemId}`, { liked }),
   createWalletTopupOrder: (amount, extra = {}) => userClient.post("/food/user/wallet/topup/order", { amount, ...extra }),
   /** Admin Customer Wallet API */
   getAllCustomerWallets: () => adminClient.get("/food/admin/customers/wallet/wallet-transactions"),

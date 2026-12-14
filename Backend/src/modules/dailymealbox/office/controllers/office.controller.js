@@ -313,8 +313,8 @@ export const getVendors = async (req, res) => {
             delivery = zone ? { status: 'ok', zoneId: String(zone._id), zoneName: zone.name || zone.zoneName || '' } : { status: 'outside', zoneId: null, zoneName: '' };
         }
 
-        let vendors = await FoodRestaurant.find({ status: 'approved' })
-            .select('restaurantName vendorType cuisines rating totalRatings profileImage coverImages location mealSlots zoneId deliveryZoneIds description cookTrack track1Paused')
+        let vendors = await FoodRestaurant.find({ status: 'approved', vendorType: { $ne: 'pantry_shop' } }) // pantry shops sell groceries, not meal plans
+            .select('restaurantName vendorType cuisines rating totalRatings profileImage coverImages location mealSlots zoneId deliveryZoneIds description cookTrack track1Paused deliveryWeekdays')
             .lean();
         if (delivery.zoneId) vendors = vendors.filter((v) => vendorServesZone(v, delivery.zoneId));
         const usable = [];

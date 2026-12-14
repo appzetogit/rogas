@@ -67,10 +67,9 @@ const DashboardHome = ({
         </div>
       </div>
 
-      <div className="relative cursor-pointer p-2 rounded-full hover:bg-[#f1f4f1] transition-colors">
+      <button type="button" onClick={() => navigate("/food/delivery/notifications")} aria-label={t("Notifications")} className="relative cursor-pointer p-2 rounded-full hover:bg-[#f1f4f1] active:scale-95 transition-all">
         <Bell className="w-6 h-6 text-[#3e4945]" />
-        <span className="absolute top-1 right-1 w-2.5 h-2.5 bg-[#ba1a1a] rounded-full border border-white" />
-      </div>
+      </button>
     </div>
 
     {

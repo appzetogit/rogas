@@ -192,3 +192,25 @@ test('customer and admin views show the balance, history and totals', async () =
     const found = await L.findCustomer('zofia');
     assert.equal(found[0].balance, 50);
 });
+
+test('one-time rewards: welcome, profile completed and first subscription are awarded once, from the admin amounts', async () => {
+    const u = await customer({ email: '', dateOfBirth: null });
+    assert.equal((await L.awardMilestonePoints(u._id, 'welcome')).points, 50);
+    assert.equal(await L.awardMilestonePoints(u._id, 'welcome'), null, 'never twice');
+    assert.equal((await L.awardMilestonePoints(u._id, 'first_subscription')).points, 100);
+    assert.equal(L.isProfileComplete(await FoodUser.findById(u._id).lean()), false, 'no email / date of birth yet');
+    assert.ok(L.isProfileComplete({ name: 'Anna', email: 'a@b.pl', dateOfBirth: new Date('1990-01-01') }));
+    await setControl('loyaltyPoints', { profileCompletePoints: 40 });
+    assert.equal((await L.awardMilestonePoints(u._id, 'profile_complete')).points, 40);
+    assert.equal(await balance(u._id), 190);
+
+    const mine = await L.myLoyalty(u._id);
+    assert.deepEqual(mine.milestones.map((m) => [m.kind, m.done]), [['welcome', true], ['profile_complete', true], ['first_subscription', true]]);
+
+    await setControl('loyaltyPoints', { welcomeBonusPoints: 0 });
+    const v = await customer();
+    assert.equal(await L.awardMilestonePoints(v._id, 'welcome'), null, '0 switches the reward off');
+    assert.ok(!(await L.myLoyalty(v._id)).milestones.some((m) => m.kind === 'welcome'), 'an off reward is not advertised');
+    const emp = await customer({ role: 'EMPLOYEE' });
+    assert.equal(await L.awardMilestonePoints(emp._id, 'first_subscription'), null, 'office employees do not earn');
+});

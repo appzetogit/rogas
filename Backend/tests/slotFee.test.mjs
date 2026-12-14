@@ -142,6 +142,10 @@ test('plans of someone else, other zones, cancelled or abandoned checkouts never
     assert.equal((await covered(w.user._id)).size, 0, 'a cancelled plan');
     await w.DMBSubscription.collection.updateOne({ _id: a._id }, { $set: { status: 'pending_payment', createdAt: new Date(Date.now() - 3 * 3_600_000), feeSeniorityAt: new Date(Date.now() - 3 * 3_600_000) } });
     assert.equal((await covered(w.user._id)).size, 0, 'an abandoned checkout');
+    // Customer left the payment page a minute ago and is checking out again: the unpaid attempt covers nothing.
+    await w.DMBSubscription.collection.updateOne({ _id: a._id }, { $set: { status: 'pending_payment', createdAt: new Date(Date.now() - 60_000), feeSeniorityAt: new Date(Date.now() - 60_000) } });
+    assert.equal((await covered(w.user._id)).size, 0, 'a checkout whose payment is not finished');
+    assert.ok((await quote(await second())).totals.delivery > 0, 'checking out again after leaving the payment page still charges delivery');
 });
 
 test('the generated daily orders carry no fee on waived days and the slot fee on the others', async () => {

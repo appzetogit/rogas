@@ -860,7 +860,22 @@ export async function getFraudAlerts(query = {}) {
 }
 
 export async function createManualOrder(body = {}, req) {
-    const userId = objectIdOrNull(body.userId || body.customerId);
+    let userId = objectIdOrNull(body.userId || body.customerId);
+    if (!userId && body.newCustomer?.phone) {
+        const phone = String(body.newCustomer.phone).replace(/\D/g, '');
+        if (phone.length < 7) throw new ValidationError('Valid phone number is required for new customer');
+        const { User } = await import('../../../../core/users/user.model.js');
+        let user = await User.findOne({ phone, role: 'USER' });
+        if (!user) {
+            user = await User.create({
+                name: String(body.newCustomer.name || 'Customer').trim(),
+                phone,
+                role: 'USER',
+                isActive: true
+            });
+        }
+        userId = user._id;
+    }
     if (!userId) throw new ValidationError('userId is required for manual order entry');
     const dto = {
         ...body,
@@ -868,6 +883,7 @@ export async function createManualOrder(body = {}, req) {
     };
     delete dto.userId;
     delete dto.customerId;
+    delete dto.newCustomer;
     const result = await createOrder(String(userId), dto);
     await writeAudit(req, 'order.manual.create', 'FoodOrder', result?.order?._id || result?.orderId || '', null, result, body.reason || 'Manual order entry');
     return result;

@@ -899,7 +899,7 @@ export default function RestaurantsList() {
       try {
         const blobResponse = await adminAPI.downloadRestaurantMenuPdf(restaurantId)
         const blob = blobResponse?.data
-        if (!(blob instanceof Blob)) {
+        if (!(blob instanceof Blob) || blob.size < 100 || (blob.type && !blob.type.includes('pdf') && !blob.type.includes('octet-stream'))) {
           throw new Error('Invalid PDF response from server')
         }
 

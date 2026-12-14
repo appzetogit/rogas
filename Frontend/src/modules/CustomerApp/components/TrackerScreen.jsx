@@ -13,7 +13,8 @@ export function TrackerScreen({ onGoBack, onShowNotificationToast, tomorrowMeal,
   const [arrivingMin, setArrivingMin] = useState(null);
   const [orderStatus, setOrderStatus] = useState(trackedOrder?.status || "");
 
-  const driverName = trackedOrder?.dispatch?.deliveryPartner?.name || "";
+  // The admin may hide the driver's name (ACM-134): an assigned driver without a visible name is still a driver.
+  const driverName = trackedOrder?.dispatch?.deliveryPartner?.name || (trackedOrder?.dispatch?.deliveryPartner?._id ? t("Your driver") : "");
   const driverPhoto = trackedOrder?.dispatch?.deliveryPartner?.profilePhoto;
   const driverVehicle = trackedOrder?.dispatch?.deliveryPartner?.vehicleType || "";
   const driverPhone = trackedOrder?.dispatch?.deliveryPartner?.phone || "";
@@ -21,7 +22,9 @@ export function TrackerScreen({ onGoBack, onShowNotificationToast, tomorrowMeal,
   const hasDriver = Boolean(driverName);
   const onTheWay = orderStatus === "out_for_delivery";
   const kitchenName = trackedOrder?.vendor?.name || trackedOrder?.vendor?.restaurantName || trackedOrder?.vendorId?.restaurantName || t("Kitchen Partner");
-  const stage = onTheWay
+  const stage = orderStatus === "delivered"
+    ? { icon: "✅", title: t("✅ Your meal has been delivered") }
+    : onTheWay
     ? { icon: "🚴", title: t("🚴 Driver on the way!") }
     : orderStatus === "ready"
       ? { icon: "📦", title: hasDriver ? t("📦 Your meal is ready - your driver is picking it up") : t("📦 Your meal is ready - we are assigning a driver") }
@@ -148,7 +151,7 @@ export function TrackerScreen({ onGoBack, onShowNotificationToast, tomorrowMeal,
               ) : (
                 <>
                   <h3 className="text-sm font-extrabold text-slate-900 leading-tight">{kitchenName}</h3>
-                  <p className="text-xs font-medium text-slate-500 mt-0.5">{t("Driver not assigned yet")}</p>
+                  {orderStatus !== "delivered" && <p className="text-xs font-medium text-slate-500 mt-0.5">{t("Driver not assigned yet")}</p>}
                 </>
               )}
             </div>

@@ -58,6 +58,11 @@ export const updateCurrentUserProfile = async (userId, body) => {
     if (body.billingEmail !== undefined) user.billingEmail = String(body.billingEmail || '').trim().toLowerCase();
 
     await user.save();
+    // Reward points once the profile is complete (awarded once; never blocks the save).
+    try {
+        const { isProfileComplete, awardMilestoneSafe } = await import('../../../dailymealbox/loyalty/loyalty.service.js');
+        if (isProfileComplete(user)) awardMilestoneSafe(user._id, 'profile_complete');
+    } catch { /* points are optional */ }
     return { user: user.toObject() };
 };
 

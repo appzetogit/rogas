@@ -333,6 +333,9 @@ const ProfileView = ({
             ) : (
               <>
                 <h2 className="text-lg font-extrabold text-gray-900">{name}</h2>
+                {(profile?.deliveryId || profile?._id || profile?.id) && (
+                  <p className="text-[11px] font-mono font-bold text-[#00604c]">{t("Partner ID")}: {profile.deliveryId || `DP-${String(profile._id || profile.id).slice(-8).toUpperCase()}`}</p>
+                )}
                 <p className="text-xs text-[#5d5f5b] flex items-center justify-center md:justify-start gap-1">
                   <span className="capitalize">{vehicleType === "bike" ? "🚲" : vehicleType === "car" ? "🚗" : "🛵"} {vehicleName}</span>
                   {profile?.vehicleNumber && <span className="font-semibold px-1">({profile.vehicleNumber})</span>}

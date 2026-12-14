@@ -86,7 +86,7 @@ const startOfWeek = () => {
  * Total = items total x (distinct delivery days x distinct slots) + food VAT + platform fee, the same formula the
  * checkout screen shows. Returns the pending orders and the amount to collect.
  */
-const createPendingPantryOrders = async ({ userId, vendorId, groups, deliveryAddress, minimumTotal = 0 }) => {
+const createPendingPantryOrders = async ({ userId, vendorId, groups, deliveryAddress, minimumTotal = 0, customerNote = '', dryRun = false }) => {
     const cfg = await loadCartPricingConfig(vendorId);
     const { FoodRestaurant } = await import('../../food/restaurant/models/restaurant.model.js');
     const shop = await FoodRestaurant.findById(vendorId).select('zoneId location restaurantName').lean();
@@ -129,6 +129,7 @@ const createPendingPantryOrders = async ({ userId, vendorId, groups, deliveryAdd
         }
         let groupItemsTotal = 0;
         const processedItems = [];
+        const cartRefs = []; // the id the app sent for each item ("<itemId>" or "<itemId>-<variant>"), for the quote lines
         for (const item of group.items) {
             // The app sends a plain item id, or "<itemId>-<variant name>" for a size/variant (e.g. "…a922-500gm").
             const idMatch = String(item.pantryItemId || '').match(/^([0-9a-fA-F]{24})(?:-(.+))?$/);
@@ -151,6 +152,7 @@ const createPendingPantryOrders = async ({ userId, vendorId, groups, deliveryAdd
             }
             groupItemsTotal += itemPrice * quantity;
             processedItems.push({ pantryItemId: pItem._id, title, price: itemPrice, quantity });
+            cartRefs.push(String(item.pantryItemId));
         }
         // The bag is delivered once per day and slot of THIS group, so that is what is charged.
         const deliveries = group.deliveryDates.length * group.deliverySlots.length;
@@ -164,7 +166,7 @@ const createPendingPantryOrders = async ({ userId, vendorId, groups, deliveryAdd
             if (!visits.has(`${d}|${sl}`)) { visits.add(`${d}|${sl}`); if (!covered.has(deliveryKey(d, sl))) feeDeliveries += 1; }
         }
         totalDeliveries += feeDeliveries;
-        priced.push({ group, processedItems, itemsTotal: groupItemsTotal, charged, deliveries: feeDeliveries });
+        priced.push({ group, processedItems, cartRefs, itemsTotal: groupItemsTotal, charged, deliveries: feeDeliveries });
     }
 
     // Flat cross-zone surcharge: once per slot visit of the whole cart, nothing again for a slot the customer already pays it for.
@@ -205,6 +207,7 @@ const createPendingPantryOrders = async ({ userId, vendorId, groups, deliveryAdd
             deliveryDates: group.deliveryDates,
             deliverySlots: group.deliverySlots,
             deliveryAddress,
+            customerNote: String(customerNote || '').trim().slice(0, 300),
             pricing: {
                 itemsTotal,
                 deliveryFee: round2(cfg.feePerOrder * deliveries),
@@ -222,19 +225,70 @@ const createPendingPantryOrders = async ({ userId, vendorId, groups, deliveryAdd
             weekStartDate
         });
     }
-    return { orders: await PantryOrder.insertMany(orders), grandTotal };
+    const breakdown = {
+        itemsTotal: itemsTotalAll,
+        foodVatPercent: cfg.foodVatPercent,
+        foodVatAmount: foodVatAmountAll,
+        deliveries: totalDeliveries,
+        deliveryFeePerDelivery: cfg.feePerOrder,
+        deliveryFee: deliveryFeeAll,
+        platformFee: cfg.platformFee,
+        crossZoneSurcharge,
+        total: grandTotal,
+        // What each item costs for all of its own days and slots (what the checkout lists per item).
+        lines: priced.flatMap((p) => p.processedItems.map((it, idx) => ({
+            ref: p.cartRefs[idx],
+            pantryItemId: String(it.pantryItemId),
+            title: it.title,
+            unitPrice: it.price,
+            quantity: it.quantity,
+            deliveries: p.group.deliveryDates.length * p.group.deliverySlots.length,
+            total: round2(it.price * it.quantity * p.group.deliveryDates.length * p.group.deliverySlots.length)
+        })))
+    };
+    if (dryRun) return { orders: [], grandTotal, breakdown };
+    return { orders: await PantryOrder.insertMany(orders), grandTotal, breakdown };
+};
+
+/**
+ * The delivery address of a pantry order: a saved address (addressId, preferred) or an inline object from older apps.
+ * Saved addresses carry the zipCode and door details the shop and driver need.
+ */
+const resolvePantryAddress = async (user, { addressId, deliveryAddress }) => {
+    if (addressId) {
+        const saved = (user?.addresses || []).find((a) => String(a._id) === String(addressId));
+        if (!saved) throw new PaymentsError('This saved address was not found. Please choose another address.', 400, 'ADDRESS_NOT_FOUND');
+        const coords = saved.location?.coordinates;
+        if (!Array.isArray(coords) || coords.length !== 2) throw new PaymentsError('This address has no map pin. Please edit it and place the pin on your door.', 400, 'ADDRESS_NO_PIN');
+        return {
+            street: [saved.street, saved.additionalDetails].filter(Boolean).join(', '),
+            city: saved.city || '',
+            state: saved.state || saved.city || '',
+            pincode: saved.zipCode || '',
+            label: saved.label === 'Other' && saved.customLabel ? saved.customLabel : (saved.label || 'Home'),
+            location: { type: 'Point', coordinates: coords }
+        };
+    }
+    const raw = deliveryAddress || user?.deliveryAddress || null;
+    return raw ? normalizeAddress(raw) : null;
 };
 
 /** Creates the pending orders and starts one payment that settles all of them. */
 const checkoutPantry = async (req, res, { groups, minimumTotal, expectedTotal }) => {
     const userId = req.user?._id || req.user?.userId || req.user?.accountId || req.user?.id;
     if (!userId) return res.status(401).json({ success: false, message: 'Unauthorized: User ID missing from token' });
-    const { vendorId, deliveryAddress: customDeliveryAddress, provider, zoneId, returnPath, cancelPath, language } = req.body;
+    const { vendorId, deliveryAddress: customDeliveryAddress, addressId, customerNote, provider, zoneId, returnPath, cancelPath, language } = req.body;
     if (!vendorId || !groups?.length) return res.status(400).json({ success: false, message: 'Missing required fields' });
 
     const user = await FoodUser.findById(userId);
-    const finalDeliveryAddress = customDeliveryAddress || (user ? user.deliveryAddress : null);
-    if (!finalDeliveryAddress) return res.status(400).json({ success: false, message: 'User delivery address not found' });
+    let finalDeliveryAddress;
+    try {
+        finalDeliveryAddress = await resolvePantryAddress(user, { addressId, deliveryAddress: customDeliveryAddress });
+    } catch (err) {
+        if (err instanceof PaymentsError) return res.status(err.statusCode).json({ success: false, code: err.code, message: err.message });
+        throw err;
+    }
+    if (!finalDeliveryAddress) return res.status(400).json({ success: false, code: 'ADDRESS_REQUIRED', message: 'Please choose a delivery address.' });
 
     // Where the customer is decides the provider and currency: the vendor's zone, else the customer's phone country.
     let vendorZone = zoneId;
@@ -250,7 +304,7 @@ const checkoutPantry = async (req, res, { groups, minimumTotal, expectedTotal })
 
     let orders = [];
     try {
-        const built = await createPendingPantryOrders({ userId, vendorId, groups, deliveryAddress: normalizeAddress(finalDeliveryAddress), minimumTotal });
+        const built = await createPendingPantryOrders({ userId, vendorId, groups, deliveryAddress: finalDeliveryAddress, minimumTotal, customerNote });
         orders = built.orders;
         if (expectedTotal != null && Math.abs(round2(expectedTotal) - built.grandTotal) > 0.01) {
             throw new PaymentsError('Prices have changed. Please review your cart and try again.', 409, 'PRICE_CHANGED');
@@ -279,6 +333,24 @@ const checkoutPantry = async (req, res, { groups, minimumTotal, expectedTotal })
         return res.status(500).json({ success: false, message: 'Server error', error: error.message });
     }
 };
+
+// 0. Quote: the exact price checkout will charge (same function, nothing saved). The checkout screen shows this, so
+// fees the customer does not pay (a delivery they already have coming) and cross-zone surcharges always match.
+router.post('/quote', authMiddleware, requireRoles('USER', 'EMPLOYEE'), async (req, res) => {
+    try {
+        const userId = req.user?._id || req.user?.userId || req.user?.accountId || req.user?.id;
+        const { vendorId, groups, addressId, deliveryAddress } = req.body || {};
+        if (!vendorId || !groups?.length) return res.status(400).json({ success: false, message: 'Missing required fields' });
+        const user = await FoodUser.findById(userId).select('addresses deliveryAddress').lean();
+        const address = await resolvePantryAddress(user, { addressId, deliveryAddress });
+        const { breakdown } = await createPendingPantryOrders({ userId, vendorId, groups, deliveryAddress: address, dryRun: true });
+        return res.json({ success: true, quote: breakdown });
+    } catch (error) {
+        if (error instanceof PaymentsError) return res.status(error.statusCode).json({ success: false, code: error.code, message: error.message });
+        console.error('Error pricing pantry cart:', error);
+        return res.status(500).json({ success: false, message: 'Could not price your cart. Please try again.' });
+    }
+});
 
 // 1. Checkout: one payment for the whole cart, all date/slot groups created together
 router.post('/checkout', authMiddleware, requireRoles('USER', 'EMPLOYEE'), async (req, res) => {
@@ -399,6 +471,7 @@ router.get('/vendor', authMiddleware, requireRoles('RESTAURANT'), async (req, re
                     date: delivery.date,
                     status: delivery.status, // mapped from daily delivery
                     itemsName: order.items.map(i => `${i.quantity}x ${i.title}`).join(', '),
+                    customerNote: order.customerNote || '',
                     deliverySlot: delivery.slot,
                     zone: order.deliveryAddress.city + ' - ' + (order.deliveryAddress.label || order.deliveryAddress.street),
                     customer: order.userId,

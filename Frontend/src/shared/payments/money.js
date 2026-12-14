@@ -89,8 +89,36 @@ export const currencySymbol = (currency = FALLBACK_CURRENCY, language = "en") =>
  * `money(12.5, { currency: "EUR" })` forces a currency.
  * Scope is optional: without it the platform's default country decides.
  */
-export default function useMoney(scope = {}) {
+/**
+ * Without a scope, the vendor, driver and customer apps use the signed-in vendor / driver's zone / customer's area: an Indian shop must see ₹,
+ * not the platform's default currency.
+ */
+const panelScope = () => {
+  try {
+    const path = window.location.pathname || "";
+    if (path.startsWith("/vendor") || path.startsWith("/restaurant") || path.includes("/food/restaurant")) {
+      const u = JSON.parse(localStorage.getItem("restaurant_user") || "null");
+      const id = u?._id || u?.id || u?.restaurantId;
+      if (id) return { vendorId: String(id) };
+    }
+    if (path.startsWith("/user")) {
+      const u = JSON.parse(localStorage.getItem("user_user") || "null");
+      const zoneId = localStorage.getItem("userZoneId");
+      if (zoneId) return { zoneId };
+      if (u?.countryCode) return { dialCode: String(u.countryCode) };
+    }
+    if (path.includes("/delivery")) {
+      const u = JSON.parse(localStorage.getItem("delivery_user") || "null");
+      const zoneId = u?.primaryZoneId || (Array.isArray(u?.zoneIds) && u.zoneIds[0]) || u?.zoneId;
+      if (zoneId) return { zoneId: String(zoneId?._id || zoneId) };
+    }
+  } catch { /* no saved session */ }
+  return {};
+};
+
+export default function useMoney(scopeArg = {}) {
   const { i18n } = useTranslation("common");
+  const scope = isDefaultScope(scopeKey(scopeArg)) ? panelScope() : scopeArg;
   const key = scopeKey(scope);
   const [currency, setCurrency] = useState(() => known.get(key) || remembered() || FALLBACK_CURRENCY);
 

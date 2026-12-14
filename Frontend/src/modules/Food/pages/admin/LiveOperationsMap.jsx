@@ -758,7 +758,7 @@ export default function LiveOperationsMap() {
                     <div className="mt-2.5 pt-2.5 border-t border-gray-100 text-xs text-gray-600 space-y-1.5 font-medium animate-fadeIn">
                       <p className="flex items-center gap-1.5">📞 <span className="text-[#2B2B2B] font-semibold">{d.phone || "-"}</span></p>
                       <p className="flex items-center gap-1.5">⭐ Rating: <span className="text-[#2B2B2B] font-semibold">{d.rating?.toFixed(1) || "N/A"}</span></p>
-                      <p className="flex items-center gap-1.5">💰 Earned today: <span className="text-[#2B2B2B] font-semibold">PLN {(d.earningsToday || 0).toFixed(2)}</span></p>
+                      <p className="flex items-center gap-1.5">💰 Total earning: <span className="text-[#2B2B2B] font-semibold">PLN {(d.earningsToday || 0).toFixed(2)}</span></p>
                       <p className="flex items-center gap-1.5">📦 Status: <span className="font-semibold" style={{ color: driverStatusColor(d) }}>{d.availabilityStatus || "offline"}</span></p>
                       <p className="flex items-center gap-1.5">Total delivered: <span className="text-[#2B2B2B] font-semibold">{d.deliveredOrdersCount ?? d.deliveriesToday ?? 0}</span></p>
                       <p className="flex items-center gap-1.5">Assigned deliveries: <span className="text-[#2B2B2B] font-semibold">{(d.assignedDeliveries || []).length}</span></p>

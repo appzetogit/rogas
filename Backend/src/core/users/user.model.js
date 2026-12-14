@@ -203,6 +203,8 @@ const userSchema = new mongoose.Schema(
         billingEmail: { type: String, default: '' },
         /** Loyalty points balance */
         loyaltyPoints: { type: Number, default: 0, min: 0 },
+        /** Pantry items the customer marked with the heart (shown under "Favourites" in the Pantry tab). */
+        favoritePantryItems: { type: [mongoose.Schema.Types.ObjectId], default: [] },
         /** In-app wallet balance (skip credits etc.) */
         walletBalance: { type: Number, default: 0, min: 0 },
         /** Active city for the user */

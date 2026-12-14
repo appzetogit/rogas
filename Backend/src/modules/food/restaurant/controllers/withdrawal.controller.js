@@ -32,6 +32,12 @@ export const createWithdrawalRequestController = async (req, res, next) => {
             upiQrImage: bankDetails?.upiQrImage || restaurant.upiQrImage || ''
         };
 
+        // Money can only be paid out to a known account: complete bank details (or a UPI id) are required first.
+        const hasBank = [finalBankDetails.accountHolderName, finalBankDetails.accountNumber, bankDetails?.bankName || restaurant.bankName].every((v) => String(v || '').trim());
+        if (!hasBank && !String(finalBankDetails.upiId || '').trim()) {
+            return sendError(res, 400, 'Please add your bank details (account holder, account number and bank name) before requesting a withdrawal.');
+        }
+
         // Create the withdrawal request
         const withdrawal = new FoodRestaurantWithdrawal({
             restaurantId,

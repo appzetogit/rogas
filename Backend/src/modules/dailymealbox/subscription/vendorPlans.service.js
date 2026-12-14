@@ -151,9 +151,9 @@ export const createVendorPlan = async (vendorId, body = {}) => {
     const fields = readFields(body);
     const count = await VendorSubscriptionPlan.countDocuments({ vendorId });
     if (count >= MAX_PLANS_PER_VENDOR) throw new ValidationError(`You can have at most ${MAX_PLANS_PER_VENDOR} plans. Delete one you no longer need first.`);
-    const vendor = await FoodRestaurant.findById(vendorId).select('zoneId city').lean();
+    const vendor = await FoodRestaurant.findById(vendorId).select('zoneId city location.city').lean();
     if (!vendor) throw new ValidationError('Vendor not found');
-    const terms = await platformTermsFor(fields.duration, vendor);
+    const terms = await platformTermsFor(fields.duration, { ...vendor, city: vendor.city || vendor.location?.city });
     const plan = await VendorSubscriptionPlan.create({
         ...fields,
         ...terms,

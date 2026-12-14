@@ -17,7 +17,7 @@ const loyaltyTransactionSchema = new mongoose.Schema(
         balanceAfter: { type: Number, default: null },
         status: { type: String, enum: ['held', 'applied', 'released', null], default: null },
         source: {
-            kind: { type: String, enum: ['delivery', 'subscription', 'one_time_order', 'admin'], required: true },
+            kind: { type: String, enum: ['delivery', 'subscription', 'one_time_order', 'admin', 'welcome', 'profile_complete', 'first_subscription'], required: true },
             refId: { type: String, default: '' },
             label: { type: String, default: '' }
         },

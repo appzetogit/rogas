@@ -7,22 +7,25 @@ export const exportRestaurantsToExcel = (restaurants, filename = "restaurants") 
     "Owner Name",
     "Owner Phone",
     "Zone",
-    "Cuisine",
     "Status",
     "Rating"
   ]
   
-  const rows = restaurants.map((restaurant, index) => [
-    index + 1,
-    restaurant.originalData?.restaurantId || restaurant.originalData?._id || restaurant._id || restaurant.id || "N/A",
-    restaurant.name || "N/A",
-    restaurant.ownerName || "N/A",
-    restaurant.ownerPhone || "N/A",
-    restaurant.zone || "N/A",
-    restaurant.cuisine || "N/A",
-    restaurant.status ? "Active" : "Inactive",
-    restaurant.rating || 0
-  ])
+  const rows = restaurants.map((restaurant, index) => {
+    const active = restaurant.isActive !== undefined
+      ? Boolean(restaurant.isActive)
+      : (restaurant.status === true || restaurant.status === "active" || restaurant.status === "approved");
+    return [
+      index + 1,
+      restaurant.originalData?.restaurantId || restaurant.originalData?._id || restaurant._id || restaurant.id || "N/A",
+      restaurant.name || "N/A",
+      restaurant.ownerName || "N/A",
+      restaurant.ownerPhone || "N/A",
+      restaurant.zone || "N/A",
+      active ? "Active" : "Inactive",
+      restaurant.rating || 0
+    ];
+  })
   
   const csvContent = [
     headers.join("\t"),
@@ -48,22 +51,25 @@ export const exportRestaurantsToPDF = (restaurants, filename = "restaurants") =>
     "Owner Name",
     "Owner Phone",
     "Zone",
-    "Cuisine",
     "Status",
     "Rating"
   ]
   
-  const rows = restaurants.map((restaurant, index) => [
-    index + 1,
-    restaurant.originalData?.restaurantId || restaurant.originalData?._id || restaurant._id || restaurant.id || "N/A",
-    restaurant.name || "N/A",
-    restaurant.ownerName || "N/A",
-    restaurant.ownerPhone || "N/A",
-    restaurant.zone || "N/A",
-    restaurant.cuisine || "N/A",
-    restaurant.status ? "Active" : "Inactive",
-    restaurant.rating || 0
-  ])
+  const rows = restaurants.map((restaurant, index) => {
+    const active = restaurant.isActive !== undefined
+      ? Boolean(restaurant.isActive)
+      : (restaurant.status === true || restaurant.status === "active" || restaurant.status === "approved");
+    return [
+      index + 1,
+      restaurant.originalData?.restaurantId || restaurant.originalData?._id || restaurant._id || restaurant.id || "N/A",
+      restaurant.name || "N/A",
+      restaurant.ownerName || "N/A",
+      restaurant.ownerPhone || "N/A",
+      restaurant.zone || "N/A",
+      active ? "Active" : "Inactive",
+      restaurant.rating || 0
+    ];
+  })
   
   const printWindow = window.open("", "_blank")
   const htmlContent = `

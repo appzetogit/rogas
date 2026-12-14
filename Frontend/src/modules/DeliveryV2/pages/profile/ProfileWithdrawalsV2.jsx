@@ -52,7 +52,7 @@ export const ProfileWithdrawalsV2 = () => {
           <h1 className="text-xl font-black">{t("Withdrawal Requests")}</h1>
        </div>
 
-       <div className="pt-24 px-4 pb-10 space-y-4">
+       <div className="pt-6 px-4 pb-10 space-y-4">
           {(() => {
             const withdrawals = (walletData?.transactions || []).filter(tx => tx.type === "withdrawal");
             if (withdrawals.length === 0) {

@@ -496,6 +496,27 @@ export default function FoodApproval() {
                   </div>
                 )}
 
+                {(() => {
+                  const variants = selectedRequest.variations || selectedRequest.variants || [];
+                  return Array.isArray(variants) && variants.length > 0 ? (
+                    <div className="col-span-full">
+                      <label className="block text-[10px] font-bold text-gray-400 uppercase tracking-wider mb-2">
+                        Item Variants ({variants.length})
+                      </label>
+                      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                        {variants.map((v, idx) => (
+                          <div key={v._id || v.id || idx} className="flex items-center justify-between bg-slate-50 px-3 py-2 rounded-lg border border-slate-200 text-sm">
+                            <span className="font-medium text-gray-800">{v.name || v.title || `Variant ${idx + 1}`}</span>
+                            {v.price !== undefined && v.price !== null && (
+                              <span className="font-bold text-emerald-700">₹{Number(v.price).toFixed(2)}</span>
+                            )}
+                          </div>
+                        ))}
+                      </div>
+                    </div>
+                  ) : null;
+                })()}
+
                 {/* Images */}
                 {(() => {
                   const allImages = (selectedRequest.images || []).filter(img => img && typeof img === 'string');

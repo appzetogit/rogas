@@ -3,7 +3,8 @@
 
 <head>
   <meta charset="UTF-8" />
-  <link rel="icon" type="image/svg+xml" href="/vite.svg" />
+  <link rel="icon" href="data:," />
+  <meta name="theme-color" content="#00604c" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
@@ -13,7 +14,25 @@
   <link
     href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:opsz,wght,FILL,GRAD@20..48,100..700,0..1,-50..200"
     rel="stylesheet" />
-  <title>Rogas </title>
+  <title>DailyMealBox</title>
+  <script>
+    // Before any bundle loads: the admin's business name and favicon from the last visit (no "Rogas" / default icon flash on refresh).
+    try {
+      var s = JSON.parse(localStorage.getItem('food_business_settings') || 'null');
+      if (s && s.companyName) document.title = s.companyName;
+      var icon = s && s.favicon && (s.favicon.url || s.favicon);
+      if (typeof icon === 'string' && icon) document.querySelector("link[rel='icon']").href = icon;
+      var logo = s && s.logo && (s.logo.url || s.logo);
+      if (typeof logo === 'string' && logo) window.__bootLogo = logo;
+    } catch (e) { /* first visit */ }
+  </script>
+  <style>
+    /* Shown while the app loads (replaced by React): a branded screen instead of a blank white page. */
+    html, body { background: #f5f5f0; }
+    #boot { position: fixed; inset: 0; display: flex; align-items: center; justify-content: center; background: #f5f5f0; }
+    #boot img { width: 96px; height: 96px; border-radius: 24px; animation: boot-pulse 1.4s ease-in-out infinite; }
+    @keyframes boot-pulse { 50% { opacity: .55; } }
+  </style>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link
@@ -22,7 +41,10 @@
 </head>
 
 <body>
-  <div id="root"></div>
+  <div id="root"><div id="boot"></div></div>
+  <script>
+    if (window.__bootLogo) { var b = document.getElementById('boot'), i = document.createElement('img'); i.src = window.__bootLogo; i.alt = ''; b.appendChild(i); }
+  </script>
   <script type="module" src="/src/index.jsx"></script>
 </body>
 

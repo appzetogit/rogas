@@ -215,6 +215,11 @@ export const activateSubscription = async (subscriptionId) => {
     if (!sub) throw new Error('Subscription not found');
     await FoodUser.findByIdAndUpdate(sub.userId, { subscriptionStatus: 'active' });
 
+    // Reward points for the customer's first subscription (once per customer; company-paid office plans never count).
+    if (sub.source !== 'office') {
+        import('../loyalty/loyalty.service.js').then((m) => m.awardMilestoneSafe(sub.userId, 'first_subscription')).catch(() => {});
+    }
+
     // Gap AG: a recent Select-mode customer who now subscribes to that maker counts as a conversion.
     try {
         const { recordConversion } = await import('../orders/oneTimeOrder.service.js');

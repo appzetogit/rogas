@@ -3,6 +3,7 @@ import { IMAGES } from "../types";
 import { ArrowLeft, Download } from 'lucide-react';
 import { dmbCustomerAPI, dmbExtraCustomerAPI } from "@food/api";
 import { useTranslation } from "react-i18next";
+import { downloadSubscriptionInvoice } from "./amendment/invoiceDownload";
 const fieldCls = "w-full h-12 px-4 bg-white border border-[#bec9c3] focus:border-primary rounded-xl text-sm text-on-surface outline-none";
 
 // The address is kept as one line on the profile and on invoices; the screen edits it as street, post code and city.
@@ -107,20 +108,9 @@ export function InvoiceSettingsScreen({ onGoBack, onSave, initialSettings, curre
     setMessage("");
     try {
       handleSave(); // the VAT details typed here are what the next invoice uses
-      const res = await dmbCustomerAPI.downloadInvoice(invoiceSub._id);
-      const url = URL.createObjectURL(res.data);
-      const link = document.createElement("a");
-      link.href = url;
-      link.download = `Invoice-${invoiceSub.subscriptionId || invoiceSub._id}.pdf`;
-      document.body.appendChild(link);
-      link.click();
-      link.remove();
-      URL.revokeObjectURL(url);
+      await downloadSubscriptionInvoice(invoiceSub._id, `Invoice-${invoiceSub.subscriptionId || invoiceSub._id}.pdf`);
     } catch (err) {
-      // A failed download comes back as a blob holding the server's JSON message.
-      let text = "";
-      try { text = JSON.parse(await err?.response?.data?.text?.())?.message || ""; } catch { /* not JSON */ }
-      setMessage(text || t("Could not download the invoice. Please try again."));
+      setMessage(err?.message || t("Could not download the invoice. Please try again."));
     } finally {
       setDownloading(false);
     }

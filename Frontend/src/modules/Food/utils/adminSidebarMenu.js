@@ -317,7 +317,6 @@ export const adminSidebarMenu = [
         icon: "Utensils",
         subItems: [
           { label: "Foods List", path: "/admin/food/foods" },
-          { label: "Addon Approvals", path: "/admin/food/addons" },
           { label: "Categories", path: "/admin/food/categories" },
           { label: "Menu Bulk Upload", path: "/admin/food/restaurants/menu-bulk-upload" },
         ],

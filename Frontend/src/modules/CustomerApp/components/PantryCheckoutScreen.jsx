@@ -1,5 +1,5 @@
-import React, { useState, useEffect } from 'react';
-import { ArrowLeft, Clock, Calendar as CalendarIcon, MapPin, Receipt, Info, X, ChevronDown, ChevronUp, ChevronLeft } from 'lucide-react';
+import React, { useState, useEffect, useMemo } from 'react';
+import { ArrowLeft, MapPin, Receipt, X, ChevronDown, ChevronUp, Plus, Check } from 'lucide-react';
 import { usePantryCart } from './PantryCartContext';
 import { dmbCustomerAPI } from '@food/api';
 import usePaymentMethods from '../../../shared/payments/usePaymentMethods';
@@ -7,13 +7,11 @@ import PaymentMethodPicker from '../../../shared/payments/PaymentMethodPicker';
 import { continueHostedPayment, paymentRequestExtras } from '../../../shared/payments/api';
 import { useNavigate } from 'react-router-dom';
 import { toast } from 'sonner';
-import { GoogleMap, useJsApiLoader, Marker } from '@react-google-maps/api';
 import { useTranslation } from "react-i18next";
 import useMoney from "../../../shared/payments/money";
-import { tKey } from "../../../shared/i18n";
-
-const mapContainerStyle = { width: '100%', height: '100%' };
-const MAP_LIBRARIES = ["places", "drawing", "geometry"];
+import useDeliverySlots from "../../../shared/hooks/useDeliverySlots";
+import { getCurrentLanguage } from "@/shared/i18n";
+import { useAddresses, addressTitle, addressLine } from "./amendment/addresses";
 
 const formatDateForApi = (d) => {
   const offset = d.getTimezoneOffset();
@@ -32,12 +30,6 @@ const generateDates = () => {
   return dates;
 };
 
-const SLOTS = [
-  { id: 'breakfast', label: tKey("Breakfast (6AM–11AM)") },
-  { id: 'lunch', label: tKey("Lunch (11AM–4PM)") },
-  { id: 'dinner', label: tKey("Dinner (4PM–11PM)") },
-];
-
 // ─── Helper: Date Chip Row ───────────────────────────────────────────────────
 function DateChips({ dates, selectedDates, onToggle }) {
   return (
@@ -45,7 +37,7 @@ function DateChips({ dates, selectedDates, onToggle }) {
       {dates.map((d, i) => {
         const apiDate = formatDateForApi(d);
         const isSelected = selectedDates.includes(apiDate);
-        const day = d.toLocaleDateString('en-US', { weekday: 'narrow' });
+        const day = d.toLocaleDateString(getCurrentLanguage(), { weekday: 'narrow' });
         const dateNum = d.getDate();
         return (
           <button
@@ -66,67 +58,43 @@ function DateChips({ dates, selectedDates, onToggle }) {
 export function PantryCheckoutScreen() {
   const { t } = useTranslation("customer");
   const navigate = useNavigate();
-  const { cart, cartTotal, totalItems, clearCart, updateItemDates, updateItemSlots, addItem, removeItem } = usePantryCart();
+  const { cart, updateItemDates, updateItemSlots, addItem, removeItem } = usePantryCart();
 
   const [dates] = useState(generateDates);
   // Global dates — applied to items that have no custom dates
   const [globalDates, setGlobalDates] = useState([formatDateForApi(new Date())]);
-  // Global slots
-  const [globalSlots, setGlobalSlots] = useState(['lunch']);
+  // Global slots (the first slot the platform offers, once they are loaded)
+  const [globalSlots, setGlobalSlots] = useState([]);
   const [loading, setLoading] = useState(false);
   const methods = usePaymentMethods({ vendorId: cart?.vendorId });
   const { money } = useMoney({ vendorId: cart?.vendorId });
-  const [deliveryAddress, setDeliveryAddress] = useState(null);
-  // Pricing config from backend
-  const [pricingConfig, setPricingConfig] = useState({ foodVatPercent: 0, platformFee: 0, deliveryFeePerDelivery: 0 });
+  // The admin's delivery slots (not a fixed list): the server refuses slots the platform does not run.
+  const { offeredSlots, label: slotName, window: slotWindow } = useDeliverySlots();
+  // Delivery goes to one of the customer's saved addresses (pinned and zone-checked), the same book subscriptions use.
+  const { addresses, loading: addressesLoading } = useAddresses();
+  const [addressId, setAddressId] = useState("");
+  const [showAddressPicker, setShowAddressPicker] = useState(false);
+  const selectedAddress = addresses.find((a) => String(a._id) === String(addressId)) || null;
+  const [customerNote, setCustomerNote] = useState("");
   // Which items' date pickers are expanded
   const [expandedItemIds, setExpandedItemIds] = useState([]);
 
-  // Map state
-  const [showMap, setShowMap] = useState(false);
-  const [lat, setLat] = useState(52.2297); // default: Warsaw
-  const [lng, setLng] = useState(21.0122);
-  const [tempAddress, setTempAddress] = useState('');
-
-  const { isLoaded } = useJsApiLoader({
-    id: 'google-map-script',
-    googleMapsApiKey: import.meta.env.VITE_GOOGLE_MAPS_API_KEY || '',
-    libraries: MAP_LIBRARIES,
-  });
-
   useEffect(() => {
-    if (!cart || cart.items.length === 0) {
-      navigate('/user/plans');
-      return;
-    }
-    try {
-      const userStr = localStorage.getItem('user_user');
-      if (userStr) {
-        const u = JSON.parse(userStr);
-        if (u.deliveryAddress) setDeliveryAddress(u.deliveryAddress);
-      }
-    } catch (_) { }
+    if (!cart || cart.items.length === 0) navigate('/user/plans');
   }, [cart, navigate]);
 
-  // Fetch pricing config (Food VAT %, Platform Fee) for the vendor
   useEffect(() => {
-    const fetchPricingConfig = async () => {
-      if (!cart?.vendorId) return;
-      try {
-        const res = await dmbCustomerAPI.getVendorPricingConfig(cart.vendorId);
-        if (res.data?.success) {
-          setPricingConfig({
-            foodVatPercent: res.data.foodVatPercent || 0,
-            platformFee: res.data.platformFee || 0,
-            deliveryFeePerDelivery: res.data.deliveryFeePerDelivery || 0,
-          });
-        }
-      } catch (err) {
-        // fallback to defaults silently
-      }
-    };
-    fetchPricingConfig();
-  }, [cart?.vendorId]);
+    if (addressId || !addresses.length) return;
+    setAddressId(String((addresses.find((a) => a.isDefault) || addresses[0])._id));
+  }, [addresses, addressId]);
+
+  useEffect(() => {
+    if (!offeredSlots.length) return;
+    setGlobalSlots((prev) => {
+      const keep = prev.filter((k) => offeredSlots.some((s) => s.key === k));
+      return keep.length ? keep : [offeredSlots[0].key];
+    });
+  }, [offeredSlots]);
 
   // ─── Date helpers ────────────────────────────────────────────────────────────
   const toggleGlobalDate = (dateStr) => {
@@ -158,16 +126,6 @@ export function PantryCheckoutScreen() {
   };
 
   // ─── Slot helper ─────────────────────────────────────────────────────────────
-  const toggleGlobalSlot = (slotId) => {
-    setGlobalSlots(prev => {
-      if (prev.includes(slotId)) {
-        if (prev.length === 1) { toast.error(t("At least one slot required.")); return prev; }
-        return prev.filter(s => s !== slotId);
-      }
-      return [...prev, slotId];
-    });
-  };
-
   const toggleItemSlot = (itemId, slotId) => {
     const item = cart.items.find(i => i.pantryItemId === itemId);
     if (!item) return;
@@ -186,143 +144,84 @@ export function PantryCheckoutScreen() {
     updateItemSlots(itemId, []); // back to global
   };
 
-  // ─── Smart Pricing ────────────────────────────────────────────────────────────
   const getItemDates = (item) =>
     item.deliveryDates && item.deliveryDates.length > 0 ? item.deliveryDates : globalDates;
 
   const getItemSlots = (item) =>
     item.deliverySlots && item.deliverySlots.length > 0 ? item.deliverySlots : globalSlots;
 
-  const uniqueDeliveryTrips = () => {
-    const all = new Set();
-    (cart.items || []).forEach(item => {
-      const dates = getItemDates(item);
-      const slots = getItemSlots(item);
-      dates.forEach(d => {
-        // Technically, multiple trips if different slots on same day. 
-        // We'll count unique days for pricing to match previous logic, or unique day-slots.
-        // The previous logic counted unique days. Let's stick to unique days to not shock the user with higher fees,
-        // or unique day-slots if we want to be exact. Let's count unique days for fee, as per original logic.
-        all.add(d);
-      });
+  // Items grouped by identical days + slots: one pending order per group, exactly what checkout sends.
+  const groups = useMemo(() => {
+    const byKey = {};
+    (cart?.items || []).forEach((item) => {
+      const itemDates = getItemDates(item);
+      const itemSlots = getItemSlots(item);
+      const key = [...itemDates].sort().join(',') + '|' + [...itemSlots].sort().join(',');
+      if (!byKey[key]) byKey[key] = { deliveryDates: itemDates, deliverySlots: itemSlots, items: [] };
+      byKey[key].items.push({ pantryItemId: item.pantryItemId, quantity: item.quantity });
     });
-    return [...all];
+    return Object.values(byKey);
+  }, [cart, globalDates, globalSlots]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // ─── Price: the server's quote ───────────────────────────────────────────────
+  // The server prices the cart (no second fee for a delivery the customer already has coming, cross-zone surcharges,
+  // VAT); the screen shows that price and checkout charges exactly it.
+  const [quote, setQuote] = useState(null);
+  const [quoting, setQuoting] = useState(false);
+  const [quoteError, setQuoteError] = useState("");
+  const quoteBody = useMemo(
+    () => JSON.stringify({ vendorId: cart?.vendorId, groups, addressId: addressId || undefined }),
+    [cart?.vendorId, groups, addressId],
+  );
+  const canQuote = Boolean(cart?.vendorId) && groups.length > 0 && groups.every((g) => g.deliverySlots.length && g.deliveryDates.length);
+  const loadQuote = () => dmbCustomerAPI.quotePantryCart(JSON.parse(quoteBody));
+  useEffect(() => {
+    if (!canQuote) return undefined;
+    let alive = true;
+    setQuoting(true);
+    const timer = setTimeout(() => {
+      loadQuote()
+        .then((res) => { if (alive) { setQuote(res.data?.quote || null); setQuoteError(""); } })
+        .catch((err) => { if (alive) { setQuote(null); setQuoteError(err?.response?.data?.message || t("Could not price your cart. Please try again.")); } })
+        .finally(() => { if (alive) setQuoting(false); });
+    }, 300);
+    return () => { alive = false; clearTimeout(timer); };
+  }, [quoteBody, canQuote]); // eslint-disable-line react-hooks/exhaustive-deps
+
+  const deliveriesOf = (item) => new Set(getItemDates(item)).size * new Set(getItemSlots(item)).size;
+  const lineTotal = (item) => {
+    const line = quote?.lines?.find((l) => l.ref === String(item.pantryItemId));
+    return line ? line.total : item.price * item.quantity * deliveriesOf(item);
   };
-
-  // ─── Pricing Calculation (new formula) ─────────────────────────────────────
-  // itemsTotal = sum of all selected item prices (base, no date/slot multiplier)
-  const itemsTotal = (cart.items || []).reduce((sum, item) => sum + item.price * item.quantity, 0);
-
-  // Unique delivery days across all items
-  const uniqueDatesSet = new Set();
-  const uniqueSlotsSet = new Set();
-  (cart.items || []).forEach(item => {
-    getItemDates(item).forEach(d => uniqueDatesSet.add(d));
-    getItemSlots(item).forEach(s => uniqueSlotsSet.add(s));
+  const uniqueDates = new Set();
+  const uniqueSlots = new Set();
+  (cart?.items || []).forEach((item) => {
+    getItemDates(item).forEach((d) => uniqueDates.add(d));
+    getItemSlots(item).forEach((sl) => uniqueSlots.add(sl));
   });
-  const uniqueDates = [...uniqueDatesSet];
-  const totalDeliveryDays = uniqueDates.length;
-  const totalDeliverySlots = uniqueSlotsSet.size;
-
-  const foodVatPercent = pricingConfig.foodVatPercent || 0;
-  const platformFee = pricingConfig.platformFee || 0;
-  // What is actually delivered and charged: each item is delivered once per day and slot chosen for IT (same rule the server uses).
-  const chargedItemsTotal = Math.round((cart.items || []).reduce((sum, item) => (
-    sum + item.price * item.quantity * new Set(getItemDates(item)).size * new Set(getItemSlots(item)).size
-  ), 0) * 100) / 100;
-  const foodVatAmount = Math.round((chargedItemsTotal * (foodVatPercent / 100)) * 100) / 100;
-
-  // The pantry delivery fee (admin setting) is charged for every delivery day and slot: the schedules of the cart, not per item.
-  const scheduleKeys = new Set();
-  (cart.items || []).forEach(item => {
-    new Set(getItemDates(item)).forEach(d => new Set(getItemSlots(item)).forEach(s => scheduleKeys.add(`${d}|${s}`)));
-  });
-  const deliveryCount = scheduleKeys.size;
-  const deliveryFee = Math.round((pricingConfig.deliveryFeePerDelivery || 0) * deliveryCount * 100) / 100;
-
-  // Grand Total = items x their own days x slots + Food VAT (on that) + Delivery Fee + Platform Fee
-  const grandTotal = Math.round((chargedItemsTotal + foodVatAmount + deliveryFee + platformFee) * 100) / 100;
-
-  // ─── Map ─────────────────────────────────────────────────────────────────────
-  const fetchAddressFromCoordinates = (latitude, longitude) => {
-    if (window.google && window.google.maps) {
-      new window.google.maps.Geocoder().geocode(
-        { location: { lat: latitude, lng: longitude } },
-        (results, status) => {
-          if (status === 'OK' && results[0]) setTempAddress(results[0].formatted_address);
-        }
-      );
-    }
-  };
-
-  const handleLiveLocation = () => {
-    if (navigator.geolocation) {
-      navigator.geolocation.getCurrentPosition(
-        ({ coords }) => {
-          setLat(coords.latitude); setLng(coords.longitude);
-          fetchAddressFromCoordinates(coords.latitude, coords.longitude);
-          setShowMap(true);
-        },
-        () => { toast.error(t("Location permission denied.")); setShowMap(true); }
-      );
-    } else {
-      toast.error(t("Geolocation not supported."));
-      setShowMap(true);
-    }
-  };
-
-  const onMapClick = (e) => {
-    const latitude = e.latLng.lat();
-    const longitude = e.latLng.lng();
-    setLat(latitude); setLng(longitude);
-    fetchAddressFromCoordinates(latitude, longitude);
-  };
-
-  const confirmMapAddress = () => {
-    if (!tempAddress) { toast.error(t("Please drop a pin.")); return; }
-    const parts = tempAddress.split(', ');
-    setDeliveryAddress({
-      label: 'Selected from Map',
-      street: parts[0] || tempAddress,
-      city: parts[1] || 'City',
-      state: parts[2] || 'State',
-      pincode: parts.length > 3 ? parts[3] : '000000',
-      location: { type: 'Point', coordinates: [lng, lat] },
-    });
-    setShowMap(false);
-  };
+  const totalDeliveryDays = uniqueDates.size;
+  const totalDeliverySlots = uniqueSlots.size;
 
   // ─── Payment & Grouped Order Placement ───────────────────────────────────────
   const handlePayment = async () => {
-    if (!deliveryAddress) { toast.error(t("Please select a delivery address.")); return; }
-    if (globalSlots.length === 0) { toast.error(t("Please select at least one delivery slot.")); return; }
+    if (!selectedAddress) { toast.error(t("Please select a delivery address.")); return; }
+    if (!quote) return;
 
     setLoading(true);
     try {
-      // 1. Build date/slot groups: key = sorted dates + sorted slots
-      const dateGroups = {};
-      (cart.items || []).forEach(item => {
-        const resolvedDates = getItemDates(item);
-        const resolvedSlots = getItemSlots(item);
-        const key = [...resolvedDates].sort().join(',') + '|' + [...resolvedSlots].sort().join(',');
-
-        if (!dateGroups[key]) dateGroups[key] = { deliveryDates: resolvedDates, deliverySlots: resolvedSlots, items: [] };
-        dateGroups[key].items.push({ pantryItemId: item.pantryItemId, quantity: item.quantity });
-      });
-      const groups = Object.values(dateGroups);
-
-      // 2. One request creates every group's order and ONE payment for the whole cart. The server prices the cart from
-      // the database; expectedTotal only lets it warn us when prices changed since this screen was loaded.
+      // One request creates every group's order and ONE payment for the whole cart. The server prices the cart again and
+      // refuses a different total than the one shown (PRICE_CHANGED), so the customer always pays what they saw.
       const res = await dmbCustomerAPI.createPantryCheckout({
         vendorId: cart.vendorId,
         groups,
-        deliveryAddress,
-        expectedTotal: grandTotal,
+        addressId: selectedAddress._id,
+        customerNote: customerNote.trim() || undefined,
+        expectedTotal: quote.total,
         ...paymentRequestExtras({ provider: methods.selected, returnPath: '/user/orders', cancelPath: '/user/pantry-checkout' }),
       });
       if (!res.data?.success) throw new Error(res.data?.message || 'Failed to create order');
 
-      // 3a. Przelewy24 / Stripe: continue on the provider's page. The webhook marks the orders paid; the return page
+      // Przelewy24 / Stripe: continue on the provider's page. The webhook marks the orders paid; the return page
       // brings the customer back and the cart is cleared there.
       const { redirected } = await continueHostedPayment(res.data.payment, { panel: 'user' });
       if (redirected) return;
@@ -331,7 +230,12 @@ export function PantryCheckoutScreen() {
       toast.error(t("This payment method is not available. Please choose another one."));
     } catch (err) {
       console.error(err);
-      toast.error(err.response?.data?.message || t("Payment initiation failed."));
+      if (err?.response?.data?.code === 'PRICE_CHANGED') {
+        loadQuote().then((r) => setQuote(r.data?.quote || null)).catch(() => {});
+        toast.error(t("The price has changed. Please review the new total and pay again."));
+      } else {
+        toast.error(err.response?.data?.message || t("Payment initiation failed."));
+      }
     } finally {
       setLoading(false);
     }
@@ -351,7 +255,31 @@ export function PantryCheckoutScreen() {
 
       <div className="px-5 space-y-6 mt-6">
 
-
+        {/* ── DEFAULT SCHEDULE (items without their own schedule) ── */}
+        <div className="bg-white rounded-3xl p-5 shadow-sm border border-[#e4e2e1]/50 space-y-4">
+          <h2 className="text-[16px] font-extrabold text-[#1b1c1c]">{t("Delivery schedule")}</h2>
+          <div>
+            <p className="text-[12px] font-extrabold text-[#1b1c1c] uppercase tracking-wide mb-2">{t("Delivery Dates")}</p>
+            <DateChips dates={dates} selectedDates={globalDates} onToggle={toggleGlobalDate} />
+          </div>
+          <div>
+            <p className="text-[12px] font-extrabold text-[#1b1c1c] uppercase tracking-wide mb-2">{t("Delivery Slots")}</p>
+            <div className="flex flex-wrap gap-2">
+              {offeredSlots.map((slotObj) => {
+                const on = globalSlots.includes(slotObj.key);
+                return (
+                  <button
+                    key={slotObj.key}
+                    onClick={() => setGlobalSlots((prev) => (on ? (prev.length === 1 ? prev : prev.filter((k) => k !== slotObj.key)) : [...prev, slotObj.key]))}
+                    className={`px-3 py-2 rounded-xl text-[12px] font-bold transition-all ${on ? 'bg-[#1F7A63] text-white shadow-sm' : 'bg-white border border-[#e4e2e1] text-[#6e7a74]'}`}
+                  >
+                    {slotName(slotObj.key)}{slotWindow(slotObj.key) ? ` · ${slotWindow(slotObj.key)}` : ""}
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        </div>
 
         {/* ── ITEMS with per-item date override ── */}
         <div className="bg-white rounded-3xl p-5 shadow-sm border border-[#e4e2e1]/50">
@@ -363,7 +291,8 @@ export function PantryCheckoutScreen() {
             {cart.items.map(item => {
               const resolvedDates = getItemDates(item);
               const resolvedSlots = getItemSlots(item);
-              const hasCustomDates = item.deliveryDates && item.deliveryDates.length > 0;
+              const hasCustomDates = (item.deliveryDates && item.deliveryDates.length > 0) || (item.deliverySlots && item.deliverySlots.length > 0);
+              const hasCustomDateList = item.deliveryDates && item.deliveryDates.length > 0;
               const hasCustomSlots = item.deliverySlots && item.deliverySlots.length > 0;
               const isExpanded = expandedItemIds.includes(item.pantryItemId);
 
@@ -372,7 +301,6 @@ export function PantryCheckoutScreen() {
 
                   {/* ── Top Row: Title | Price | Expand ── */}
                   <div className="flex items-center px-4 py-3 gap-3">
-                    {/* Title + badge */}
                     <div className="flex-1 min-w-0">
                       <p className="text-[14px] font-bold text-[#1b1c1c] truncate">{item.title}</p>
                       <p className="text-[11px] mt-0.5">
@@ -383,12 +311,12 @@ export function PantryCheckoutScreen() {
                       </p>
                     </div>
 
-                    {/* Price */}
-                    <span className="font-extrabold text-[14px] text-[#1F7A63] shrink-0">
-                      {money(item.price * item.quantity)}
+                    {/* Price for all of this item's own deliveries */}
+                    <span className="font-extrabold text-[14px] text-[#1F7A63] shrink-0 text-right">
+                      {money(lineTotal(item))}
+                      <span className="block text-[10px] font-semibold text-[#a0a8a5]">{t("Deliveries: {{count}}", { count: deliveriesOf(item) })}</span>
                     </span>
 
-                    {/* Expand toggle */}
                     <button
                       onClick={() => setExpandedItemIds(prev =>
                         prev.includes(item.pantryItemId)
@@ -422,16 +350,11 @@ export function PantryCheckoutScreen() {
                   {/* ── Expanded: Dates + Slots ── */}
                   {isExpanded && (
                     <div className="border-t border-[#f0f0f0] bg-[#fafaf9] px-4 pt-4 pb-5 space-y-5">
-
-                      {/* Dates */}
                       <div>
                         <div className="flex items-center justify-between mb-2">
                           <p className="text-[12px] font-extrabold text-[#1b1c1c] uppercase tracking-wide">{t("Delivery Dates")}</p>
-                          {hasCustomDates && (
-                            <button
-                              onClick={() => resetItemDates(item.pantryItemId)}
-                              className="text-[11px] text-[#1F7A63] font-semibold"
-                            >{t("Reset")}</button>
+                          {hasCustomDateList && (
+                            <button onClick={() => resetItemDates(item.pantryItemId)} className="text-[11px] text-[#1F7A63] font-semibold">{t("Reset")}</button>
                           )}
                         </div>
                         <DateChips
@@ -441,37 +364,31 @@ export function PantryCheckoutScreen() {
                         />
                       </div>
 
-                      {/* Divider */}
                       <div className="h-px bg-[#ebebeb]" />
 
-                      {/* Slots */}
                       <div>
                         <div className="flex items-center justify-between mb-3">
                           <p className="text-[12px] font-extrabold text-[#1b1c1c] uppercase tracking-wide">{t("Delivery Slots")}</p>
                           {hasCustomSlots && (
-                            <button
-                              onClick={() => resetItemSlots(item.pantryItemId)}
-                              className="text-[11px] text-[#1F7A63] font-semibold"
-                            >{t("Reset")}</button>
+                            <button onClick={() => resetItemSlots(item.pantryItemId)} className="text-[11px] text-[#1F7A63] font-semibold">{t("Reset")}</button>
                           )}
                         </div>
                         <div className="flex flex-col gap-2">
-                          {SLOTS.map(slotObj => (
+                          {offeredSlots.map(slotObj => (
                             <button
-                              key={slotObj.id}
-                              onClick={() => toggleItemSlot(item.pantryItemId, slotObj.id)}
+                              key={slotObj.key}
+                              onClick={() => toggleItemSlot(item.pantryItemId, slotObj.key)}
                               className={`w-full py-2.5 rounded-xl text-[13px] font-bold transition-all ${
-                                resolvedSlots.includes(slotObj.id)
+                                resolvedSlots.includes(slotObj.key)
                                   ? 'bg-[#1F7A63] text-white shadow-sm'
                                   : 'bg-white border border-[#e4e2e1] text-[#6e7a74]'
                               }`}
                             >
-                              {t(slotObj.label)}
+                              {slotName(slotObj.key)}{slotWindow(slotObj.key) ? ` (${slotWindow(slotObj.key)})` : ""}
                             </button>
                           ))}
                         </div>
                       </div>
-
                     </div>
                   )}
                 </div>
@@ -480,73 +397,90 @@ export function PantryCheckoutScreen() {
           </div>
         </div>
 
-
-
-        {/* ── ADDRESS ── */}
+        {/* ── ADDRESS (saved address book) ── */}
         <div className="bg-white rounded-3xl p-5 shadow-sm border border-[#e4e2e1]/50">
           <div className="flex justify-between items-center mb-4">
             <h2 className="text-[16px] font-extrabold text-[#1b1c1c] flex items-center gap-2">
               <MapPin className="text-[18px] text-primary" />
               {t("Delivery Address")}
             </h2>
-            {deliveryAddress && (
-              <button onClick={handleLiveLocation} className="text-[#1F7A63] text-[11px] font-extrabold tracking-widest uppercase hover:underline">
-                {t("EDIT")}
+            {addresses.length > 0 && (
+              <button onClick={() => setShowAddressPicker(true)} className="text-[#1F7A63] text-[11px] font-extrabold tracking-widest uppercase hover:underline">
+                {t("Change")}
               </button>
             )}
           </div>
-          {deliveryAddress ? (
+          {addressesLoading ? (
+            <div className="h-16 rounded-2xl bg-[#eef0ec] animate-pulse" />
+          ) : selectedAddress ? (
             <div className="bg-[#eef0ec] rounded-2xl p-4">
-              <p className="text-[14px] font-bold text-[#1b1c1c]">{deliveryAddress.label || t("Home")}</p>
-              <p className="text-[13px] text-[#6e7a74] mt-1 line-clamp-2">{deliveryAddress.street}, {deliveryAddress.city}</p>
+              <p className="text-[14px] font-bold text-[#1b1c1c]">{addressTitle(selectedAddress, t)}</p>
+              <p className="text-[13px] text-[#6e7a74] mt-1 line-clamp-2">{addressLine(selectedAddress)}</p>
             </div>
           ) : (
-            <button onClick={handleLiveLocation} className="w-full py-3 border-2 border-dashed border-primary/30 rounded-2xl text-primary font-bold text-[14px] flex items-center justify-center gap-2">
-              <MapPin className="text-[16px]" /> {t("Set Address on Map")}
+            <button onClick={() => navigate('/user/addresses')} className="w-full py-3 border-2 border-dashed border-primary/30 rounded-2xl text-primary font-bold text-[14px] flex items-center justify-center gap-2">
+              <Plus className="w-4 h-4" /> {t("Add a delivery address")}
             </button>
           )}
         </div>
 
-        {/* ── PRICING SUMMARY ── */}
+        {/* ── NOTE ── */}
+        <div className="bg-white rounded-3xl p-5 shadow-sm border border-[#e4e2e1]/50 space-y-2">
+          <h2 className="text-[16px] font-extrabold text-[#1b1c1c]">{t("Note for the shop and driver (optional)")}</h2>
+          <textarea
+            value={customerNote}
+            onChange={(e) => setCustomerNote(e.target.value.slice(0, 300))}
+            rows={3}
+            maxLength={300}
+            placeholder={t("E.g. gate code, where to leave the bag, allergies")}
+            className="w-full bg-[#f9f9f7] border border-[#e4e2e1] rounded-xl px-4 py-3 text-[14px] focus:outline-none focus:border-primary resize-none"
+          />
+        </div>
+
+        {/* ── PRICING SUMMARY (server quote) ── */}
         <div className="bg-white rounded-3xl p-5 shadow-sm border border-[#e4e2e1]/50">
           <h2 className="text-[16px] font-extrabold text-[#1b1c1c] mb-3">{t("Price Summary")}</h2>
-          <div className="space-y-2">
-            <div className="flex justify-between text-[14px] text-[#6e7a74]">
-              <span>{t("Items Total")}</span>
-              <span className="font-semibold text-[#1b1c1c]">{money(chargedItemsTotal)}</span>
-            </div>
-            <div className="flex justify-between text-[14px] text-[#6e7a74]">
-              <span>{t("Delivery Days")}</span>
-              <span className="font-semibold text-[#1b1c1c]">{t("{{count}} Day", { count: totalDeliveryDays })}</span>
-            </div>
-            <div className="flex justify-between text-[14px] text-[#6e7a74]">
-              <span>{t("Delivery Slots")}</span>
-              <span className="font-semibold text-[#1b1c1c]">{t("{{count}} slot", { count: totalDeliverySlots })}</span>
-            </div>
-            {foodVatPercent > 0 && (
+          {quoteError ? (
+            <p className="text-[13px] text-red-700 bg-red-50 border border-red-200 rounded-xl px-3 py-2">{quoteError}</p>
+          ) : !quote ? (
+            <div className="space-y-2">{[1, 2, 3].map((i) => <div key={i} className="h-4 bg-[#eef0ec] rounded animate-pulse" />)}</div>
+          ) : (
+            <div className={`space-y-2 ${quoting ? "opacity-60" : ""}`}>
               <div className="flex justify-between text-[14px] text-[#6e7a74]">
-                <span>{t("Food VAT ({{foodVatPercent}}%)", { foodVatPercent })}</span>
-                <span className="font-semibold text-[#1b1c1c]">{money(foodVatAmount)}</span>
+                <span>{t("Items Total")}</span>
+                <span className="font-semibold text-[#1b1c1c]">{money(quote.itemsTotal)}</span>
               </div>
-            )}
-            {deliveryFee > 0 && (
-              <div className="flex justify-between text-[14px] text-[#6e7a74]">
-                <span>{t("Delivery Fee")}</span>
-                <span className="font-semibold text-[#1b1c1c]">{money(deliveryFee)}</span>
+              {quote.foodVatPercent > 0 && (
+                <div className="flex justify-between text-[14px] text-[#6e7a74]">
+                  <span>{t("Food VAT ({{foodVatPercent}}%)", { foodVatPercent: quote.foodVatPercent })}</span>
+                  <span className="font-semibold text-[#1b1c1c]">{money(quote.foodVatAmount)}</span>
+                </div>
+              )}
+              {quote.deliveryFee > 0 && (
+                <div className="flex justify-between text-[14px] text-[#6e7a74]">
+                  <span>{t("Delivery Fee (deliveries: {{count}})", { count: quote.deliveries })}</span>
+                  <span className="font-semibold text-[#1b1c1c]">{money(quote.deliveryFee)}</span>
+                </div>
+              )}
+              {quote.crossZoneSurcharge > 0 && (
+                <div className="flex justify-between text-[14px] text-[#6e7a74]">
+                  <span>{t("Cross-zone delivery")}</span>
+                  <span className="font-semibold text-[#1b1c1c]">{money(quote.crossZoneSurcharge)}</span>
+                </div>
+              )}
+              {quote.platformFee > 0 && (
+                <div className="flex justify-between text-[14px] text-[#6e7a74]">
+                  <span>{t("Platform Fee")}</span>
+                  <span className="font-semibold text-[#1b1c1c]">{money(quote.platformFee)}</span>
+                </div>
+              )}
+              <div className="h-[1px] bg-[#f0f0f0] my-1" />
+              <div className="flex justify-between text-[16px] font-extrabold text-[#1b1c1c]">
+                <span>{t("Grand Total")}</span>
+                <span className="text-primary">{money(quote.total)}</span>
               </div>
-            )}
-            {platformFee > 0 && (
-              <div className="flex justify-between text-[14px] text-[#6e7a74]">
-                <span>{t("Platform Fee")}</span>
-                <span className="font-semibold text-[#1b1c1c]">{money(platformFee)}</span>
-              </div>
-            )}
-            <div className="h-[1px] bg-[#f0f0f0] my-1" />
-            <div className="flex justify-between text-[16px] font-extrabold text-[#1b1c1c]">
-              <span>{t("Grand Total")}</span>
-              <span className="text-primary">{money(grandTotal)}</span>
             </div>
-          </div>
+          )}
         </div>
 
         {/* ── PAYMENT ── */}
@@ -563,28 +497,34 @@ export function PantryCheckoutScreen() {
 
       </div>
 
-      {/* ── Map Modal ── */}
-      {showMap && isLoaded && (
-        <div className="fixed inset-0 z-50 bg-black/60 flex items-center justify-center p-4">
-          <div className="bg-white rounded-3xl overflow-hidden w-full max-w-md md:max-w-xl shadow-2xl flex flex-col h-[70vh]">
+      {/* ── Saved address picker ── */}
+      {showAddressPicker && (
+        <div className="fixed inset-0 z-50 bg-black/50 flex items-end md:items-center justify-center" onClick={() => setShowAddressPicker(false)}>
+          <div className="bg-white rounded-t-3xl md:rounded-3xl w-full max-w-md max-h-[75vh] flex flex-col shadow-2xl" onClick={(e) => e.stopPropagation()}>
             <div className="px-5 py-4 border-b border-[#f0eded] flex justify-between items-center">
-              <h2 className="text-[18px] font-extrabold text-[#1b1c1c]">{t("Set Delivery Location")}</h2>
-              <button onClick={() => setShowMap(false)} className="w-8 h-8 rounded-full bg-[#f5f5f0] flex items-center justify-center">
-                <X className="text-[20px]" />
-              </button>
+              <h2 className="text-[17px] font-extrabold text-[#1b1c1c]">{t("Deliver to")}</h2>
+              <button onClick={() => setShowAddressPicker(false)} className="w-8 h-8 rounded-full bg-[#f5f5f0] flex items-center justify-center"><X className="w-4 h-4" /></button>
             </div>
-            <div className="flex-1 relative">
-              <GoogleMap mapContainerStyle={mapContainerStyle} center={{ lat, lng }} zoom={15} onClick={onMapClick} options={{ disableDefaultUI: true, zoomControl: true }}>
-                <Marker position={{ lat, lng }} />
-              </GoogleMap>
-              <div className="absolute top-4 left-1/2 -translate-x-1/2 bg-white/90 backdrop-blur-sm px-4 py-2 rounded-full shadow-lg text-[13px] font-bold text-[#1b1c1c]">
-                {t("Tap anywhere to move pin")}
-              </div>
-            </div>
-            <div className="p-5 border-t border-[#f0eded]">
-              <p className="text-[13px] text-[#6e7a74] mb-3 line-clamp-2 min-h-[38px]">{tempAddress || t("Fetching address...")}</p>
-              <button onClick={confirmMapAddress} className="w-full h-[48px] bg-primary text-white rounded-xl font-extrabold text-[15px] active:scale-[0.98] transition-all">
-                {t("Confirm Location")}
+            <div className="overflow-y-auto overscroll-contain p-4 space-y-2">
+              {addresses.map((a) => {
+                const active = String(a._id) === String(addressId);
+                return (
+                  <button
+                    key={a._id}
+                    onClick={() => { setAddressId(String(a._id)); setShowAddressPicker(false); }}
+                    className={`w-full text-left rounded-2xl p-4 border-2 flex items-start gap-3 ${active ? "border-[#1F7A63] bg-[#1F7A63]/5" : "border-[#e4e2e1]"}`}
+                  >
+                    <MapPin className="w-4 h-4 mt-0.5 text-[#1F7A63] shrink-0" />
+                    <span className="flex-1 min-w-0">
+                      <span className="block text-[14px] font-bold">{addressTitle(a, t)}</span>
+                      <span className="block text-[12px] text-[#6e7a74] line-clamp-2">{addressLine(a)}</span>
+                    </span>
+                    {active && <Check className="w-4 h-4 text-[#1F7A63] shrink-0" />}
+                  </button>
+                );
+              })}
+              <button onClick={() => navigate('/user/addresses')} className="w-full rounded-2xl p-3 border-2 border-dashed border-primary/30 text-primary font-bold text-[13px] flex items-center justify-center gap-2">
+                <Plus className="w-4 h-4" /> {t("Add a new address")}
               </button>
             </div>
           </div>
@@ -596,13 +536,13 @@ export function PantryCheckoutScreen() {
         <div className="flex justify-between items-center mb-4">
           <div>
             <p className="text-[12px] text-[#6e7a74] font-medium">{t("Total for {{days}} · {{slots}}", { days: t("{{count}} Day", { count: totalDeliveryDays }), slots: t("{{count}} slot", { count: totalDeliverySlots }) })}</p>
-            <p className="text-[11px] text-[#1F7A63] font-bold mt-0.5">{foodVatPercent > 0 ? t("Includes {{foodVatAmount}} Food VAT", { foodVatAmount: money(foodVatAmount) }) : t("All charges included")}</p>
+            <p className="text-[11px] text-[#1F7A63] font-bold mt-0.5">{quote?.foodVatPercent > 0 ? t("Includes {{foodVatAmount}} Food VAT", { foodVatAmount: money(quote.foodVatAmount) }) : t("All charges included")}</p>
           </div>
-          <span className="text-[24px] font-extrabold text-[#1b1c1c]">{money(grandTotal)}</span>
+          <span className="text-[24px] font-extrabold text-[#1b1c1c]">{quote ? money(quote.total) : "—"}</span>
         </div>
         <button
           onClick={handlePayment}
-          disabled={loading || !deliveryAddress || methods.loading || !methods.providers.length}
+          disabled={loading || !selectedAddress || !quote || quoting || Boolean(quoteError) || methods.loading || !methods.providers.length}
           className="w-full h-[54px] bg-[#1F7A63] hover:bg-[#155a49] disabled:bg-[#bec9c3] disabled:text-white/70 text-white rounded-[14px] font-extrabold text-[16px] shadow-[0_8px_24px_rgba(31,122,99,0.25)] active:scale-[0.98] transition-all flex items-center justify-center gap-2"
         >
           {loading ? (

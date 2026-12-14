@@ -1,6 +1,7 @@
 import { useState, useEffect } from "react";
 import { useSearchParams } from "react-router-dom";
-import { userAPI, uploadAPI } from "@food/api";
+import { userAPI, uploadAPI, dmbCustomerAPI } from "@food/api";
+import { getCurrentLanguage } from "@/shared/i18n";
 import { X, Loader2, Camera, MessageCircle, ArrowLeft } from 'lucide-react';
 import { useTranslation } from "react-i18next";
 import { tKey } from "../../../shared/i18n";
@@ -31,6 +32,27 @@ export function SupportScreen({ onGoBack, onShowNotificationToast }) {
   const [uploading, setUploading] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [formError, setFormError] = useState("");
+
+  // The customer's recent past orders (meals + pantry), so an order complaint is picked from a list, never typed.
+  const [recentOrders, setRecentOrders] = useState([]);
+  useEffect(() => {
+    let alive = true;
+    Promise.allSettled([
+      dmbCustomerAPI.getMyOrders({ type: "past", page: 1, limit: 20 }),
+      dmbCustomerAPI.getMyPantryOrders({ type: "past", page: 1, limit: 20 }),
+    ]).then(([meals, pantry]) => {
+      if (!alive) return;
+      const list = [
+        ...(meals.value?.data?.orders || []).map((o) => ({ id: o._id, number: o.orderId, date: o.deliveryDate || o.createdAt, label: o.vendorName || o.vendorId?.restaurantName || "" })),
+        ...(pantry.value?.data?.orders || []).map((o) => ({ id: o._id, number: o.orderId, date: o.createdAt, label: o.vendorName || o.vendorId?.restaurantName || "" })),
+      ].filter((o) => o.id);
+      list.sort((a, b) => new Date(b.date) - new Date(a.date));
+      setRecentOrders(list);
+    });
+    return () => { alive = false; };
+  }, []);
+  const fmtOrderDate = (d) => (d ? new Date(d).toLocaleDateString(getCurrentLanguage(), { day: "numeric", month: "short" }) : "");
+  const linkedOrder = recentOrders.find((o) => String(o.id) === String(orderId));
 
   // History State
   const [tickets, setTickets] = useState([]);
@@ -100,7 +122,7 @@ export function SupportScreen({ onGoBack, onShowNotificationToast }) {
       return;
     }
     if (type === "order" && !orderId.trim()) {
-      setFormError(tr("Please enter the Order ID."));
+      setFormError(tr("Please choose the order this complaint is about."));
       return;
     }
 
@@ -182,32 +204,53 @@ export function SupportScreen({ onGoBack, onShowNotificationToast }) {
                 </div>
               )}
 
-              {/* Type Select */}
-              <div className="space-y-1">
-                <label className="text-xs font-bold text-on-surface-variant">{tr("What is this about?")}</label>
-                <select
-                  value={type}
-                  onChange={(e) => setType(e.target.value)}
-                  className="w-full text-sm p-3 bg-[#F5F5F0] border border-[#bec9c3]/30 rounded-xl focus:outline-none focus:border-primary/50 font-medium disabled:opacity-60"
-                  disabled={Boolean(queryOrderId)}
-                >
-                  <option value="other">{tr("General / Other Issue")}</option>
-                  <option value="order">{tr("Order Specific Issue")}</option>
-                </select>
-              </div>
-
-              {/* Order ID field */}
-              {type === "order" && (
+              {/* Type: fixed when the complaint was started from an order */}
+              {queryOrderId ? (
                 <div className="space-y-1">
-                  <label className="text-xs font-bold text-on-surface-variant">{tr("Order ID")}</label>
-                  <input
-                    type="text"
-                    value={orderId}
-                    onChange={(e) => setOrderId(e.target.value)}
-                    className="w-full text-sm p-3 bg-[#F5F5F0] border border-[#bec9c3]/30 rounded-xl focus:outline-none focus:border-primary/50 font-medium disabled:opacity-60"
-                    disabled={Boolean(queryOrderId)}
-                    placeholder={tr("Enter associated Order ID")}
-                  />
+                  <label className="text-xs font-bold text-on-surface-variant">{tr("What is this about?")}</label>
+                  <div className="w-full text-sm p-3 bg-[#F5F5F0] border border-[#bec9c3]/30 rounded-xl font-medium">
+                    {tr("Order")} <span className="font-mono font-bold text-primary">{linkedOrder?.number || `#${String(queryOrderId).slice(-6)}`}</span>
+                    {linkedOrder?.date && <span className="text-on-surface-variant"> · {fmtOrderDate(linkedOrder.date)}</span>}
+                  </div>
+                </div>
+              ) : (
+                <div className="space-y-1">
+                  <label className="text-xs font-bold text-on-surface-variant">{tr("What is this about?")}</label>
+                  <select
+                    value={type}
+                    onChange={(e) => { setType(e.target.value); setOrderId(""); }}
+                    className="w-full text-sm p-3 bg-[#F5F5F0] border border-[#bec9c3]/30 rounded-xl focus:outline-none focus:border-primary/50 font-medium"
+                  >
+                    <option value="other">{tr("General / Other Issue")}</option>
+                    <option value="order">{tr("Order Specific Issue")}</option>
+                  </select>
+                </div>
+              )}
+
+              {/* Order: picked from the customer's own past orders */}
+              {type === "order" && !queryOrderId && (
+                <div className="space-y-1">
+                  <label className="text-xs font-bold text-on-surface-variant">{tr("Order")}</label>
+                  {recentOrders.length ? (
+                    <select
+                      value={orderId}
+                      onChange={(e) => setOrderId(e.target.value)}
+                      className="w-full text-sm p-3 bg-[#F5F5F0] border border-[#bec9c3]/30 rounded-xl focus:outline-none focus:border-primary/50 font-medium"
+                    >
+                      <option value="">{tr("Choose an order")}</option>
+                      {recentOrders.map((o) => (
+                        <option key={o.id} value={o.id}>{[o.number || `#${String(o.id).slice(-6)}`, fmtOrderDate(o.date), o.label].filter(Boolean).join(" · ")}</option>
+                      ))}
+                    </select>
+                  ) : (
+                    <input
+                      type="text"
+                      value={orderId}
+                      onChange={(e) => setOrderId(e.target.value)}
+                      className="w-full text-sm p-3 bg-[#F5F5F0] border border-[#bec9c3]/30 rounded-xl focus:outline-none focus:border-primary/50 font-medium"
+                      placeholder={tr("Order number, e.g. DMB-ORD-123456")}
+                    />
+                  )}
                 </div>
               )}
 
@@ -334,7 +377,7 @@ export function SupportScreen({ onGoBack, onShowNotificationToast }) {
                      <div className="flex justify-between items-start">
                        <div>
                          <span className="text-[10px] text-on-surface-variant font-bold uppercase tracking-wider">
-                           {tr("Ticket #")}{String(t._id).slice(-6)}
+                           {t.ref ? `${tr("Ticket")} ${t.ref}` : `${tr("Ticket #")}${String(t._id).slice(-6)}`}
                          </span>
                          <h4 className="text-sm font-extrabold text-[#1a1c1a] mt-0.5">{t.issueType}</h4>
                        </div>
@@ -349,7 +392,7 @@ export function SupportScreen({ onGoBack, onShowNotificationToast }) {
 
                     {t.orderId && (
                       <p className="text-[10px] text-on-surface-variant font-bold">
-                        {tr("Order Ref:")} <span className="font-mono text-primary">#{String(t.orderId).slice(-6)}</span>
+                        {tr("Order Ref:")} <span className="font-mono text-primary">{t.orderNumber || `#${String(t.orderId).slice(-6)}`}</span>
                       </p>
                     )}
 

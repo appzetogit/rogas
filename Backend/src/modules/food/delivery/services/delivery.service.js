@@ -187,6 +187,39 @@ export const updateDeliveryPartnerProfile = async (userId, payload, files) => {
 
     let updatedDocsRequiringReapproval = false;
 
+    // Documents replaced from the app (Profile > Documents). They used to be ignored here while the app said "updated".
+    const replacedDocs = [];
+    const docFile = (...names) => names.map((n) => files?.[n]?.[0]).find(Boolean);
+    const idFile = docFile('nationalIdUrl', 'aadharPhoto');
+    if (idFile) {
+        partner.nationalIdUrl = await uploadImageBuffer(idFile.buffer, 'food/delivery/national_id');
+        replacedDocs.push('National ID');
+    }
+    const licenceFile = docFile('drivingLicensePhoto');
+    if (licenceFile) {
+        partner.drivingLicensePhoto = await uploadImageBuffer(licenceFile.buffer, 'food/delivery/license');
+        replacedDocs.push('Driving licence');
+    }
+    const regFile = docFile('vehicleRegistrationUrl');
+    if (regFile) {
+        partner.vehicleRegistrationUrl = await uploadImageBuffer(regFile.buffer, 'food/delivery/vehicle_registration');
+        replacedDocs.push('Vehicle registration');
+    }
+    const insFile = docFile('vehicleInsuranceUrl');
+    if (insFile) {
+        partner.vehicleInsuranceUrl = await uploadImageBuffer(insFile.buffer, 'food/delivery/vehicle_insurance');
+        replacedDocs.push('Vehicle insurance');
+    }
+    if (replacedDocs.length) {
+        import('../../../../core/notifications/firebase.service.js')
+            .then(({ notifyAdminsSafely }) => notifyAdminsSafely({
+                title: 'Driver documents updated',
+                body: `${partner.name || 'A driver'} uploaded: ${replacedDocs.join(', ')}. Please review them.`,
+                data: { type: 'driver_documents_updated', id: String(partner._id) }
+            }))
+            .catch(() => {});
+    }
+
     if (files?.profilePhoto?.[0]) {
         partner.profilePhoto = await uploadImageBuffer(files.profilePhoto[0].buffer, 'food/delivery/profile');
     }
@@ -1008,7 +1041,7 @@ export const getDeliveryDashboardStats = async (deliveryPartnerId) => {
     const partner = await FoodDeliveryPartner.findById(partnerId).select('rating name profilePhoto documents').lean();
     const rating = partner?.rating || 0;
     const name = partner?.name || "Delivery Partner";
-    const profileImage = partner?.profilePhoto || partner?.documents?.photo || "https://lh3.googleusercontent.com/aida-public/AB6AXuDEjl512Xg8gioOiKCrNkzoFsPJOBpZ_FWH1I9NLqdANkO68ioiYVbGJP0lCuEzhuJUEOH6hHaQOjc6fe9vJQ7lK3v7iR_GQv857dAWMuxS2tvAnVJK-naM5eaoWYwQcIZevQpLdYOxa0llm9zUIwUztXYbbVNoYaAJTfyk4qT0ZqGXdcFJ7JJP2-YMHekgSppjlvckmf_yIcx_Ut04Rqcuhy38-DLDk3fY2C_8AdsnIKo1wOFHFhmGrrgs8RSyMn1OhVRSMMoac1Mm";
+    const profileImage = partner?.profilePhoto || partner?.documents?.photo || ''; // no stock photo: the app shows initials
 
     const now = new Date();
     
@@ -1067,6 +1100,14 @@ export const getDeliveryDashboardStats = async (deliveryPartnerId) => {
         ])
     ]);
 
+    // Admin bonuses go to the wallet, not to a delivery: reported per period so the app can show (and highlight) them.
+    const { DeliveryBonusTransaction } = await import('../../admin/models/deliveryBonusTransaction.model.js');
+    const bonusIn = async (range) => Number((await DeliveryBonusTransaction.aggregate([
+        { $match: { deliveryPartnerId: partnerId, createdAt: { $gte: range.start, $lte: range.end } } },
+        { $group: { _id: null, total: { $sum: '$amount' } } }
+    ]))?.[0]?.total) || 0;
+    const [todayBonus, weekBonus, monthBonus] = await Promise.all([bonusIn(todayRange), bonusIn(weekRange), bonusIn(monthRange)]);
+
     const formatStats = (orders, agg, dmbOrders, dmbAgg) => {
         const earned = (Number(agg?.[0]?.total) || 0) + (Number(dmbAgg?.[0]?.total) || 0);
         const tips = (Number(agg?.[0]?.tips) || 0) + (Number(dmbAgg?.[0]?.tips) || 0);
@@ -1077,14 +1118,15 @@ export const getDeliveryDashboardStats = async (deliveryPartnerId) => {
             topUp: 0
         };
     };
+    const withBonus = (stats, bonus) => ({ ...stats, bonus: Math.round(bonus * 100) / 100 });
 
     return {
         name,
         profileImage,
         rating,
-        today: formatStats(todayOrders, todayAgg, todayDMBOrders, todayDMBAgg),
-        week: formatStats(weekOrders, weekAgg, weekDMBOrders, weekDMBAgg),
-        month: formatStats(monthOrders, monthAgg, monthDMBOrders, monthDMBAgg)
+        today: withBonus(formatStats(todayOrders, todayAgg, todayDMBOrders, todayDMBAgg), todayBonus),
+        week: withBonus(formatStats(weekOrders, weekAgg, weekDMBOrders, weekDMBAgg), weekBonus),
+        month: withBonus(formatStats(monthOrders, monthAgg, monthDMBOrders, monthDMBAgg), monthBonus)
     };
 };
 

@@ -9,6 +9,7 @@ const RouteView = ({
     onAcceptRoute,
     isAccepted,
     onNextStep,
+    onSelectStop,
     activeOrder,
     routeMetadata,
     totalEarnings,
@@ -277,6 +278,16 @@ const RouteView = ({
                                 </div>
                                 {phone && (
                                     <a href={`tel:${phone}`} className="inline-block mt-2 text-[11px] font-bold text-[#1F7A63] hover:underline">📞 {stop.phone}</a>
+                                )}
+                                {/* The driver decides the order of drops: any delivery stop can be done next once the food is collected */}
+                                {isAccepted && !pickup && onSelectStop && st.label !== t("Done") && !stop.awaitingPickup && (
+                                    <button
+                                        type="button"
+                                        onClick={() => onSelectStop(stop)}
+                                        className="mt-3 w-full py-2 rounded-lg border border-[#1F7A63] text-[#1F7A63] text-[12px] font-bold flex items-center justify-center gap-1.5 active:scale-[0.98]"
+                                    >
+                                        <Navigation className="w-3.5 h-3.5" /> {t("Deliver this next")}
+                                    </button>
                                 )}
                             </div>
                         );

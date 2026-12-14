@@ -11,6 +11,39 @@ const categoryMap = {
     'Other': 'other'
 };
 
+/**
+ * Finds one of the customer's own orders for a complaint: subscription meals, single meals / pre-orders, pantry orders
+ * and older food orders, by database id or by the order number shown in the app. Returns null when it is not theirs.
+ */
+async function findCustomerOrder(userId, rawRef) {
+    const ref = String(rawRef || '').trim().replace(/^#/, '');
+    if (!ref) return null;
+    const uid = new mongoose.Types.ObjectId(userId);
+    const byId = mongoose.Types.ObjectId.isValid(ref) && String(new mongoose.Types.ObjectId(ref)) === ref.toLowerCase();
+    const match = (numberField) => (byId ? { _id: new mongoose.Types.ObjectId(ref), userId: uid } : { [numberField]: ref, userId: uid });
+    const [{ DMBDailyOrder }, { DMBOneTimeOrder }, { PantryOrder }, { FoodOrder }] = await Promise.all([
+        import('../../../dailymealbox/subscription/dmb.dailyOrder.model.js'),
+        import('../../../dailymealbox/orders/orders.models.js'),
+        import('../../restaurant/models/pantryOrder.model.js'),
+        import('../../orders/models/order.model.js')
+    ]);
+    const daily = await DMBDailyOrder.findOne(match('orderId')).select('orderId vendorId dispatch deliveryAddress').lean();
+    if (daily) return { id: daily._id, number: daily.orderId || '', vendorId: daily.vendorId, driverId: daily.dispatch?.deliveryPartnerId || null, city: daily.deliveryAddress?.city || '' };
+    const single = await DMBOneTimeOrder.findOne(match('ref')).select('ref vendorId deliveryAddress dailyOrderId').lean();
+    if (single) {
+        const placed = single.dailyOrderId ? await DMBDailyOrder.findById(single.dailyOrderId).select('dispatch').lean() : null;
+        return { id: single._id, number: single.ref || '', vendorId: single.vendorId, driverId: placed?.dispatch?.deliveryPartnerId || null, city: single.deliveryAddress?.city || '' };
+    }
+    const pantry = await PantryOrder.findOne(match('orderId')).select('orderId vendorId dailyDeliveries deliveryAddress').lean();
+    if (pantry) {
+        const driverId = (pantry.dailyDeliveries || []).map((d) => d.driverId).find(Boolean) || null;
+        return { id: pantry._id, number: pantry.orderId || '', vendorId: pantry.vendorId, driverId, city: pantry.deliveryAddress?.city || '' };
+    }
+    const food = await FoodOrder.findOne(match('orderId')).select('orderId restaurantId dispatch deliveryAddress').lean();
+    if (food) return { id: food._id, number: food.orderId || '', vendorId: food.restaurantId, driverId: food.dispatch?.deliveryPartnerId || null, city: food.deliveryAddress?.city || '' };
+    return null;
+}
+
 export async function createSupportTicketController(req, res, next) {
     try {
         const userId = req.user?.userId;
@@ -44,18 +77,14 @@ export async function createSupportTicketController(req, res, next) {
         };
 
         if (type === 'order') {
-            if (!body.orderId || !mongoose.Types.ObjectId.isValid(body.orderId)) {
-                return sendError(res, 400, 'orderId required');
-            }
-            const orderMongoId = new mongoose.Types.ObjectId(body.orderId);
-            doc.orderId = orderMongoId;
-            const { FoodOrder } = await import('../../orders/models/order.model.js');
-            const order = await FoodOrder.findById(orderMongoId).lean();
-            if (order) {
-                doc.vendorId = order.restaurantId;
-                doc.driverId = order.dispatch?.deliveryPartnerId || null;
-                doc.city = order.deliveryAddress?.city || '';
-            }
+            if (!String(body.orderId || '').trim()) return sendError(res, 400, 'Please choose the order this complaint is about');
+            const order = await findCustomerOrder(userId, body.orderId);
+            if (!order) return sendError(res, 404, 'We could not find this order in your account. Please check the order number.');
+            doc.orderId = order.id;
+            doc.orderNumber = order.number;
+            doc.vendorId = order.vendorId || null;
+            doc.driverId = order.driverId || null;
+            doc.city = order.city || '';
         }
 
         if (type === 'restaurant') {
@@ -92,6 +121,8 @@ export async function createSupportTicketController(req, res, next) {
 
         const formattedTicket = {
             _id: created._id,
+            ref: created.complaintRef || '',
+            orderNumber: created.orderNumber || '',
             issueType: created.subject || 'Other',
             description: created.message || '',
             orderId: created.orderId || null,
@@ -126,6 +157,8 @@ export async function listMySupportTicketsController(req, res, next) {
 
         const tickets = complaints.map(c => ({
             _id: c._id,
+            ref: c.complaintRef || '',
+            orderNumber: c.orderNumber || '',
             issueType: c.subject || 'Other',
             description: c.message || '',
             orderId: c.orderId || null,

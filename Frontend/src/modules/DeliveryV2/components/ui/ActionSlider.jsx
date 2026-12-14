@@ -7,9 +7,9 @@ import { useTranslation } from "react-i18next";
  * ActionSlider - Professional "Swipe to Confirm" UI Component.
  * Race-condition safe: isAcceptingRef prevents double-fire from rapid slides.
  */
-export const ActionSlider = ({ 
-  label = "Slide to Confirm", 
-  onConfirm, 
+export const ActionSlider = ({
+  label = "Slide to Confirm",
+  onConfirm,
   disabled = false,
   color = "bg-green-600",
   successLabel = "Confirmed ✓"
@@ -17,10 +17,25 @@ export const ActionSlider = ({
   const { t } = useTranslation("driver");
   const [progress, setProgress] = useState(0);
   const [isSuccess, setIsSuccess] = useState(false);
+  const [maxDrag, setMaxDrag] = useState(250);
   const containerRef = useRef(null);
   const controls = useAnimation();
-  // Atomic lock: prevents double-fire when user slides rapidly or two people slide at the same time
   const isAcceptingRef = useRef(false);
+
+  useEffect(() => {
+    const el = containerRef.current;
+    if (!el) return;
+    const measure = () => {
+      const w = el.offsetWidth;
+      if (w > 80) setMaxDrag(w - 68);
+    };
+    measure();
+    if (typeof ResizeObserver !== 'undefined') {
+      const ro = new ResizeObserver(measure);
+      ro.observe(el);
+      return () => ro.disconnect();
+    }
+  }, []);
 
   // Reset when disabled state changes (e.g. order was claimed by another - parent sets disabled=true)
   useEffect(() => {
@@ -33,21 +48,15 @@ export const ActionSlider = ({
 
   const handleDrag = (event, info) => {
     if (disabled || isSuccess || isAcceptingRef.current) return;
-    
-    const containerWidth = containerRef.current?.offsetWidth || 300;
-    const handleWidth = 56; // w-14
-    const totalPath = containerWidth - handleWidth - 12; // p-1.5 = 6px each side
-    
-    const currentProgress = Math.min(1, Math.max(0, (info.point.x - containerRef.current.getBoundingClientRect().left) / totalPath));
+    const currentProgress = Math.min(1, Math.max(0, info.offset.x / Math.max(1, maxDrag)));
     setProgress(currentProgress);
   };
 
   const handleDragEnd = async (event, info) => {
-    // Guard: if already processing or already succeeded, do nothing
     if (disabled || isSuccess || isAcceptingRef.current) return;
 
-    if (progress > 0.8 || info.offset.x > 150) {
-      // Atomically lock BEFORE any async work to prevent race conditions
+    const currentProgress = Math.min(1, Math.max(0, info.offset.x / Math.max(1, maxDrag)));
+    if (currentProgress >= 0.72 || progress >= 0.72) {
       isAcceptingRef.current = true;
       setIsSuccess(true);
       setProgress(1);
@@ -55,7 +64,6 @@ export const ActionSlider = ({
         try {
           await onConfirm();
         } catch (error) {
-          // On failure, reset so the delivery boy can retry
           isAcceptingRef.current = false;
           setIsSuccess(false);
           setProgress(0);
@@ -69,11 +77,9 @@ export const ActionSlider = ({
   };
 
   return (
-    <div 
+    <div
       ref={containerRef}
-      className={`relative w-full h-[68px] rounded-full p-1.5 overflow-hidden transition-all duration-300 ${
-        'bg-gray-950 shadow-lg shadow-black/10'
-      }`}
+      className="relative w-full h-[68px] rounded-full p-1.5 overflow-hidden transition-all duration-300 bg-gray-950 shadow-lg shadow-black/10"
     >
       {/* Background Track */}
       <div className={`absolute inset-y-0 left-[76px] right-5 flex items-center justify-center text-center font-bold text-[11px] uppercase tracking-[0.14em] leading-none whitespace-nowrap transition-opacity duration-300 ${
@@ -83,10 +89,10 @@ export const ActionSlider = ({
       </div>
 
       {/* Dynamic Progress Fill */}
-      <motion.div 
+      <motion.div
         className={`absolute inset-0 ${color} rounded-full`}
         initial={{ width: 0 }}
-        animate={{ 
+        animate={{
           width: isSuccess ? '100%' : `${progress * 100}%`,
           opacity: disabled ? 0 : 1
         }}
@@ -96,7 +102,7 @@ export const ActionSlider = ({
       {/* Success View */}
       <AnimatePresence>
         {isSuccess && (
-          <motion.div 
+          <motion.div
             initial={{ opacity: 0, scale: 0.8 }}
             animate={{ opacity: 1, scale: 1 }}
             exit={{ opacity: 0 }}
@@ -110,13 +116,14 @@ export const ActionSlider = ({
       {/* The Handle */}
       <motion.div
         drag={disabled || isSuccess || isAcceptingRef.current ? false : "x"}
-        dragConstraints={{ left: 0, right: containerRef.current?.offsetWidth ? containerRef.current.offsetWidth - 68 : 250 }}
-        dragElastic={0.1}
+        dragConstraints={{ left: 0, right: maxDrag }}
+        dragElastic={0.05}
+        dragMomentum={false}
         onDrag={handleDrag}
         onDragEnd={handleDragEnd}
         animate={controls}
-        className={`relative w-14 h-14 rounded-full flex items-center justify-center z-20 cursor-grab active:cursor-grabbing shadow-xl transition-colors ${
-          disabled ? 'bg-gray-200 text-gray-400' : 
+        className={`relative w-14 h-14 rounded-full flex items-center justify-center z-20 cursor-grab active:cursor-grabbing shadow-xl transition-colors touch-none select-none ${
+          disabled ? 'bg-gray-200 text-gray-400' :
           isSuccess ? 'bg-white text-green-600' : 'bg-white text-gray-950'
         }`}
       >

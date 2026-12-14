@@ -3,9 +3,11 @@ import { Receipt, MapPin, CheckCircle, RefreshCw } from 'lucide-react';
 import { dmbVendorAPI } from '../../../services/api';
 import { toast } from 'sonner';
 import { useTranslation } from "react-i18next";
+import useDeliverySlots from "../../../shared/hooks/useDeliverySlots";
 
 export default function PantryOrdersManager() {
   const { t } = useTranslation("vendor");
+  const { label: slotName } = useDeliverySlots();
   const [activeTab, setActiveTab] = useState('pending');
   const [orders, setOrders] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -50,6 +52,7 @@ export default function PantryOrdersManager() {
 
   const handleUpdateOrderStatus = async (orderId, deliveryId, newStatus) => {
     try {
+      setBusyDeliveryId(deliveryId);
       const res = await dmbVendorAPI.updateDailyPantryStatus(orderId, deliveryId, newStatus);
       if (res.data?.success) {
         toast.success(t("Order marked as ready"));
@@ -57,11 +60,14 @@ export default function PantryOrdersManager() {
       }
     } catch (err) {
       toast.error(t("Failed to update status"));
+    } finally {
+      setBusyDeliveryId(null);
     }
   };
 
   // Ask the delivery partners again for this bag's pickup (same request the kitchen Orders screen sends).
   const [resendingId, setResendingId] = useState(null);
+  const [busyDeliveryId, setBusyDeliveryId] = useState(null);
   const handleResend = async (order) => {
     try {
       setResendingId(order.deliveryId);
@@ -155,7 +161,7 @@ export default function PantryOrdersManager() {
               <div className="flex justify-between items-start mb-4">
                 <div>
                   <h3 className="font-extrabold text-[16px] text-[#1b1c1c]">{t("Order #")}{order.orderId || order.id.slice(-4)}</h3>
-                  <p className="text-[13px] font-bold text-primary mt-0.5 capitalize">{order.day} - {order.deliverySlot}</p>
+                  <p className="text-[13px] font-bold text-primary mt-0.5 capitalize">{order.day} - {slotName(order.deliverySlot) || order.deliverySlot}</p>
                 </div>
                 <span className={`px-3.5 py-1.5 rounded-full text-[12px] font-extrabold capitalize ${
                   order.status === 'ready' ? 'bg-green-100 text-green-700' : 
@@ -167,6 +173,9 @@ export default function PantryOrdersManager() {
               </div>
               <div className="py-4 border-t border-b border-[#f0f0f0] my-4 bg-slate-50/50 rounded-xl px-4">
                 <p className="text-[14px] font-bold text-[#1b1c1c]">{order.itemsName}</p>
+                {order.customerNote && (
+                  <p className="mt-2 text-[12px] font-semibold text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-1.5">📝 {order.customerNote}</p>
+                )}
                 <div className="flex items-center gap-1.5 mt-2 text-on-surface-variant">
                   <MapPin className="text-[16px]" />
                   <p className="text-[13px] font-medium">{order.zone}</p>
@@ -194,10 +203,11 @@ export default function PantryOrdersManager() {
               {activeTab === 'pending' && order.status !== 'ready' && (
                 <button
                   onClick={() => handleUpdateOrderStatus(order.id, order.deliveryId, 'ready')}
-                  className="w-full py-3.5 rounded-xl bg-primary hover:bg-[#155a49] text-white font-extrabold text-[14px] active:scale-[0.98] transition-all shadow-md flex items-center justify-center gap-2"
+                  disabled={busyDeliveryId === order.deliveryId}
+                  className="w-full py-3.5 rounded-xl bg-primary hover:bg-[#155a49] text-white font-extrabold text-[14px] active:scale-[0.98] transition-all shadow-md flex items-center justify-center gap-2 disabled:opacity-60"
                 >
                   <CheckCircle className="text-[18px]" />
-                  {t("Mark as Ready")}
+                  {busyDeliveryId === order.deliveryId ? t("Updating…") : t("Mark as Ready")}
                 </button>
               )}
             </div>

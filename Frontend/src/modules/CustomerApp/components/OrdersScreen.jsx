@@ -303,7 +303,16 @@ const OrderCard = memo(function OrderCard({
 
 const PantryOrderCard = ({ order, isPast, onTrackLive }) => {
   const { t: tr } = useTranslation("customer");
-  const { money } = useMoney();
+  // The shop's currency (an Indian shop is paid in ₹), not the platform default.
+  const { money } = useMoney({ vendorId: order.vendorId?._id || order.vendorId });
+  const { label: slotName } = useDeliverySlots();
+  const p = order.pricing || {};
+  // Every bag: one per delivery date and slot, each with its own status.
+  const deliveries = (order.dailyDeliveries?.length ? order.dailyDeliveries : (order.deliveryDates || []).flatMap((d) => (order.deliverySlots || []).map((slot) => ({ date: d, slot, status: "scheduled" }))))
+    .slice().sort((a, b) => new Date(a.date) - new Date(b.date));
+  const fmtDay = (d) => new Date(d).toLocaleDateString(getCurrentLanguage(), { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" });
+  const perDelivery = Number(p.itemsTotal) || (order.items || []).reduce((sum, item) => sum + (item.price || 0) * (item.quantity || 1), 0);
+  const total = p.total ?? (perDelivery * Math.max(1, deliveries.length) + (Number(p.deliveryFee) || 0) + (Number(p.foodVatAmount) || 0) + (Number(p.platformFee) || 0));
   return (
     <div className="bg-white rounded-[16px] p-4 shadow-sm border border-[#f0f0f0] mb-4">
       <div className="flex justify-between items-start mb-3">
@@ -321,33 +330,40 @@ const PantryOrderCard = ({ order, isPast, onTrackLive }) => {
           </span>
         </div>
       </div>
-      
-      <div className="flex justify-between items-start mt-4 pt-3 border-t border-dashed border-[#f0f0f0]">
-        <div className="space-y-0.5">
-          <span className="text-[10px] text-[#6e7a74] uppercase tracking-wider block font-bold">{tr("Items")}</span>
-          <div className="text-[12px] font-medium text-[#2c3e35]">
-            {order.items?.map((item, idx) => (
-              <div key={idx}>{item.quantity}x {item.title}</div>
-            ))}
-            {(!order.items || order.items.length === 0) && tr("N/A")}
-          </div>
-        </div>
-        <div className="text-right space-y-0.5">
-          <span className="text-[10px] text-[#6e7a74] uppercase tracking-wider block font-bold">{tr("Dates")}</span>
-          <span className="text-[12px] font-medium text-[#2c3e35] block">
-            {tr("Delivery:")} {order.deliveryDates?.join(", ") || tr("N/A")}
-            <br />
-            {tr("Slots:")} {order.deliverySlots?.join(", ") || tr("N/A")}
-          </span>
+
+      <div className="mt-4 pt-3 border-t border-dashed border-[#f0f0f0] space-y-0.5">
+        <span className="text-[10px] text-[#6e7a74] uppercase tracking-wider block font-bold">{tr("Items (each delivery)")}</span>
+        <div className="text-[12px] font-medium text-[#2c3e35]">
+          {order.items?.map((item, idx) => (
+            <div key={idx} className="flex justify-between gap-2"><span>{item.quantity}x {item.title}</span><span>{money((item.price || 0) * (item.quantity || 1))}</span></div>
+          ))}
+          {(!order.items || order.items.length === 0) && tr("N/A")}
         </div>
       </div>
-      
+
+      <div className="mt-3 pt-3 border-t border-dashed border-[#f0f0f0] space-y-1">
+        <span className="text-[10px] text-[#6e7a74] uppercase tracking-wider block font-bold">{tr("Deliveries")}</span>
+        {deliveries.map((d, idx) => (
+          <div key={d._id || idx} className="flex justify-between items-center text-[12px]">
+            <span className="font-medium text-[#2c3e35]">{fmtDay(d.date)} · {slotName(d.slot) || d.slot}</span>
+            <span className="text-[10px] font-bold uppercase tracking-wider text-[#1F7A63]">{String(d.status || "scheduled").replace(/_/g, " ")}</span>
+          </div>
+        ))}
+      </div>
+
       <div className="mt-3 pt-3 border-t border-dashed border-[#f0f0f0]">
+        <div className="space-y-1 text-[12px] text-[#6e7a74]">
+          <div className="flex justify-between"><span>{tr("Items × {{count}} deliveries", { count: deliveries.length })}</span><span>{money(perDelivery * deliveries.length)}</span></div>
+          {Number(p.foodVatAmount) > 0 && <div className="flex justify-between"><span>{tr("Food VAT")}</span><span>{money(p.foodVatAmount)}</span></div>}
+          {Number(p.deliveryFee) > 0 && <div className="flex justify-between"><span>{tr("Delivery Fee")}</span><span>{money(p.deliveryFee)}</span></div>}
+          {Number(p.crossZoneSurcharge) > 0 && <div className="flex justify-between"><span>{tr("Cross-zone delivery")}</span><span>{money(p.crossZoneSurcharge)}</span></div>}
+          {Number(p.platformFee) > 0 && <div className="flex justify-between"><span>{tr("Platform Fee")}</span><span>{money(p.platformFee)}</span></div>}
+        </div>
         <div className="space-y-0.5 mt-2 flex justify-between items-end">
           <div>
             <span className="text-[10px] text-[#6e7a74] uppercase tracking-wider block font-bold">{tr("Total Amount")}</span>
             <span className="text-[14px] font-extrabold text-[#006a5c] block mt-1">
-              {money(order.pricing?.total ? order.pricing.total : order.items?.reduce((sum, item) => sum + ((item.price || 0) * (item.quantity || 1)), 0) || 0)}
+              {money(total)}
             </span>
           </div>
           {!isPast && (

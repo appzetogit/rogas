@@ -37,6 +37,9 @@ export default function AdminHome() {
   const [dashboardData, setDashboardData] = useState(null)
   const [zones, setZones] = useState([])
   const [themeUpdated, setThemeUpdated] = useState(0)
+  const [alertsCleared, setAlertsCleared] = useState(() => {
+    try { return sessionStorage.getItem("admin_alerts_cleared") === "1" } catch { return false }
+  })
 
   // Listen to dynamic theme loads
   useEffect(() => {
@@ -122,7 +125,7 @@ export default function AdminHome() {
               <SelectValue placeholder="All zones" />
             </SelectTrigger>
             <SelectContent 
-              className="border shadow-md rounded-xl"
+              className="border shadow-md rounded-xl z-[100]"
               style={{ backgroundColor: cardBg, borderColor: cardBorder, color: textPrimary }}
             >
               <SelectItem value="all">All zones</SelectItem>
@@ -142,7 +145,7 @@ export default function AdminHome() {
               <SelectValue placeholder="Overall" />
             </SelectTrigger>
             <SelectContent 
-              className="border shadow-md rounded-xl"
+              className="border shadow-md rounded-xl z-[100]"
               style={{ backgroundColor: cardBg, borderColor: cardBorder, color: textPrimary }}
             >
               <SelectItem value="overall">Overall</SelectItem>
@@ -347,12 +350,22 @@ export default function AdminHome() {
             <h3 className="text-xs uppercase tracking-widest font-extrabold" style={{ color: textMuted }}>
               Alerts & Notifications
             </h3>
-            <button className="text-[11px] font-bold hover:underline" style={{ color: primaryColor }}>
+            <button
+              type="button"
+              onClick={() => {
+                setAlertsCleared(true)
+                try { sessionStorage.setItem("admin_alerts_cleared", "1") } catch {}
+              }}
+              className="text-[11px] font-bold hover:underline cursor-pointer"
+              style={{ color: primaryColor }}
+            >
               Clear All
             </button>
           </div>
           <div className="divide-y" style={{ borderColor: cardBorder }}>
-            {(dashboardData?.structuredAlerts || []).map((alert) => {
+            {alertsCleared || !(dashboardData?.structuredAlerts || []).length ? (
+              <p className="py-4 text-xs text-center" style={{ color: textMuted }}>No active alerts.</p>
+            ) : (dashboardData?.structuredAlerts || []).map((alert) => {
               const getIcon = (tag) => {
                 switch(tag) {
                   case 'Marketing': return <ShoppingBag className="w-4 h-4 text-blue-500" />;

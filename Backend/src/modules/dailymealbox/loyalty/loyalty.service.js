@@ -32,6 +32,11 @@ export const loyaltySettings = async () => {
         pointValue: Number(c.pointValue) > 0 ? Number(c.pointValue) : 0.01,
         minRedeemPoints: Math.max(1, Math.floor(Number(c.minRedeemPoints) || 1)),
         maxRedeemPct: Math.max(1, Math.min(90, Number(c.maxRedeemPct) || 50)),
+        milestones: {
+            welcome: Math.max(0, Math.floor(Number(c.welcomeBonusPoints) || 0)),
+            profile_complete: Math.max(0, Math.floor(Number(c.profileCompletePoints) || 0)),
+            first_subscription: Math.max(0, Math.floor(Number(c.firstSubscriptionPoints) || 0))
+        },
         minPayable: MIN_PAYABLE
     };
 };
@@ -146,6 +151,60 @@ export const confirmRedemption = async ({ kind, refId }) => {
     return undefined;
 };
 
+const MILESTONE_TEXT = {
+    welcome: { label: 'Welcome bonus', body: 'Welcome to DailyMealBox! You got {{points}} reward points.' },
+    profile_complete: { label: 'Profile completed', body: 'Thanks for completing your profile! You got {{points}} reward points.' },
+    first_subscription: { label: 'First subscription', body: 'Your first subscription earned you {{points}} reward points.' }
+};
+
+/** A profile counts as complete once name, email and date of birth are filled in. */
+export const isProfileComplete = (user) => Boolean(String(user?.name || '').trim() && String(user?.email || '').trim() && user?.dateOfBirth);
+
+/**
+ * One-time reward points (welcome bonus, profile completed, first subscription). Exactly once per customer and milestone,
+ * customers only (office employees do not earn). The amounts are ACM-190 settings; 0 switches a milestone off.
+ */
+export const awardMilestonePoints = async (userId, kind) => {
+    if (!userId || !MILESTONE_TEXT[kind]) return null;
+    const settings = await loyaltySettings();
+    const points = settings.milestones?.[kind] || 0;
+    if (!settings.enabled || points <= 0) return null;
+    const user = await FoodUser.findById(userId).select('role').lean();
+    if (!user || user.role !== 'USER') return null;
+    let tx;
+    try {
+        tx = await DMBLoyaltyTransaction.create({
+            userId, type: 'earn', points,
+            source: { kind, refId: String(userId), label: MILESTONE_TEXT[kind].label },
+            uniqueKey: `earn:${kind}:${userId}`
+        });
+    } catch (err) {
+        if (isDuplicate(err)) return null; // already awarded
+        throw err;
+    }
+    const after = await credit(userId, points);
+    await DMBLoyaltyTransaction.updateOne({ _id: tx._id }, { $set: { balanceAfter: after } });
+    try {
+        const { sendNotificationToUser } = await import('../../../core/notifications/notification.service.js');
+        const { msg } = await import('../../i18n/i18n.service.js');
+        await sendNotificationToUser({
+            recipientId: userId,
+            recipientType: 'customer',
+            title: msg('+{{points}} reward points! ⭐', { points }),
+            body: msg(MILESTONE_TEXT[kind].body, { points }),
+            data: { screen: 'loyalty', event: 'loyalty_earned' }
+        });
+    } catch { /* a notification never blocks the points */ }
+    return { points, balance: after };
+};
+
+/** Fire-and-forget wrapper for request handlers: points must never fail a signup, profile save or activation. */
+export const awardMilestoneSafe = (userId, kind) => {
+    awardMilestonePoints(userId, kind).catch((err) => {
+        logger.warn(`Reward points (${kind}) for ${userId} failed: ${err.message}`);
+    });
+};
+
 /** Points for a delivered meal box. Exactly once per daily order; office employees (company-paid) earn nothing. */
 export const awardDeliveryPoints = async (order) => {
     if (!order?.userId || !order?._id) return null;
@@ -218,9 +277,14 @@ export const myLoyalty = async (userId, { page = 1, limit = 30 } = {}) => {
         DMBLoyaltyTransaction.aggregate([{ $match: { userId: uid } }, { $group: { _id: '$type', points: { $sum: '$points' } } }])
     ]);
     const by = Object.fromEntries(sums.map((s) => [s._id, s.points]));
+    const done = new Set((await DMBLoyaltyTransaction.find({ userId, 'source.kind': { $in: Object.keys(MILESTONE_TEXT) } }).select('source.kind').lean()).map((r) => r.source.kind));
+    const milestones = Object.keys(MILESTONE_TEXT)
+        .filter((kind) => settings.milestones[kind] > 0 || done.has(kind))
+        .map((kind) => ({ kind, label: MILESTONE_TEXT[kind].label, points: settings.milestones[kind], done: done.has(kind) }));
     return {
         balance,
         settings,
+        milestones,
         totals: {
             earned: (by.earn || 0) + Math.max(0, by.adjust || 0),
             spent: -((by.redeem || 0) + (by.release || 0) + (by.recharge || 0))

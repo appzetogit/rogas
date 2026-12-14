@@ -207,6 +207,12 @@ export const requestDeliveryWithdrawal = async (deliveryPartnerId, payload) => {
 
     const partner = await FoodDeliveryPartner.findById(deliveryPartnerId).lean();
     if (!partner) throw new ValidationError('Delivery partner not found');
+    // Money can only be paid out to a known account: complete bank details (or a UPI id) are required first.
+    const bank = bankDetails || {};
+    const hasBank = [bank.accountHolderName || partner.bankAccountHolderName, bank.accountNumber || partner.bankAccountNumber, bank.bankName || partner.bankName].every((v) => String(v || '').trim());
+    if (!hasBank && !String(partner.upiId || '').trim()) {
+        throw new ValidationError('Please add your bank details (account holder, account number and bank name) before requesting a withdrawal.');
+    }
 
     const withdrawal = await FoodDeliveryWithdrawal.create({
         deliveryPartnerId,

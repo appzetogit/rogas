@@ -21,6 +21,8 @@ const refundSplitSchema = new mongoose.Schema({
 const complaintSchema = new mongoose.Schema({
     complaintRef: { type: String, unique: true, index: true },
     orderId: { type: mongoose.Schema.Types.ObjectId, ref: 'FoodOrder', default: null, index: true },
+    /** The order number the customer sees (subscription meal, single meal, pantry or food order). */
+    orderNumber: { type: String, default: '' },
     customerId: { type: mongoose.Schema.Types.ObjectId, ref: 'FoodUser', default: null, index: true },
     complainantType: { type: String, enum: ['customer', 'delivery_partner', 'vendor'], default: 'customer', index: true },
     vendorId: { type: mongoose.Schema.Types.ObjectId, ref: 'FoodRestaurant', default: null },

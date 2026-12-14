@@ -111,7 +111,7 @@ export function HolidaysPage() {
             </select>
           </Field>
           {form.scope === "city" ? <Field label="City"><CitySelect value={form.cityId} onChange={(v) => setForm({ ...form, cityId: v })} allLabel="Choose city" /></Field> : <Field label="Icon"><input className={inputCls} value={form.icon} maxLength={4} onChange={(e) => setForm({ ...form, icon: e.target.value })} /></Field>}
-          <Btn busy={busy === "create"} disabled={!form.date || !form.name.trim() || (form.scope === "city" && !form.cityId)} onClick={create}>Add</Btn>
+          <Btn busy={busy === "create"} disabled={!form.date || !form.name.trim() || (form.scope === "city" && !form.cityId)} onClick={create} className="h-[38px] w-full md:w-auto">Add</Btn>
         </div>
       </Card>
       <Card title={`Holidays ${year}`}>
@@ -127,7 +127,9 @@ export function HolidaysPage() {
               <div className="flex gap-1 justify-end">
                 {h.status === "pending" && <Btn size="sm" busy={busy === `c${h._id}`} onClick={() => window.confirm(`Confirm ${h.name}? Deliveries on that day will be cancelled and subscriptions extended.`) && run(`c${h._id}`, async () => { await dmbExtraAdminAPI.confirmHoliday(h._id); await reload(); }, "Holiday confirmed and applied")}>Confirm</Btn>}
                 {h.status === "pending" && <Btn size="sm" variant="outline" busy={busy === `r${h._id}`} onClick={() => run(`r${h._id}`, async () => { await dmbExtraAdminAPI.rejectHoliday(h._id); await reload(); }, "Holiday rejected")}>Reject</Btn>}
-                {h.status !== "confirmed" && <Btn size="sm" variant="ghost" busy={busy === `d${h._id}`} onClick={() => run(`d${h._id}`, async () => { await dmbExtraAdminAPI.deleteHoliday(h._id); await reload(); }, "Deleted")}>Delete</Btn>}
+                {(h.status !== "confirmed" || new Date(h.date) >= new Date(new Date().setHours(0, 0, 0, 0))) && (
+                  <Btn size="sm" variant="ghost" busy={busy === `d${h._id}`} onClick={() => (h.status !== "confirmed" || window.confirm(`Delete confirmed holiday "${h.name}"?`)) && run(`d${h._id}`, async () => { await dmbExtraAdminAPI.deleteHoliday(h._id); await reload(); }, "Deleted")}>Delete</Btn>
+                )}
               </div>
             ) },
           ]}

@@ -15,6 +15,10 @@ import { initializeFirebaseRealtime } from './src/config/firebase.js';
 import { ensureUploadStorage } from './src/services/upload.service.js';
 
 const SHUTDOWN_TIMEOUT_MS = 10000;
+// Local testing against a shared database: DISABLE_BACKGROUND_JOBS=true skips startup migrations/seeding and every
+// scheduled job, so a dev server never migrates the DB or runs payment/settlement/reminder jobs next to production.
+// Ignored in production.
+const backgroundJobsOff = process.env.DISABLE_BACKGROUND_JOBS === 'true' && process.env.NODE_ENV !== 'production';
 let server = null;
 let expireOffersInterval = null;
 let fssaiExpiryInterval = null;
@@ -57,7 +61,7 @@ const startServer = async () => {
         // 1-i18n. Sync languages + translation catalog. Failure is not fatal: the apps fall back to English.
         try {
             const { ensureSeeded } = await import('./src/modules/i18n/i18n.service.js');
-            await ensureSeeded();
+            if (!backgroundJobsOff) await ensureSeeded();
         } catch (err) {
             logger.error(`[i18n] Seeding failed: ${err.message}`);
         }
@@ -65,7 +69,7 @@ const startServer = async () => {
         // 1-pay. Background upkeep for payments: settle payments whose webhook never arrived, deliver paid orders that failed once.
         try {
             const { startPaymentsJobs } = await import('./src/modules/payments/payments.service.js');
-            startPaymentsJobs();
+            if (!backgroundJobsOff) startPaymentsJobs();
         } catch (err) {
             logger.error(`[payments] Could not start upkeep jobs: ${err.message}`);
         }
@@ -73,7 +77,7 @@ const startServer = async () => {
         // 1-mail. Background upkeep for transactional email: retries failed sends with backoff.
         try {
             const { startEmailJobs } = await import('./src/modules/email/email.service.js');
-            startEmailJobs();
+            if (!backgroundJobsOff) startEmailJobs();
         } catch (err) {
             logger.error(`[email] Could not start upkeep jobs: ${err.message}`);
         }
@@ -81,7 +85,7 @@ const startServer = async () => {
         // 1-attendance. Background upkeep for driver attendance: seeds tomorrow's shifts, flags no-shows, reminds admins of unconfirmed shifts.
         try {
             const { startAttendanceJobs } = await import('./src/modules/food/delivery/services/attendance.service.js');
-            startAttendanceJobs();
+            if (!backgroundJobsOff) startAttendanceJobs();
         } catch (err) {
             logger.error(`[attendance] Could not start upkeep jobs: ${err.message}`);
         }
@@ -89,11 +93,11 @@ const startServer = async () => {
         // 1-dmb. Amendment v2 Extra background jobs (slot migration, holidays, stock, settlements, reminders, …).
         try {
             const { runAmendmentBootstrap } = await import('./src/modules/dailymealbox/platform/bootstrap.js');
-            await runAmendmentBootstrap();
+            if (!backgroundJobsOff) await runAmendmentBootstrap();
             const { registerAmendmentJobs } = await import('./src/modules/dailymealbox/platform/amendmentJobs.js');
             const { startJobRunner } = await import('./src/modules/dailymealbox/platform/jobRunner.js');
             registerAmendmentJobs();
-            startJobRunner();
+            if (!backgroundJobsOff) startJobRunner();
         } catch (err) {
             logger.error(`[jobs] Could not start DailyMealBox jobs: ${err.message}`);
         }
@@ -122,7 +126,7 @@ const startServer = async () => {
         // Seed DMB Duration Plans
         try {
             const { seedDurationPlans } = await import('./src/modules/dailymealbox/subscription/subscription.service.js');
-            await seedDurationPlans();
+            if (!backgroundJobsOff) await seedDurationPlans();
         } catch (err) {
             logger.error(`Error seeding duration plans: ${err.message}`);
         }
@@ -140,7 +144,7 @@ const startServer = async () => {
         // 5a. Watchdog: Recover stuck orders from previous run
         try {
             const { recoverStuckOrders } = await import('./src/modules/food/orders/services/order.service.js');
-            await recoverStuckOrders();
+            if (!backgroundJobsOff) await recoverStuckOrders();
         } catch (err) {
             logger.error(`Watchdog startup error: ${err.message}`);
         }
@@ -160,6 +164,7 @@ const startServer = async () => {
         // 6. Start the HTTP server
         server = httpServer.listen(config.port, config.host, () => {
             logger.info(`Server running in ${config.nodeEnv} mode on ${config.host}:${config.port}`);
+            if (backgroundJobsOff) logger.warn('DISABLE_BACKGROUND_JOBS=true: scheduled jobs are not running');
             console.log(`🌐 [URL] http://localhost:${config.port}`);
         });
 
@@ -170,8 +175,8 @@ const startServer = async () => {
                 logger.error(`Expire offers error: ${err.message}`);
             }
         };
-        runExpire();
-        expireOffersInterval = setInterval(runExpire, 5 * 60 * 1000);
+        if (!backgroundJobsOff) runExpire();
+        if (!backgroundJobsOff) expireOffersInterval = setInterval(runExpire, 5 * 60 * 1000);
 
         const runFssaiExpirySync = async () => {
             try {
@@ -180,8 +185,8 @@ const startServer = async () => {
                 logger.error(`FSSAI expiry sync error: ${err.message}`);
             }
         };
-        runFssaiExpirySync();
-        fssaiExpiryInterval = setInterval(runFssaiExpirySync, 60 * 60 * 1000);
+        if (!backgroundJobsOff) runFssaiExpirySync();
+        if (!backgroundJobsOff) fssaiExpiryInterval = setInterval(runFssaiExpirySync, 60 * 60 * 1000);
 
         process.on('SIGINT', () => gracefulShutdown('SIGINT'));
         process.on('SIGTERM', () => gracefulShutdown('SIGTERM'));

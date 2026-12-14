@@ -79,7 +79,11 @@ export const browseSelectMeals = async ({ zoneId, date, slot, filters = {} }) =>
     const weekend = await getControl('weekendDelivery', { cityId });
     const slots = await offeredSlots({ cityId, weekend });
     const dow = day.getUTCDay();
-    const slotDef = slots.find((s) => s.key === slot) || slots.find((s) => s.availableDays.includes(dow));
+    // No slot chosen: the first slot that can still be ordered for that day (today's earlier slots may already be closed).
+    const servesDay = slots.filter((s) => s.availableDays.includes(dow));
+    const slotDef = slots.find((s) => s.key === slot)
+        || servesDay.find((s) => Date.now() < orderDeadline(storageDateStr(day), s))
+        || servesDay[0];
     if (!slotDef || !slotDef.availableDays.includes(dow)) return { date: storageDateStr(day), slots, meals: [] };
     const closed = Date.now() >= orderDeadline(storageDateStr(day), slotDef);
 

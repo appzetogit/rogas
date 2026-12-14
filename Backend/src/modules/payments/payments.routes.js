@@ -53,6 +53,29 @@ paymentsRouter.get('/methods', async (req, res) => {
  * GET /api/v1/payments/:publicId/status?t=<statusToken>
  * Polled by the payment-return page. The token in the return URL is the credential, so no login is needed.
  */
+// The signed-in customer's own completed card payments (subscriptions, single meals, pantry, wallet top-ups) for the
+// app's transaction history. Never other people's payments, never unpaid attempts.
+paymentsRouter.get('/mine', authMiddleware, async (req, res) => {
+    try {
+        const userId = req.user?.userId || req.user?._id;
+        if (!userId || !mongoose.Types.ObjectId.isValid(String(userId))) return res.status(401).json({ success: false, message: 'Unauthorized' });
+        const rows = await PaymentTransaction.find({ ownerType: 'user', ownerId: userId, status: { $in: ['paid', 'refunded', 'partially_refunded'] } })
+            .sort({ paidAt: -1, createdAt: -1 }).limit(100)
+            .select('publicId purpose amountMinor refundedMinor currency status paidAt createdAt description provider').lean();
+        return res.json({
+            success: true,
+            payments: rows.map((r) => ({
+                id: r.publicId, purpose: r.purpose, status: r.status, provider: r.provider, description: r.description || '',
+                amount: (Number(r.amountMinor) || 0) / 100, refunded: (Number(r.refundedMinor) || 0) / 100,
+                currency: r.currency, date: r.paidAt || r.createdAt
+            }))
+        });
+    } catch (err) {
+        logger.error(`[payments] mine: ${err.message}`);
+        return res.status(500).json({ success: false, message: 'Could not load your payments' });
+    }
+});
+
 paymentsRouter.get('/:publicId/status', async (req, res) => {
     try {
         res.json({ success: true, ...(await getPublicStatus(req.params.publicId, req.query.t)) });

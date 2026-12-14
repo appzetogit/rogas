@@ -461,6 +461,14 @@ function DeliveryPartnerSection() {
   const dp = data.deliveryPartner;
   const pending = dp.request?.status === "pending";
   const submit = async () => {
+    if (!form.specialism) {
+      setMsg({ tone: "error", text: tr("Please select a medical specialism") });
+      return;
+    }
+    if (!form.documentUrl) {
+      setMsg({ tone: "error", text: tr("Please upload the certified dietitian collaboration document") });
+      return;
+    }
     setBusy(true);
     setMsg({ tone: "", text: "" });
     try {
@@ -613,6 +621,14 @@ function SpecialismsSection() {
   if (!data) return error ? <Notice tone="error">{error}</Notice> : <Spinner />;
   const label = (k) => (SPECIALISM_LABELS[k] ? tr(SPECIALISM_LABELS[k]) : k);
   const submit = async () => {
+    if (!form.specialism) {
+      setMsg({ tone: "error", text: tr("Please select a medical specialism") });
+      return;
+    }
+    if (!form.documentUrl) {
+      setMsg({ tone: "error", text: tr("Please upload the certified dietitian collaboration document") });
+      return;
+    }
     setBusy(true);
     setMsg({ tone: "", text: "" });
     try {
@@ -651,7 +667,7 @@ function SpecialismsSection() {
             <UploadButton pdf folder="specialisms" label={form.samplePlanUrl ? tr("Sample plan uploaded ✓") : tr("Sample meal plan (optional)")} onUploaded={(u) => setForm((f) => ({ ...f, samplePlanUrl: u }))} />
           </div>
           <textarea className="w-full border border-slate-200 rounded-lg px-3 py-2 text-[13px]" value={form.notes} onChange={(e) => setForm({ ...form, notes: e.target.value })} placeholder={tr("Notes (optional)")} maxLength={500} />
-          <Button busy={busy} disabled={!form.specialism || !form.documentUrl} onClick={submit}>{tr("Send application")}</Button>
+          <Button busy={busy} onClick={submit}>{tr("Send application")}</Button>
         </Card>
       ) : (
         <Notice tone="info">{tr("Specialism applications are closed at the moment.")}</Notice>

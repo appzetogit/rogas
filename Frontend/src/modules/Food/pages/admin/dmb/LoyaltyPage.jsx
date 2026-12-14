@@ -16,7 +16,7 @@ const TYPE = {
   adjust: ["Adjusted", "amber"],
 };
 const STATUS = { held: ["payment open", "amber"], applied: ["paid", "green"], released: ["returned", "gray"] };
-const SOURCE = { delivery: "Delivery", subscription: "Subscription", one_time_order: "Single meal", admin: "Admin" };
+const SOURCE = { delivery: "Delivery", subscription: "Subscription", one_time_order: "Single meal", admin: "Admin", welcome: "Welcome bonus", profile_complete: "Profile completed", first_subscription: "First subscription" };
 
 export default function LoyaltyPage() {
   const [filters, setFilters] = useState({ type: "all", search: "", from: "", to: "" });

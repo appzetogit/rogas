@@ -207,65 +207,29 @@ const DeliveryConfirmation = ({
     const cashCollected = isCash ? cashAmount : undefined;
 
     if (isLiveOrder) {
-      if (!photoCaptured && pinStr.length < 4) {
-        setErrorText(t("Please enter the 4-digit customer PIN or capture a delivery photo first."));
+      if (pinStr.length < 4) {
+        setErrorText(t("Please enter the 4-digit customer PIN."));
         return;
       }
 
-      if (photoCaptured) {
-        if (!photoBlob) {
-          setErrorText(t("Captured photo data is missing. Please capture again."));
-          return;
+      try {
+        setErrorText("");
+        setSuccess(false);
+        const res = await dmbDeliveryAPI.verifyDeliveryPin(order.id, pinStr, null, cashCollected);
+        if (res.data?.success) {
+          await finishAfterProof();
+        } else {
+          setErrorText(res.data?.message || t("Invalid customer PIN"));
         }
-
-        try {
-          setErrorText("");
-          setSuccess(false);
-          setUploadingPhoto(true);
-
-          // Upload real photo to media storage
-          const file = new File([photoBlob], `proof-${order.id}.jpg`, { type: "image/jpeg" });
-          const uploadRes = await uploadAPI.uploadMedia(file, { folder: "appzeto/delivery/proofs" });
-
-          if (!uploadRes.data?.success || !uploadRes.data?.data) {
-            throw new Error("Failed to upload image to media storage.");
-          }
-
-          const photoUrl = uploadRes.data.data.url || uploadRes.data.data.secure_url;
-
-          // Submit photo url to delivery endpoint
-          const res = await dmbDeliveryAPI.uploadDeliveryPhoto(order.id, photoUrl, null, cashCollected);
-          if (res.data?.success) {
-            await finishAfterProof();
-          } else {
-            setErrorText(res.data?.message || t("Failed to verify photo proof"));
-          }
-        } catch (err) {
-          console.error("Failed to verify photo:", err);
-          setErrorText(cashErrorText(err) || err.response?.data?.message || err.message || t("Server error confirming photo delivery."));
-        } finally {
-          setUploadingPhoto(false);
-        }
-      } else {
-        try {
-          setErrorText("");
-          setSuccess(false);
-          const res = await dmbDeliveryAPI.verifyDeliveryPin(order.id, pinStr, null, cashCollected);
-          if (res.data?.success) {
-            await finishAfterProof();
-          } else {
-            setErrorText(res.data?.message || t("Invalid customer PIN"));
-          }
-        } catch (err) {
-          console.error("Failed to verify delivery PIN:", err);
-          setErrorText(cashErrorText(err) || err.response?.data?.message || t("Incorrect PIN or server error."));
-        }
+      } catch (err) {
+        console.error("Failed to verify delivery PIN:", err);
+        setErrorText(cashErrorText(err) || err.response?.data?.message || t("Incorrect PIN or server error."));
       }
     } else {
       // Offline / demo stop: only the stop's own PIN counts, and it is never shown to the driver.
       const expectedPin = order?.deliveryPin && order.deliveryPin !== "----" ? String(order.deliveryPin) : "";
-      if (!photoCaptured && (!expectedPin || pinStr !== expectedPin)) {
-        setErrorText(t("Please enter the correct customer PIN or capture a delivery photo first."));
+      if (!expectedPin || pinStr !== expectedPin) {
+        setErrorText(t("Please enter the correct 4-digit customer PIN."));
         return;
       }
       onConfirmDelivered(cashAmount);
@@ -458,71 +422,6 @@ const DeliveryConfirmation = ({
             placeholder="•"
           />)}
         </div>
-      </div>
-
-      <div className="relative py-1">
-        <div className="absolute inset-0 flex items-center"><div className="w-full border-t border-gray-200" /></div>
-        <div className="relative flex justify-center text-[10px] uppercase tracking-widest text-[#3e4945] bg-white px-3 w-fit mx-auto font-extrabold">
-          {t("Or take delivery photo")}
-        </div>
-      </div>
-
-      {
-        /* Camera visual triggers */
-      }
-      <div className="space-y-2">
-        {cameraActive ? (
-          <div className="relative w-full h-64 rounded-xl overflow-hidden border-2 border-[#00604c] bg-black shadow-inner flex flex-col justify-end">
-            <video
-              ref={videoRef}
-              autoPlay
-              playsInline
-              muted
-              className="absolute inset-0 w-full h-full object-cover"
-            />
-            <div className="relative z-10 p-3 bg-gradient-to-t from-black/80 via-black/40 to-transparent flex justify-center gap-4">
-              <button
-                onClick={stopCamera}
-                className="bg-gray-800/80 hover:bg-gray-800 text-white px-4 py-2 rounded-lg text-xs font-bold transition-all cursor-pointer"
-              >
-                {t("Cancel")}
-              </button>
-              <button
-                onClick={capturePhoto}
-                className="bg-[#00604c] hover:bg-[#1f7a63] text-white px-6 py-2 rounded-lg text-xs font-black uppercase tracking-wider transition-all cursor-pointer"
-              >
-                {t("Capture Photo")}
-              </button>
-            </div>
-          </div>
-        ) : photoCaptured && photoPreviewUrl ? (
-          <div className="relative w-full h-44 rounded-xl overflow-hidden border-2 border-[#00604c] shadow-sm group">
-            <img
-              alt={t("Confirmation Live Photo")}
-              className="w-full h-full object-cover"
-              src={photoPreviewUrl}
-            />
-            <div className="absolute inset-0 bg-black/40 flex items-center justify-center">
-              <span className="bg-[#00604c] text-white px-3 py-1.5 rounded-full text-xs font-bold flex items-center gap-1">
-                <Check className="w-4 h-4 stroke-[3]" /> {t("Live Photo Captured")}
-              </span>
-            </div>
-            <button
-              onClick={retakePhoto}
-              className="absolute top-2 right-2 bg-black/60 hover:bg-black/80 text-white text-[10px] px-2.5 py-1 rounded cursor-pointer animate-fadeIn"
-            >
-              {t("Retake")}
-            </button>
-          </div>
-        ) : (
-          <button
-            onClick={startCamera}
-            className="w-full h-14 border-2 border-dashed border-[#bec9c3] hover:border-[#00604c] text-[#5d5f5b] rounded-xl flex items-center justify-center gap-2.5 transition-colors active:bg-[#f1f4f1] font-bold text-xs cursor-pointer"
-          >
-            <Camera className="w-5 h-5 text-[#5d5f5b]" />
-            {t("Open Camera Proof")}
-          </button>
-        )}
       </div>
     </div>
 

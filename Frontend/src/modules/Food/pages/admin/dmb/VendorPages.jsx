@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { Download, Check, X } from "lucide-react";
+import { Download, Check, X, Eye } from "lucide-react";
 import { dmbExtraAdminAPI, adminAPI } from "@food/api";
 import { Page, Card, Btn, Badge, Table, ErrorBox, inputCls, useLoad, useAction, fmtDate, fmtDateTime, money, saveBlob } from "./ui";
 
@@ -60,6 +60,7 @@ export function SettlementsPage() {
   const { data, error, reload } = useLoad(() => dmbExtraAdminAPI.settlements({ period: period || undefined, entityType: entityType || undefined }), [period, entityType]);
   const { busy, run } = useAction();
   const [genPeriod, setGenPeriod] = useState("");
+  const [viewing, setViewing] = useState(null);
   return (
     <Page
       title="Settlement statements"
@@ -83,11 +84,43 @@ export function SettlementsPage() {
             { label: "Gross", right: true, render: (s) => money(s.grossAmount, s.currency) },
             { label: "Commission", right: true, render: (s) => money(s.commissionAmount, s.currency) },
             { label: "Net", right: true, render: (s) => <b>{money(s.netAmount, s.currency)}</b> },
-            { label: "", right: true, render: (s) => <Btn size="sm" variant="outline" busy={busy === s._id} onClick={() => run(s._id, async () => saveBlob(await dmbExtraAdminAPI.settlementPdf(s._id), `${s.number.replace(/\//g, "-")}.pdf`))}><Download className="w-3.5 h-3.5" /> PDF</Btn> },
+            { label: "", right: true, render: (s) => (
+              <div className="flex gap-1.5 justify-end">
+                <Btn size="sm" variant="outline" onClick={() => setViewing(s)}><Eye className="w-3.5 h-3.5" /> View</Btn>
+                <Btn size="sm" variant="outline" busy={busy === s._id} onClick={() => run(s._id, async () => saveBlob(await dmbExtraAdminAPI.settlementPdf(s._id), `${s.number.replace(/\//g, "-")}.pdf`))}><Download className="w-3.5 h-3.5" /> PDF</Btn>
+              </div>
+            ) },
           ]}
           empty="No statements."
         />
       </Card>
+      {viewing && (
+        <div className="fixed inset-0 z-50 bg-black/50 flex items-center justify-center p-4" onClick={() => setViewing(null)}>
+          <div className="bg-white rounded-2xl shadow-2xl max-w-lg w-full p-6 space-y-4" onClick={(e) => e.stopPropagation()}>
+            <div className="flex items-center justify-between border-b border-slate-100 pb-3">
+              <div>
+                <h3 className="font-bold text-slate-900 text-base">Settlement Statement {viewing.number}</h3>
+                <p className="text-xs text-slate-500">{viewing.entityName} · {viewing.period}</p>
+              </div>
+              <button type="button" onClick={() => setViewing(null)} className="p-1 rounded-lg hover:bg-slate-100"><X className="w-4 h-4 text-slate-500" /></button>
+            </div>
+            <div className="grid grid-cols-2 gap-3 text-sm">
+              <div className="bg-slate-50 rounded-xl p-3"><p className="text-xs text-slate-500">Type</p><p className="font-semibold capitalize">{String(viewing.entityType || "").replace("_", " ")}</p></div>
+              <div className="bg-slate-50 rounded-xl p-3"><p className="text-xs text-slate-500">Orders</p><p className="font-semibold">{viewing.orderCount || 0}</p></div>
+              <div className="bg-slate-50 rounded-xl p-3"><p className="text-xs text-slate-500">Gross</p><p className="font-semibold">{money(viewing.grossAmount, viewing.currency)}</p></div>
+              <div className="bg-slate-50 rounded-xl p-3"><p className="text-xs text-slate-500">Commission</p><p className="font-semibold">{money(viewing.commissionAmount, viewing.currency)}</p></div>
+              <div className="col-span-2 bg-emerald-50 border border-emerald-200 rounded-xl p-3 flex justify-between items-center">
+                <span className="text-xs font-bold text-emerald-800 uppercase">Net Payout</span>
+                <span className="text-lg font-extrabold text-emerald-700">{money(viewing.netAmount, viewing.currency)}</span>
+              </div>
+            </div>
+            <div className="flex justify-end gap-2 pt-2">
+              <Btn variant="outline" onClick={() => setViewing(null)}>Close</Btn>
+              <Btn busy={busy === viewing._id} onClick={() => run(viewing._id, async () => saveBlob(await dmbExtraAdminAPI.settlementPdf(viewing._id), `${viewing.number.replace(/\//g, "-")}.pdf`))}><Download className="w-3.5 h-3.5" /> Download PDF</Btn>
+            </div>
+          </div>
+        </div>
+      )}
     </Page>
   );
 }

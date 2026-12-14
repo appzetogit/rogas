@@ -67,8 +67,9 @@ export const ProfileDocsV2 = () => {
   if (loading) return <div className="min-h-screen flex items-center justify-center bg-gray-50"><Loader2 className="w-8 h-8 animate-spin text-orange-500" /></div>;
 
   const docs = [
-    { label: t("National ID / Passport"), field: "aadharPhoto", data: profile?.documents?.nationalId || profile?.documents?.aadhar },
-    { label: t("Driving License"), field: "drivingLicensePhoto", data: profile?.documents?.drivingLicense }
+    // Stored as a plain URL at registration (nationalId) or as { document } on older accounts (aadhar).
+    { label: t("National ID / Passport"), field: "nationalIdUrl", data: typeof profile?.documents?.nationalId === "string" ? { document: profile.documents.nationalId, verified: profile?.status === "approved" } : (profile?.documents?.nationalId || profile?.documents?.aadhar) },
+    { label: t("Driving License"), field: "drivingLicensePhoto", data: profile?.documents?.drivingLicense && { ...profile.documents.drivingLicense, verified: profile.documents.drivingLicense.verified ?? profile?.status === "approved" } }
   ];
 
   return (
@@ -78,7 +79,7 @@ export const ProfileDocsV2 = () => {
           <h1 className="text-xl font-black">{t("Registration Docs")}</h1>
        </div>
 
-       <div className="pt-24 px-4 space-y-8">
+       <div className="pt-6 px-4 space-y-8">
           {/* 1. Vehicle Card */}
           <div className="bg-primary rounded-2xl p-6 text-white shadow-xl shadow-orange-500/20 flex flex-col gap-2 relative overflow-hidden">
              <div className="absolute top-0 right-0 w-40 h-40 bg-white/10 rounded-full translate-x-20 -translate-y-20" />

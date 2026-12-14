@@ -178,7 +178,7 @@ export function CitySelect({ value, onChange, allLabel = "All cities (platform d
     dmbExtraAdminAPI.cities().then((res) => setCities(res.data?.data?.cities || [])).catch(() => {});
   }, []);
   return (
-    <select value={value || ""} onChange={(e) => onChange(e.target.value)} className="border border-slate-300 rounded-xl px-3 py-2 text-sm bg-white">
+    <select value={value || ""} onChange={(e) => onChange(e.target.value)} className="w-full border border-slate-300 rounded-xl px-3 py-2 text-sm bg-white">
       <option value="">{allLabel}</option>
       {cities.map((c) => <option key={c._id} value={c._id}>{c.name}</option>)}
     </select>

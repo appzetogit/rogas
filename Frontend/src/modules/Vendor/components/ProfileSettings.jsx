@@ -849,7 +849,7 @@ export default function ProfileSettings({
     setTicketLoading(true);
     try {
       const res = await restaurantAPI.getSupportTicketById(id);
-      setSelectedTicket(res?.data?.data?.complaint || res?.data?.data || null);
+      setSelectedTicket(res?.data?.data?.ticket || res?.data?.data?.complaint || res?.data?.data || null);
     } catch (e) {
       triggerToast(tr("Failed to load ticket detail."));
     } finally {
@@ -1801,7 +1801,7 @@ export default function ProfileSettings({
                       </div>
                       <span className={`text-[10px] font-extrabold px-2.5 py-1 rounded-lg border uppercase tracking-wider ${
                         w.status === "pending" ? "bg-amber-50 text-amber-700 border-amber-200/50" :
-                        w.status === "approved" ? "bg-emerald-50 text-emerald-700 border-emerald-200/50" :
+                        ["approved", "completed", "paid", "processed"].includes(String(w.status || "").toLowerCase()) ? "bg-emerald-50 text-emerald-700 border-emerald-200/50" :
                         "bg-red-50 text-red-700 border-red-200/50"
                       }`}>
                         {w.status}

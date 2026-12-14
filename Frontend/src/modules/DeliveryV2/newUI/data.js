@@ -1,11 +1,18 @@
 const INITIAL_DRIVER_STATS = {
-  name: "Loading...",
-  profileImage: "https://lh3.googleusercontent.com/aida-public/AB6AXuDEjl512Xg8gioOiKCrNkzoFsPJOBpZ_FWH1I9NLqdANkO68ioiYVbGJP0lCuEzhuJUEOH6hHaQOjc6fe9vJQ7lK3v7iR_GQv857dAWMuxS2tvAnVJK-naM5eaoWYwQcIZevQpLdYOxa0llm9zUIwUztXYbbVNoYaAJTfyk4qT0ZqGXdcFJ7JJP2-YMHekgSppjlvckmf_yIcx_Ut04Rqcuhy38-DLDk3fY2C_8AdsnIKo1wOFHFhmGrrgs8RSyMn1OhVRSMMoac1Mm",
+  // The signed-in driver's cached name/photo, never a stock picture that is swapped for the real one a moment later.
+  ...(() => {
+    try {
+      const u = JSON.parse(localStorage.getItem("delivery_user") || "null");
+      return { name: u?.name || "", profileImage: u?.profilePhoto || u?.profileImage?.url || (typeof u?.profileImage === "string" ? u.profileImage : "") || "" };
+    } catch {
+      return { name: "", profileImage: "" };
+    }
+  })(),
   rating: 0,
   online: false,
-  today: { deliveries: 0, earned: 0, tips: 0, topUp: 0 },
-  week: { deliveries: 0, earned: 0, tips: 0, topUp: 0 },
-  month: { deliveries: 0, earned: 0, tips: 0, topUp: 0 }
+  today: { deliveries: 0, earned: 0, tips: 0, topUp: 0, bonus: 0 },
+  week: { deliveries: 0, earned: 0, tips: 0, topUp: 0, bonus: 0 },
+  month: { deliveries: 0, earned: 0, tips: 0, topUp: 0, bonus: 0 }
 };
 const INITIAL_ORDERS = [
   {

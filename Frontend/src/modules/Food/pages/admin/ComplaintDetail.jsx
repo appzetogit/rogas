@@ -110,6 +110,7 @@ export default function ComplaintDetail() {
   const [showRefund, setShowRefund] = useState(false);
   const [showRespond, setShowRespond] = useState(false);
   const [note, setNote] = useState("");
+  const [noteToParty, setNoteToParty] = useState(false);
   const [newStatus, setNewStatus] = useState("");
 
   const load = useCallback(async () => {
@@ -128,6 +129,10 @@ export default function ComplaintDetail() {
     try {
       const res = await adminClient.patch("/food/admin" + `/complaints/${id}/status`, { status: newStatus, note });
       if (res?.data?.success) setComplaint(res.data.data.complaint);
+      // The note stays internal unless the agent chose to send it: then it becomes the reply the other side sees in its app.
+      if (res?.data?.success && noteToParty && note.trim()) await sendResponse(note.trim());
+      setNote("");
+      setNoteToParty(false);
     } finally { setSaving(false); }
   };
 
@@ -228,6 +233,12 @@ export default function ComplaintDetail() {
               </div>
             </div>
           )}
+          {!c.orderId && c.orderNumber && (
+            <div className="bg-white rounded-2xl border border-gray-200 p-5 shadow-sm">
+              <h3 className="font-semibold text-[#2B2B2B] mb-3 flex items-center gap-2"><ShoppingBag className="w-4 h-4 text-[#1F7A63]" /> Order Information</h3>
+              <p className="text-sm"><span className="text-gray-500 text-xs font-bold block">Order number</span><span className="font-mono">{c.orderNumber}</span></p>
+            </div>
+          )}
 
           {/* Parties */}
           <div className="bg-white rounded-2xl border border-gray-200 p-5 shadow-sm">
@@ -310,8 +321,15 @@ export default function ComplaintDetail() {
             <textarea
               rows={2} value={note} onChange={(e) => setNote(e.target.value)}
               className="w-full px-3 py-2 rounded-xl bg-white border border-gray-300 text-sm text-[#2B2B2B] placeholder-gray-400 focus:outline-none focus:ring-2 focus:ring-[#1F7A63] resize-none mb-3"
-              placeholder="Internal note (optional)..."
+              placeholder={noteToParty ? "Message (also sent as a reply)..." : "Internal note (optional)..."}
             />
+            <label className="flex items-start gap-2 mb-3 text-xs text-gray-600 cursor-pointer">
+              <input type="checkbox" checked={noteToParty} onChange={(e) => setNoteToParty(e.target.checked)} className="mt-0.5 accent-[#1F7A63]" />
+              <span>
+                Send this note to the {c.complainantType === "delivery_partner" ? "delivery partner" : c.complainantType === "vendor" ? "vendor" : "customer"} as a reply
+                <span className="block text-gray-400">Unticked, the note is internal and only admins see it.</span>
+              </span>
+            </label>
             <button onClick={updateStatus} disabled={saving || newStatus === c.status}
               className="w-full py-2.5 rounded-xl bg-[#1F7A63] text-white-force font-bold hover:bg-[#155a49] disabled:opacity-50 transition shadow-sm">
               {saving ? "Saving..." : "Update Status"}

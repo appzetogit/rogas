@@ -16,6 +16,19 @@ import mongoose from 'mongoose';
 
 const money = (currency, n) => `${currency} ${(Number(n) || 0).toFixed(2)}`;
 
+/** The seller block, from the admin's Business Settings (name and address) instead of fixed text. */
+const writeSeller = async (doc) => {
+    let settings = null;
+    try {
+        const { FoodBusinessSettings } = await import('../../admin/models/businessSettings.model.js');
+        settings = await FoodBusinessSettings.findOne({}).lean();
+    } catch { /* fall back to the brand name */ }
+    doc.text(`Seller: ${settings?.companyName || 'DailyMealBox'}`);
+    const address = [settings?.address, [settings?.pincode, settings?.state || settings?.region].filter(Boolean).join(' ')].filter(Boolean).join(', ');
+    if (address) doc.text(address);
+    if (settings?.email) doc.text(settings.email);
+};
+
 const loadVisibility = async (zoneId) => {
     try {
         const { visibilityFor } = await import('../../../dailymealbox/platform/visibility.js');
@@ -62,7 +75,7 @@ export async function generateInvoicePdf(subscriptionId, user) {
     doc.moveDown();
     doc.fontSize(12).text(`Invoice Number: INV-${subscription.subscriptionId || subscription._id}`);
     doc.text(`Invoice Date: ${new Date(subscription.updatedAt || Date.now()).toISOString().slice(0, 10)}`);
-    doc.text('Seller: DailyMealBox Sp. z o.o.');
+    await writeSeller(doc);
     doc.moveDown();
 
     if (isVat || vis.visCustomerVendorName) {
@@ -196,7 +209,7 @@ export async function generateCashReceiptPdf(orderId, user) {
     doc.moveDown();
     doc.fontSize(12).text(`Receipt Number: RCPT-${order.orderId}`);
     doc.text(`Date: ${day(order.cod.collectedAt || order.deliveredAt || order.deliveryDate)}`);
-    doc.text('Seller: DailyMealBox Sp. z o.o.');
+    await writeSeller(doc);
     doc.moveDown();
     if ((isVat || vis.visCustomerVendorName) && vendor?.restaurantName) {
         doc.fontSize(14).text('Meals by', { underline: true });

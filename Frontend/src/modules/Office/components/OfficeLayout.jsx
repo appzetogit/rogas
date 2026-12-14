@@ -78,7 +78,7 @@ export default function App() {
         imageUrl: (v.coverImages && v.coverImages.length > 0) ? v.coverImages[0] : (v.profileImage || 'https://images.unsplash.com/photo-1555939594-58d7cb561ad1?auto=format&fit=crop&q=80'),
         shortName: (v.restaurantName || v.name || 'V').substring(0, 2).toUpperCase(),
         reviewsCount: v.totalRatings || 0,
-        description: v.description || 'Verified local organic kitchen partner offering healthy daily meals.',
+        description: v.description || '',
       }));
       setEmployees(employeesData);
       setVendors(vendorsData);
@@ -97,6 +97,28 @@ export default function App() {
   useEffect(() => {
     fetchDashboardData();
   }, []);
+
+  // Plans paid on Przelewy24 / Stripe become active when the provider confirms, after the office comes back: refresh
+  // the counts (pending tasks, assignments) whenever the tab is shown again.
+  useEffect(() => {
+    const onVisible = () => { if (document.visibilityState === 'visible') fetchDashboardData({ silent: true }); };
+    document.addEventListener('visibilitychange', onVisible);
+    window.addEventListener('focus', onVisible);
+    return () => {
+      document.removeEventListener('visibilitychange', onVisible);
+      window.removeEventListener('focus', onVisible);
+    };
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+  // Bell: the office's real open to-dos (no simulated alerts).
+  const [alertsOpen, setAlertsOpen] = useState(false);
+  const officeAlerts = [
+    ...(delivery && delivery.status !== 'ok' ? [{ key: 'pin', text: t("Set your office delivery location (map pin) on the Company Details page."), tab: 'company' }] : []),
+    ...(() => {
+      const n = employees.filter((e) => e.status === 'Active' && !(e.plans || []).length).length;
+      return n ? [{ key: 'unassigned', text: t("{{n}} active employee(s) have no meal plan yet.", { n }), tab: 'vendors' }] : [];
+    })(),
+  ];
 
   // 1. Employee Mutators (resolve true when saved, so the form can stay open on an error)
   const handleAddEmployee = async (empData) => {
@@ -204,10 +226,6 @@ export default function App() {
     }
   };
 
-  // Simple Notification banner alert simulation
-  const handleTriggerNotificationAlert = () => {
-    alert(t("System Notification: Curation Period ends soon. Please finalize subscriptions before Friday."));
-  };
 
   return (
     <div className="bg-brand-bg text-brand-text font-sans min-h-screen antialiased">
@@ -273,14 +291,27 @@ export default function App() {
           {/* Quick global widgets */}
           <div className="flex items-center gap-4">
             <LanguageSwitcher selectClassName="rounded-lg border border-brand-divider bg-transparent px-2 py-1 text-xs font-semibold text-brand-muted focus:outline-none cursor-pointer" />
-            <button
-              onClick={handleTriggerNotificationAlert}
-              className="p-2 text-brand-muted hover:bg-brand-bg rounded-full transition-colors cursor-pointer relative"
-              title={t("System Alerts")}
-            >
-              <Bell className="w-4 h-4" />
-              <span className="absolute top-1.5 right-1.5 w-2 h-2 bg-brand-error-text rounded-full animate-pulse"></span>
-            </button>
+            <div className="relative">
+              <button
+                onClick={() => setAlertsOpen((v) => !v)}
+                className="p-2 text-brand-muted hover:bg-brand-bg rounded-full transition-colors cursor-pointer relative"
+                title={t("System Alerts")}
+              >
+                <Bell className="w-4 h-4" />
+                {officeAlerts.length > 0 && <span className="absolute top-1.5 right-1.5 w-2 h-2 bg-brand-error-text rounded-full"></span>}
+              </button>
+              {alertsOpen && (
+                <div className="absolute right-0 mt-2 w-72 bg-white border border-brand-divider rounded-xl shadow-lg z-50 p-2">
+                  {officeAlerts.length === 0 ? (
+                    <p className="text-xs text-brand-muted p-3">{t("You're all caught up!")}</p>
+                  ) : officeAlerts.map((a) => (
+                    <button key={a.key} onClick={() => { setActiveTab(a.tab); setAlertsOpen(false); }} className="w-full text-left text-xs font-semibold text-brand-text p-3 rounded-lg hover:bg-brand-bg">
+                      {a.text}
+                    </button>
+                  ))}
+                </div>
+              )}
+            </div>
           </div>
         </header>
 

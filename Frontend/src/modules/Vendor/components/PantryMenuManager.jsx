@@ -26,6 +26,20 @@ export default function PantryMenuManager({ items, setItems }) {
   const [isAvailable, setIsAvailable] = useState(true);
   const [isLoading, setIsLoading] = useState(false);
 
+  // The list is loaded here every time the screen opens, so items the admin approved meanwhile show at once (the app-level
+  // load can run before the profile says this is a pantry shop, and then never repeats).
+  useEffect(() => {
+    let alive = true;
+    restaurantAPI.getMenu()
+      .then((res) => {
+        if (!alive) return;
+        const sections = res?.data?.data?.menu?.sections || [];
+        setItems(sections.flatMap((section) => (Array.isArray(section.items) ? section.items : [])));
+      })
+      .catch((err) => console.error("Failed to load pantry items:", err));
+    return () => { alive = false; };
+  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
   useEffect(() => {
     restaurantAPI.getAllCategories()
       .then(res => {

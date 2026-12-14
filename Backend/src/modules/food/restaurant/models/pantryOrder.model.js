@@ -50,6 +50,8 @@ const pantryOrderSchema = new mongoose.Schema(
             type: String,
             required: true
         }],
+        /** Note from the customer for the shop and the driver (allergies, gate code, where to leave the bag). */
+        customerNote: { type: String, default: '', maxlength: 300 },
         deliveryAddress: {
             street: { type: String, required: true },
             city: { type: String, required: true },

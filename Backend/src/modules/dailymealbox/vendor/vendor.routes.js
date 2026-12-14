@@ -70,13 +70,18 @@ router.get('/orders', authMiddleware, requireRoles('RESTAURANT'), async (req, re
         const today = new Date();
         today.setHours(0, 0, 0, 0);
 
-        const filter = { restaurantId: req.user.userId, deliveryDate: { $gte: today } };
+        const filter = {
+            restaurantId: req.user.userId,
+            deliveryDate: { $gte: today },
+            orderStatus: { $nin: ['cancelled', 'delivered'] }
+        };
         if (slot) filter.deliverySlot = slot;
         if (type) filter.orderType = type;
         if (status) filter.orderStatus = status;
 
         const orders = await FoodOrder.find(filter)
             .populate('userId', 'name phone')
+            .populate('mealPlanId', 'name')
             .sort({ deliverySlot: 1, createdAt: -1 });
 
         res.json({ success: true, orders });
@@ -571,11 +576,50 @@ router.get('/earnings/today', authMiddleware, requireRoles('RESTAURANT'), async 
         const delivered = orders.filter((o) => o.status === 'delivered');
         const d = sum(delivered);
         const all = sum(orders);
+
+        // Include paid pantry order deliveries scheduled for today (for pantry_shop vendors).
+        const { PantryOrder } = await import('../../food/restaurant/models/pantryOrder.model.js');
+        const tomorrow = addDays(today, 1);
+        const pantryOrders = await PantryOrder.find({
+            vendorId,
+            status: 'paid',
+            'dailyDeliveries.date': { $gte: today, $lt: tomorrow }
+        }).select('pricing dailyDeliveries').lean();
+
+        let pDeliveredOrders = 0, pDeliveredGross = 0, pDeliveredComm = 0, pDeliveredNet = 0;
+        let pExpectedOrders = 0, pExpectedNet = 0;
+        for (const po of pantryOrders) {
+            const totalDeliveries = Math.max(1, (po.dailyDeliveries || []).length);
+            const perBagGross = (Number(po.pricing?.itemsTotal || 0) + Number(po.pricing?.foodVatAmount || 0)) / totalDeliveries;
+            const perBagComm = percent > 0 ? Math.round(perBagGross * (percent / 100) * 100) / 100 : 0;
+            const perBagNet = Math.max(0, Math.round((perBagGross - perBagComm) * 100) / 100);
+            for (const del of po.dailyDeliveries || []) {
+                const delDate = del.date ? new Date(del.date) : null;
+                if (!delDate || delDate < today || delDate >= tomorrow || del.status === 'failed') continue;
+                pExpectedOrders += 1;
+                pExpectedNet += perBagNet;
+                if (del.status === 'delivered') {
+                    pDeliveredOrders += 1;
+                    pDeliveredGross += perBagGross;
+                    pDeliveredComm += perBagComm;
+                    pDeliveredNet += perBagNet;
+                }
+            }
+        }
+
         res.json({
             success: true,
             currency: orders.find((o) => o.pricing?.currency)?.pricing?.currency || null,
-            delivered: { orders: delivered.length, gross: r2(d.gross), commission: r2(d.commission), net: r2(d.net) },
-            expected: { orders: orders.length, net: r2(all.net) }
+            delivered: {
+                orders: delivered.length + pDeliveredOrders,
+                gross: r2(d.gross + pDeliveredGross),
+                commission: r2(d.commission + pDeliveredComm),
+                net: r2(d.net + pDeliveredNet)
+            },
+            expected: {
+                orders: orders.length + pExpectedOrders,
+                net: r2(all.net + pExpectedNet)
+            }
         });
     } catch (err) {
         res.status(400).json({ success: false, message: err.message });

@@ -1416,7 +1416,31 @@ export async function listOrdersAdmin(query) {
     }
   }
 
-  const [docs, total] = await Promise.all([
+  const { DMBDailyOrder } = await import('../../../dailymealbox/subscription/dmb.dailyOrder.model.js');
+  const dmbFilter = {};
+  if (restaurantIdRaw && mongoose.Types.ObjectId.isValid(restaurantIdRaw)) {
+    dmbFilter.vendorId = new mongoose.Types.ObjectId(restaurantIdRaw);
+  }
+  if (filter.createdAt) {
+    dmbFilter.deliveryDate = filter.createdAt;
+  }
+  if (rawStatus && rawStatus !== "all") {
+    const dmbStatusMap = {
+      scheduled: "scheduled",
+      pending: "scheduled",
+      accepted: "scheduled",
+      processing: { $in: ["preparing", "ready"] },
+      "food-on-the-way": "out_for_delivery",
+      delivered: "delivered",
+      canceled: { $in: ["skipped", "failed"] },
+      cancelled: { $in: ["skipped", "failed"] },
+      "offline-payments": { $in: ["scheduled", "preparing", "ready", "out_for_delivery", "delivered"] }
+    };
+    if (dmbStatusMap[rawStatus]) dmbFilter.status = dmbStatusMap[rawStatus];
+    else dmbFilter._id = null; // payment-failed / refunded / restaurant-cancelled
+  }
+
+  const [docs, dmbDocs, foodTotal, dmbTotal] = await Promise.all([
     FoodOrder.find(filter)
       .select("+deliveryOtp")
       .populate("userId", "name phone email")
@@ -1426,9 +1450,39 @@ export async function listOrdersAdmin(query) {
       .skip(skip)
       .limit(limit)
       .lean(),
+    DMBDailyOrder.find(dmbFilter)
+      .populate("userId", "name phone email")
+      .populate("vendorId", "restaurantName area city ownerPhone")
+      .populate("dispatch.deliveryPartnerId", "name phone")
+      .sort({ deliveryDate: -1, createdAt: -1 })
+      .skip(skip)
+      .limit(limit)
+      .lean(),
     FoodOrder.countDocuments(filter),
+    DMBDailyOrder.countDocuments(dmbFilter),
   ]);
-  const paginated = buildPaginatedResult({ docs: docs.map(d => normalizeOrderForClient(d)), total, page, limit });
+
+  const mappedFood = docs.map(d => normalizeOrderForClient(d));
+  const mappedDmb = dmbDocs.map(d => ({
+    ...d,
+    orderMongoId: d._id.toString(),
+    orderId: d.orderId || d._id.toString(),
+    orderStatus: d.status,
+    restaurantId: d.vendorId,
+    createdAt: d.deliveryDate || d.createdAt,
+    pricing: {
+      subtotal: d.pricing?.foodCost || 0,
+      deliveryFee: d.pricing?.deliveryFee || 0,
+      platformFee: d.pricing?.platformFee || 0,
+      tax: (d.pricing?.foodVatAmount || 0) + (d.pricing?.deliveryVatAmount || 0),
+      discount: 0,
+      total: d.pricing?.totalPrice || 0
+    }
+  }));
+  const combined = [...mappedFood, ...mappedDmb]
+    .sort((a, b) => new Date(b.createdAt) - new Date(a.createdAt))
+    .slice(0, limit);
+  const paginated = buildPaginatedResult({ docs: combined, total: foodTotal + dmbTotal, page, limit });
   return { ...paginated, orders: paginated.data };
 }
 

@@ -96,7 +96,14 @@ test('checkout: own sub-zone has no surcharge; another sub-zone adds the flat su
     assert.equal(o2.crossZone, true);
     assert.equal(String(o2.zoneId), String(w.zone._id), 'the order belongs to the CUSTOMER zone');
     assert.equal(o2.pricing.crossZoneSurcharge, 3);
-    // a second bag in the same slot pays no second surcharge
+    // while the first bag is unpaid (customer left the payment page) a new checkout still pays the surcharge
+    const retry = await buy(shopFar, itemFar);
+    assert.equal(retry.status, 200);
+    const retried = (await PantryOrder.find({ vendorId: shopFar._id }).sort({ createdAt: 1 }))[1];
+    assert.equal(retried.pricing.crossZoneSurcharge, 3, 'an unpaid checkout covers nothing');
+    await PantryOrder.deleteOne({ _id: retried._id });
+    // once the first bag is paid, a second bag in the same slot pays no second surcharge
+    await PantryOrder.updateOne({ _id: o2._id }, { $set: { status: 'paid' } });
     const again = await buy(shopFar, itemFar);
     assert.equal(again.status, 200);
     const second = (await PantryOrder.find({ vendorId: shopFar._id }).sort({ createdAt: 1 }))[1];

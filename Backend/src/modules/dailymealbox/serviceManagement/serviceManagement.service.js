@@ -24,7 +24,20 @@ export async function createDeliveryUnavailableRequest(driverId, data) {
         remarks: data.remarks || '',
         zoneId: data.zoneId || null,
     });
-    return request.save();
+    const saved = await request.save();
+    try {
+        const { raiseAdminAlert } = await import('../admin/adminAlerts.service.js');
+        await raiseAdminAlert({
+            type: 'delivery_unavailable',
+            severity: 'warning',
+            title: 'Driver unavailability request',
+            message: `Driver requested unavailability for ${data.date || ''} (${data.slot || ''})`,
+            entityType: 'ServiceRequest',
+            entityId: saved._id,
+            link: '/admin/food/service/delivery'
+        });
+    } catch { /* ignore */ }
+    return saved;
 }
 
 export async function getDriverRequests(driverId) {
@@ -94,7 +107,62 @@ export async function respondToRideTransfer(transferId, driverId, response) {
 
     transfer.status = response; // 'accepted' or 'rejected'
     transfer.respondedAt = new Date();
-    return transfer.save();
+    await transfer.save();
+
+    if (response === 'accepted') {
+        const dayStart = new Date(transfer.date);
+        dayStart.setUTCHours(0, 0, 0, 0);
+        const dayEnd = new Date(dayStart);
+        dayEnd.setUTCDate(dayEnd.getUTCDate() + 1);
+
+        const [{ CollectionBatch }, { DMBDailyOrder }, { PantryOrder }] = await Promise.all([
+            import('../delivery/collectionBatch.model.js'),
+            import('../subscription/dmb.dailyOrder.model.js'),
+            import('../../food/restaurant/models/pantryOrder.model.js')
+        ]);
+
+        const batchFilter = {
+            driverId: transfer.originalDriverId,
+            deliveryDate: { $gte: dayStart, $lt: dayEnd },
+            deliverySlot: transfer.slot,
+            status: { $in: ['driver_assigned', 'driver_en_route', 'collected'] }
+        };
+        await CollectionBatch.updateMany(batchFilter, { $set: { driverId } });
+
+        await DMBDailyOrder.updateMany(
+            {
+                'dispatch.deliveryPartnerId': transfer.originalDriverId,
+                deliveryDate: { $gte: dayStart, $lt: dayEnd },
+                deliverySlot: transfer.slot,
+                status: { $nin: ['delivered', 'skipped', 'failed'] }
+            },
+            { $set: { 'dispatch.deliveryPartnerId': driverId } }
+        );
+
+        await PantryOrder.updateMany(
+            {
+                dailyDeliveries: {
+                    $elemMatch: {
+                        driverId: transfer.originalDriverId,
+                        date: { $gte: dayStart, $lt: dayEnd },
+                        slot: transfer.slot,
+                        status: { $nin: ['delivered', 'failed'] }
+                    }
+                }
+            },
+            { $set: { 'dailyDeliveries.$[d].driverId': driverId } },
+            {
+                arrayFilters: [{
+                    'd.driverId': transfer.originalDriverId,
+                    'd.date': { $gte: dayStart, $lt: dayEnd },
+                    'd.slot': transfer.slot,
+                    'd.status': { $nin: ['delivered', 'failed'] }
+                }]
+            }
+        );
+    }
+
+    return transfer;
 }
 
 // ─── Vendor Services ─────────────────────────────────────────────────────────
@@ -111,7 +179,20 @@ export async function createVendorUnavailableRequest(vendorId, data) {
         remarks: data.remarks || '',
         mealPlanId: data.mealPlanId || null,
     });
-    return request.save();
+    const saved = await request.save();
+    try {
+        const { raiseAdminAlert } = await import('../admin/adminAlerts.service.js');
+        await raiseAdminAlert({
+            type: 'vendor_unavailable',
+            severity: 'warning',
+            title: 'Vendor meal unavailability request',
+            message: `Vendor reported meal unavailability for ${data.date || ''}`,
+            entityType: 'ServiceRequest',
+            entityId: saved._id,
+            link: '/admin/food/service/vendor'
+        });
+    } catch { /* ignore */ }
+    return saved;
 }
 
 export async function getVendorRequests(vendorId) {

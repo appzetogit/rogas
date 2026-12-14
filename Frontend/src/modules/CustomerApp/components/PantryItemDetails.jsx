@@ -18,6 +18,26 @@ export function PantryItemDetails() {
   const initialItem = location.state?.item;
   
   const { cart, addItem, removeItem, getItemQuantity, totalItems } = usePantryCart();
+  // The heart: the customer's favourites (saved on their account, shown under "Favourites" in the Pantry tab).
+  const [liked, setLiked] = useState(false);
+  useEffect(() => {
+    let alive = true;
+    dmbCustomerAPI.favoritePantryItems()
+      .then((res) => { if (alive) setLiked((res.data?.itemIds || []).includes(String(id))); })
+      .catch(() => {});
+    return () => { alive = false; };
+  }, [id]);
+  const toggleLiked = async () => {
+    const next = !liked;
+    setLiked(next);
+    try {
+      await dmbCustomerAPI.setFavoritePantryItem(id, next);
+      toast.success(next ? t("Added to favourites") : t("Removed from favourites"));
+    } catch {
+      setLiked(!next);
+      toast.error(t("Could not update your favourites. Please try again."));
+    }
+  };
   const [item, setItem] = useState(initialItem || null);
   const [loading, setLoading] = useState(!initialItem);
   const [scrolled, setScrolled] = useState(false);
@@ -112,8 +132,13 @@ export function PantryItemDetails() {
           <ArrowLeft size={24} />
         </button>
         <h1 className="text-xl font-extrabold text-primary text-center">{t("Item Details")}</h1>
-        <button className="text-primary cursor-pointer active:scale-95 transition-all w-8 h-8 rounded-full flex items-center justify-center hover:bg-slate-100">
-          <Heart size={20} />
+        <button
+          onClick={toggleLiked}
+          aria-pressed={liked}
+          aria-label={liked ? t("Remove from favourites") : t("Add to favourites")}
+          className="text-primary cursor-pointer active:scale-95 transition-all w-8 h-8 rounded-full flex items-center justify-center hover:bg-slate-100"
+        >
+          <Heart size={20} className={liked ? "fill-red-500 text-red-500" : ""} />
         </button>
       </header>
 

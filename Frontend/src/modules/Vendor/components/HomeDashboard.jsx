@@ -21,10 +21,11 @@ export default function HomeDashboard({
   onMarkAllReady,
   onNavigateToTab,
   onOpenSubView,
-  subscriberCount
+  subscriberCount,
+  unreadNotifCount = 0,
+  onOpenNotifications
 }) {
   const { t } = useTranslation("vendor");
-  const [showOtaUpdate, setShowOtaUpdate] = useState(true);
   const { acceptedBatch, clearAcceptedBatch } = useRestaurantNotifications();
   const [otpInput, setOtpInput] = useState('');
   const [isVerifying, setIsVerifying] = useState(false);
@@ -170,16 +171,43 @@ export default function HomeDashboard({
     }
   };
 
-  // Derive stats dynamically from state
-  const totalOrders = orders.length;
-  const subsCount = orders.filter((o) => o.type === 'Subscription').length;
-  const oneTimeCount = orders.filter((o) => o.type === 'One-time').length;
+  // Today's and tomorrow's real work: meal orders plus, for a pantry shop, pantry bag deliveries (each date + slot).
+  const isPantryShop = profile?.vendorType === 'pantry_shop';
+  const localDate = (offset) => {
+    const d = new Date();
+    d.setDate(d.getDate() + offset);
+    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+  };
+  const [dayStats, setDayStats] = useState(null);
+  useEffect(() => {
+    let alive = true;
+    const day = async (offset) => {
+      const date = localDate(offset);
+      const [meals, pantry] = await Promise.all([
+        dmbVendorAPI.getDailyOrders({ date }).then((r) => r.data?.orders || []).catch(() => []),
+        isPantryShop ? dmbVendorAPI.getVendorPantryOrders({ date }).then((r) => r.data?.orders || []).catch(() => []) : Promise.resolve([]),
+      ]);
+      const live = meals.filter((o) => !['skipped', 'cancelled'].includes(o.status));
+      return { meals: live, pantry };
+    };
+    const load = () => Promise.all([day(0), day(1)]).then(([today, tomorrow]) => { if (alive) setDayStats({ today, tomorrow }); });
+    load();
+    const id = setInterval(load, 60000);
+    return () => { alive = false; clearInterval(id); };
+  }, [isPantryShop]); // eslint-disable-line react-hooks/exhaustive-deps
 
-  // Let's count some beautiful portions
-  const activeMealsPortionsText = meals.
-  filter((m) => m.status === 'Active').
-  map((m) => `${m.name.split(' ')[0]} ×${m.portions}`).
-  join(' · ');
+  const totalOrders = dayStats ? dayStats.today.meals.length + dayStats.today.pantry.length : orders.length;
+  const subsCount = dayStats ? dayStats.today.meals.filter((o) => o.orderType === 'subscription').length : 0;
+  const oneTimeCount = dayStats ? dayStats.today.meals.filter((o) => o.orderType !== 'subscription').length + dayStats.today.pantry.length : 0;
+  const tomorrowCount = dayStats ? dayStats.tomorrow.meals.length + dayStats.tomorrow.pantry.length : null;
+  // Portions to cook tomorrow, from tomorrow's actual orders.
+  const tomorrowPortions = Object.entries((dayStats?.tomorrow.meals || []).reduce((acc, o) => {
+    (o.meals || []).forEach((m) => { const n = m.mealPlanName || m.name || t("Meal"); acc[n] = (acc[n] || 0) + (Number(m.quantity) || 1); });
+    return acc;
+  }, {}));
+  const hour = new Date().getHours();
+  const greeting = hour < 12 ? t("Good morning,") : hour < 17 ? t("Good afternoon,") : t("Good evening,");
+  const displayName = String(profile?.name || profile?.restaurantName || profile?.ownerName || '').trim().split(' ')[0];
 
   return (
     <div className="flex-grow pt-0 md:pt-6 pb-20 md:pb-6 font-sans px-4 select-none max-w-7xl mx-auto w-full text-left">
@@ -198,22 +226,37 @@ export default function HomeDashboard({
                 <ChefHat className="w-6 h-6 text-white" />
               </span>
               <div>
-                <h1 className="text-xl md:text-2xl font-black tracking-tight">{t("Good morning,")} {profile.name.split(' ')[0]}</h1>
+                <h1 className="text-xl md:text-2xl font-black tracking-tight">{greeting} {displayName}</h1>
                 <p className="text-xs text-white/80 font-medium">{new Date().toLocaleDateString(getCurrentLanguage(), { weekday: "long", day: "numeric", month: "long", year: "numeric" })}</p>
               </div>
             </div>
 
-            {/* Profile Avatar button */}
-            <div
-              onClick={() => onNavigateToTab('profile')}
-              className="w-10 h-10 md:w-11 md:h-11 rounded-full bg-white/20 hover:bg-white/30 backdrop-blur-md border border-white/30 text-white flex items-center justify-center font-bold text-sm overflow-hidden shrink-0 cursor-pointer shadow-md transition-all active:scale-95 ml-4"
-              title={t("Go to Profile")}
-            >
-              {profile?.profileImage?.url || (typeof profile?.profileImage === 'string' && profile?.profileImage) ? (
-                <img src={profile?.profileImage?.url || profile?.profileImage} alt={t("Profile")} className="w-full h-full object-cover" />
-              ) : (
-                profile.avatarInitials || t("VP")
+            <div className="flex items-center gap-2 ml-4">
+              {onOpenNotifications && (
+                <button
+                  type="button"
+                  onClick={onOpenNotifications}
+                  className="relative w-10 h-10 rounded-full bg-white/20 hover:bg-white/30 backdrop-blur-md border border-white/30 text-white flex items-center justify-center shrink-0 cursor-pointer shadow-md transition-all active:scale-95"
+                  aria-label={t("Notifications")}
+                >
+                  <Bell className="w-5 h-5" />
+                  {unreadNotifCount > 0 && (
+                    <span className="absolute top-2 right-2 w-2 h-2 rounded-full bg-red-400 ring-2 ring-[#056f59]" />
+                  )}
+                </button>
               )}
+              {/* Profile Avatar button */}
+              <div
+                onClick={() => onNavigateToTab('profile')}
+                className="w-10 h-10 md:w-11 md:h-11 rounded-full bg-white/20 hover:bg-white/30 backdrop-blur-md border border-white/30 text-white flex items-center justify-center font-bold text-sm overflow-hidden shrink-0 cursor-pointer shadow-md transition-all active:scale-95"
+                title={t("Go to Profile")}
+              >
+                {profile?.profileImage?.url || (typeof profile?.profileImage === 'string' && profile?.profileImage) ? (
+                  <img src={profile?.profileImage?.url || profile?.profileImage} alt={t("Profile")} className="w-full h-full object-cover" />
+                ) : (
+                  profile.avatarInitials || t("VP")
+                )}
+              </div>
             </div>
           </div>
 
@@ -316,8 +359,8 @@ export default function HomeDashboard({
                 </div>
               )}
               
-              <div className="flex justify-between items-center gap-2">
-                <p className="text-[11px] text-slate-400 font-medium leading-normal max-w-[280px]">
+              <div className="flex flex-wrap justify-between items-center gap-2">
+                <p className="text-[11px] text-slate-400 font-medium leading-normal basis-full">
                   {displayBatch?.status === 'collected'
                     ? t("All meal boxes have been handed over to the driver.")
                     : (displayBatch?.otp 
@@ -343,7 +386,7 @@ export default function HomeDashboard({
                     {isRegeneratingPin ? t("Generating...") : t("New PIN")}
                   </button>
                 )}
-                {displayBatch && displayBatch.status !== 'collected' && !displayBatch.driverName && (
+                {!isPantryShop && displayBatch && displayBatch.status !== 'collected' && !displayBatch.driverName && (
                   <button
                     onClick={handleResendBatch}
                     disabled={isResending}
@@ -360,36 +403,6 @@ export default function HomeDashboard({
 
         {/* Right sidebar column (spans 1 column on desktop) */}
         <div className="space-y-5">
-          {/* Dismissible OTA Banners */}
-          <div className="space-y-3 animate-fadeIn">
-            {showOtaUpdate && (
-              <div
-                id="banner-update"
-                className="bg-primary/10 border border-primary/20 text-primary px-4 py-3 rounded-2xl flex items-start justify-between shadow-xs"
-              >
-                <div className="flex gap-2.5">
-                  <Bell className="w-5 h-5 shrink-0 mt-0.5 text-primary" />
-                  <p className="text-[12px] leading-snug font-semibold text-primary-900">
-                    {t("App updated: New: Flash deals + Revenue forecast")}
-                  </p>
-                </div>
-                <button
-                  onClick={() => setShowOtaUpdate(false)}
-                  className="active:scale-90 transition-transform text-primary/70 hover:text-primary shrink-0"
-                >
-                  <X className="w-4 h-4" />
-                </button>
-              </div>
-            )}
-
-            <div className="bg-secondary/10 border border-secondary/20 text-secondary-900 px-4 py-3 rounded-2xl flex items-start gap-2.5 shadow-xs">
-              <AlertTriangle className="w-5 h-5 shrink-0 mt-0.5 text-secondary" />
-              <p className="text-[12px] leading-snug font-semibold">
-                {t("Flash deals disabled in your city. Admin will enable when ready.")}
-              </p>
-            </div>
-          </div>
-
           {/* Today's Net Earnings display */}
           <div className="bg-white rounded-2xl p-4 shadow-xs border border-slate-100 flex justify-between items-center text-left hover:shadow-md transition-all duration-300">
             <div>
@@ -413,45 +426,35 @@ export default function HomeDashboard({
             
             <div className="bg-slate-50 rounded-xl p-3 flex justify-between items-center border border-slate-100">
               <span className="text-[13px] text-slate-600 font-bold">{t("Expected orders:")}</span>
-              <span className="text-lg font-black text-primary">~19</span>
+              <span className="text-lg font-black text-primary">{tomorrowCount ?? '…'}</span>
             </div>
 
-            {/* Active portions list rendered as visual pills/chips */}
-            <div className="space-y-1.5">
-              <p className="text-[11px] text-slate-400 font-extrabold uppercase tracking-wider">{t("Required Portions")}</p>
-              <div className="flex flex-wrap gap-1.5">
-                {activeMealsPortionsText.split(' · ').map((portion, idx) => {
-                  if (!portion) return null;
-                  const [name, count] = portion.split(' ×');
-                  return (
-                    <span key={idx} className="inline-flex items-center gap-1 px-2.5 py-1 bg-primary/5 text-primary border border-primary/10 rounded-lg text-[11px] font-bold">
-                      <span className="text-primary-900 font-extrabold">{name}</span>
-                      <span className="opacity-60 font-semibold">×</span>
-                      <span className="text-primary-700 font-extrabold">{count}</span>
-                    </span>
-                  );
-                })}
+            {/* Portions to cook tomorrow (meal kitchens only; a pantry shop packs items, see Orders) */}
+            {!isPantryShop && (
+              <div className="space-y-1.5">
+                <p className="text-[11px] text-slate-400 font-extrabold uppercase tracking-wider">{t("Required Portions")}</p>
+                {tomorrowPortions.length === 0 ? (
+                  <p className="text-[12px] text-slate-500 font-medium">{t("No meals ordered for tomorrow yet.")}</p>
+                ) : (
+                  <div className="flex flex-wrap gap-1.5">
+                    {tomorrowPortions.map(([name, count]) => (
+                      <span key={name} className="inline-flex items-center gap-1 px-2.5 py-1 bg-primary/5 text-primary border border-primary/10 rounded-lg text-[11px] font-bold">
+                        <span className="text-primary-900 font-extrabold">{name}</span>
+                        <span className="opacity-60 font-semibold">×</span>
+                        <span className="text-primary-700 font-extrabold">{count}</span>
+                      </span>
+                    ))}
+                  </div>
+                )}
               </div>
-            </div>
-            
-            {/* Navigation links styled as premium action buttons */}
-            <div className="grid grid-cols-2 gap-2 pt-2 border-t border-slate-100">
-              <button
-                onClick={() => onNavigateToTab('Menu')}
-                className="w-full flex items-center justify-center gap-1 py-2 border border-primary/20 text-primary font-bold text-[12px] rounded-xl hover:bg-primary/5 active:scale-95 transition-all cursor-pointer"
-              >
-                <span>{t("Ingredient plan")}</span>
-                <ArrowRight className="w-3.5 h-3.5" />
-              </button>
-              
-              <button
-                onClick={() => onNavigateToTab('Orders')}
-                className="w-full flex items-center justify-center gap-1 py-2 border border-primary/20 text-primary font-bold text-[12px] rounded-xl hover:bg-primary/5 active:scale-95 transition-all cursor-pointer"
-              >
-                <span>{t("Portion checklist")}</span>
-                <ArrowRight className="w-3.5 h-3.5" />
-              </button>
-            </div>
+            )}
+            <button
+              onClick={() => onNavigateToTab('Orders')}
+              className="w-full flex items-center justify-center gap-1 py-2 border border-primary/20 text-primary font-bold text-[12px] rounded-xl hover:bg-primary/5 active:scale-95 transition-all cursor-pointer"
+            >
+              <span>{t("Open orders")}</span>
+              <ArrowRight className="w-3.5 h-3.5" />
+            </button>
           </div>
         </div>
       </div>
