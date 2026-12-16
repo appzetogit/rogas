@@ -1,5 +1,5 @@
 /**
- * One delivery fee per slot: fee precedence (zone override > slot fee > platform fee), and a delivery that rides on a trip the
+ * One delivery fee per slot: fee precedence (a zone's own fee > the platform delivery fee, both in Fee Management), and a delivery that rides on a trip the
  * customer already has (another plan, a single meal, a pantry bag) in the same zone, day and slot costs no second fee —
  * decided by who bought first, so plans never cover each other into a free ride.
  * Needs a LOCAL MongoDB:   AMENDMENT_TEST_MONGO_URI=mongodb://127.0.0.1:27099 node --test tests/slotFee.test.mjs
@@ -9,7 +9,7 @@ import assert from 'node:assert/strict';
 import mongoose from 'mongoose';
 import { connect, disconnect, seedWorld, setControl, clearControls, nextWeekday } from './helpers/amendmentFixtures.mjs';
 
-let w, pricing, checkout, subSvc, slotSvc, bundling, zoneFees, time;
+let w, pricing, checkout, subSvc, slotSvc, bundling, fees, time;
 
 before(async () => {
     await connect('slot_fee_test');
@@ -19,7 +19,7 @@ before(async () => {
     subSvc = await import('../src/modules/dailymealbox/subscription/subscription.service.js');
     slotSvc = await import('../src/modules/dailymealbox/deliverySlot/deliverySlot.service.js');
     bundling = await import('../src/modules/dailymealbox/subscription/deliveryBundling.js');
-    zoneFees = await import('../src/modules/dailymealbox/platform/zoneFee.js');
+    fees = await import('../src/modules/dailymealbox/platform/fees.service.js');
     time = await import('../src/utils/platformTime.js');
     await slotSvc.listSlots(); // seeds breakfast / lunch / dinner
 });
@@ -32,7 +32,7 @@ beforeEach(async () => {
     await w.DMBSubscription.deleteMany({});
     await w.DMBDailyOrder.deleteMany({});
     await w.DeliverySlot.updateMany({}, { $set: { deliveryFee: null } });
-    await zoneFees.removeZoneFee(w.zone._id);
+    await fees.setZoneDeliveryFee(w.zone._id, null);
 });
 
 const input = async (over = {}) => ({
@@ -47,33 +47,27 @@ const buy = async (inp) => {
 };
 const quote = (inp, extra = {}) => pricing.quoteSubscription({ ...inp, ...extra }, { userId: w.user._id });
 
-test('fee precedence: the zone override beats the slot fee, the slot fee beats the platform fee', async () => {
+test('fee precedence: a zone with its own fee beats the platform delivery fee; an old slot fee is ignored', async () => {
     const platform = await quote(await input());
     assert.equal(platform.deliveryFeeSource, 'platform');
     assert.equal(platform.totals.delivery, 25, '5 deliveries x the platform fee of 5');
 
-    await slotSvc.updateSlot((await w.DeliverySlot.findOne({ key: 'lunch' }))._id, { deliveryFee: 7 });
-    const slot = await quote(await input());
-    assert.equal(slot.deliveryFeeSource, 'slot');
-    assert.deepEqual(slot.deliveryFeeBySlot, { lunch: 7 });
-    assert.equal(slot.totals.delivery, 35);
+    await w.DeliverySlot.updateOne({ key: 'lunch' }, { $set: { deliveryFee: 7 } });
+    assert.equal((await quote(await input())).totals.delivery, 25, 'slots no longer have a fee of their own');
 
-    const dinner = await quote(await input({ deliverySlots: ['dinner'] }));
-    assert.equal(dinner.deliveryFeeSource, 'platform', 'a slot without its own fee keeps the platform fee');
-    assert.equal(dinner.totals.delivery, 25);
-
-    await setControl('zoneDeliveryPricing', { enabled: true });
-    await zoneFees.setZoneFee({ zoneId: w.zone._id, feePerOrder: 9 });
+    await fees.setZoneDeliveryFee(w.zone._id, 9);
     const zone = await quote(await input());
     assert.equal(zone.deliveryFeeSource, 'zone');
     assert.equal(zone.totals.delivery, 45);
+    assert.equal((await fees.deliveryFeeForZone(w.zone2._id)).source, 'platform', 'other zones keep the platform fee');
+
+    await fees.setZoneDeliveryFee(w.zone._id, null);
+    assert.equal((await quote(await input())).totals.delivery, 25, '"Use default" puts the zone back on the platform fee');
 });
 
-test('two slots in one plan each carry their own fee', async () => {
-    await slotSvc.updateSlot((await w.DeliverySlot.findOne({ key: 'lunch' }))._id, { deliveryFee: 7 });
-    await slotSvc.updateSlot((await w.DeliverySlot.findOne({ key: 'dinner' }))._id, { deliveryFee: 4 });
+test('two slots in one plan each pay the delivery fee', async () => {
     const q = await quote(await input({ deliverySlots: ['lunch', 'dinner'] }));
-    assert.equal(q.totals.delivery, 5 * 7 + 5 * 4);
+    assert.equal(q.totals.delivery, 5 * 5 + 5 * 5);
 });
 
 test('slot fee validation: bad values are refused and an empty value clears it', async () => {
@@ -148,14 +142,13 @@ test('plans of someone else, other zones, cancelled or abandoned checkouts never
     assert.ok((await quote(await second())).totals.delivery > 0, 'checking out again after leaving the payment page still charges delivery');
 });
 
-test('the generated daily orders carry no fee on waived days and the slot fee on the others', async () => {
-    await slotSvc.updateSlot((await w.DeliverySlot.findOne({ key: 'dinner' }))._id, { deliveryFee: 4 });
+test('the generated daily orders carry no fee on waived days and the delivery fee on the others', async () => {
     await buy(await input({ deliverySlots: ['lunch'] }));
     const b = await buy(await second({ deliverySlots: ['lunch', 'dinner'] }));
     const day = (await w.DMBSubscription.findById(b._id).lean()).quote.deliveryFeeWaived[0].split(':')[0];
     const delivery = (slot) => ({ slot, meals: [{ mealPlanId: w.bistroMeal._id, quantity: 1 }] });
     assert.equal(pricing.priceDailyOrder(b, new Date(day), delivery('lunch')).deliveryFee, 0, 'lunch rides on the first plan');
-    assert.equal(pricing.priceDailyOrder(b, new Date(day), delivery('dinner')).deliveryFee, 4, 'dinner pays the dinner fee');
+    assert.equal(pricing.priceDailyOrder(b, new Date(day), delivery('dinner')).deliveryFee, 5, 'dinner pays the delivery fee');
 });
 
 test('single meals and pantry bags count as an existing trip', async () => {

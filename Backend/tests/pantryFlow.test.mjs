@@ -62,14 +62,14 @@ before(async () => {
     const { listSlots: reload } = await import('../src/modules/dailymealbox/deliverySlot/deliverySlot.service.js');
     await reload();
     await M.Fee.updateMany({}, { $set: { feePerOrder: 5 } });
-    await (await import('../src/modules/food/admin/models/feeSettings.model.js')).FoodFeeSettings.create({ platformFee: 2, isActive: true });
+    // Fee Management: platform fee 2 per order; pantry-item VAT 8 % comes from the city (fixture: Warsaw).
+    await (await import('../src/modules/dailymealbox/platform/fees.service.js')).updateFeeSettings({ platformFee: 2 });
 
-    // Pantry shop (vendor B) with two items, 8% food VAT.
+    // Pantry shop (vendor B) with two items.
     shop = await M.FoodRestaurant.create({
         restaurantName: 'Corner Pantry', ownerName: 'Pawel', ownerPhone: nextPhone(), status: 'approved', zoneId: w.zone._id, vendorType: 'pantry_shop',
         location: { type: 'Point', coordinates: [WARSAW.lng + 0.005, WARSAW.lat + 0.005], latitude: WARSAW.lat + 0.005, longitude: WARSAW.lng + 0.005 }
     });
-    await M.Commission.create({ restaurantId: shop._id, foodVatPercent: 8 });
     milk = await M.FoodItem.create({ restaurantId: shop._id, name: 'Milk 1L', price: 4, isAvailable: true });
     bread = await M.FoodItem.create({ restaurantId: shop._id, name: 'Bread', price: 6, isAvailable: true });
 

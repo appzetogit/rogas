@@ -57,12 +57,6 @@ export const adminSidebarMenu = [
         path: "/admin/food/subscribers",
         icon: "Users",
       },
-      {
-        type: "link",
-        label: "Vendor Commission",
-        path: "/admin/food/restaurants/commission",
-        icon: "DollarSign",
-      },
     ],
   },
 
@@ -73,11 +67,11 @@ export const adminSidebarMenu = [
     label: "PLATFORM CONTROLS",
     roles: ["SUPER_ADMIN", "CITY_MANAGER", "FLEET_MANAGER", "CUSTOMER_SERVICE", "MARKETING_MANAGER", "WEB_MANAGER", "ACCOUNTANT"],
     items: [
+      { type: "link", label: "Fee Management", path: "/admin/food/fee-management", icon: "DollarSign", roles: ["SUPER_ADMIN", "ACCOUNTANT"] },
       { type: "link", label: "Admin Controls (ACM)", path: "/admin/food/dmb/controls", icon: "Settings" },
       { type: "link", label: "Alerts", path: "/admin/food/dmb/alerts", icon: "AlertTriangle" },
       { type: "link", label: "Scheduled Jobs", path: "/admin/food/dmb/jobs", icon: "Clock", roles: ["SUPER_ADMIN"] },
       { type: "link", label: "Holidays", path: "/admin/food/dmb/holidays", icon: "Calendar", roles: ["SUPER_ADMIN", "CITY_MANAGER"] },
-      { type: "link", label: "Zone Delivery Fees", path: "/admin/food/dmb/zone-fees", icon: "DollarSign", roles: ["SUPER_ADMIN", "CITY_MANAGER"] },
       { type: "link", label: "Reward Points", path: "/admin/food/dmb/loyalty", icon: "Award", roles: ["SUPER_ADMIN", "MARKETING_MANAGER", "ACCOUNTANT", "CUSTOMER_SERVICE"] },
       {
         type: "expandable",
@@ -152,8 +146,7 @@ export const adminSidebarMenu = [
       { type: "link", label: "Delivery Cash Limit", path: "/admin/food/delivery-cash-limit", icon: "Wallet" },
       { type: "link", label: "Cash on Delivery", path: "/admin/food/dmb/cod", icon: "Wallet", roles: ["SUPER_ADMIN", "ACCOUNTANT"] },
       { type: "link", label: "Cash Limit Settlement", path: "/admin/food/cash-limit-settlement", icon: "Receipt" },
-      { type: "link", label: "Order-Based Delivery Fee", path: "/admin/food/order-based-delivery-fee", icon: "DollarSign" },
-      { type: "link", label: "Pantry Delivery Fee", path: "/admin/food/pantry-delivery-fee", icon: "DollarSign" },
+      { type: "link", label: "Driver Pay per Order", path: "/admin/food/order-based-delivery-fee", icon: "DollarSign" },
       { type: "link", label: "Delivery Support Tickets", path: "/admin/food/delivery-support-tickets", icon: "MessageSquare" },
       { type: "link", label: "Delivery Emergency Help", path: "/admin/food/delivery-emergency-help", icon: "Phone" },
     ],

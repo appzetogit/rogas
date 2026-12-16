@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react"
-import { IndianRupee, Loader2, Wallet } from "lucide-react"
+import { Banknote, Loader2, Wallet } from "lucide-react"
 import { adminAPI } from "@food/api"
 import { toast } from "sonner"
 const debugLog = (...args) => {}
@@ -124,7 +124,7 @@ export default function DeliveryCashLimit() {
       <div className="max-w-5xl mx-auto">
         <div className="bg-white rounded-xl shadow-sm border border-slate-200 p-6">
           <div className="flex items-center gap-3 mb-2">
-            <IndianRupee className="w-5 h-5 text-slate-700" />
+            <Banknote className="w-5 h-5 text-slate-700" />
             <h1 className="text-2xl font-bold text-slate-900">Delivery Cash Limit</h1>
           </div>
 
@@ -136,7 +136,7 @@ export default function DeliveryCashLimit() {
 
           <div className="p-4 bg-emerald-50 border border-emerald-200 rounded-lg mb-6">
             <div className="flex items-start gap-3">
-              <IndianRupee className="w-5 h-5 text-emerald-700 mt-0.5" />
+              <Banknote className="w-5 h-5 text-emerald-700 mt-0.5" />
               <div className="flex-1">
                 <div className="font-semibold text-emerald-900 mb-1">
                   Delivery Boy Available Cash Limit (Global)

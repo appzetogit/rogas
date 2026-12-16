@@ -9,7 +9,7 @@ import { logger } from '../../../utils/logger.js';
 /**
  * Monthly Settlement Statements — "Rozliczenie" (Gap AB, ACM-166) — self-billing records for parties that cannot
  * invoice DailyMealBox because they trade under działalność nierejestrowana:
- *   cook           Track 1 home cooks (gross = food value of their delivered orders; 15% commission)
+ *   cook           Track 1 home cooks (gross = food value of their delivered orders; commission from Fee Management)
  *   fleet_partner  individual_unregistered delivery partners (gross = their drivers' delivery earnings) — Gap AD
  * Not a VAT invoice: VAT is always 0. Generated on the 1st at 06:00 for the previous month; PDFs are produced on
  * demand from the stored figures (identical every time). Annual summary = the 12 monthly statements (for PIT).
@@ -63,7 +63,8 @@ export const settleCook = async (vendor, period) => {
         { $group: { _id: null, gross: { $sum: '$pricing.foodCost' }, n: { $sum: 1 }, currency: { $first: '$pricing.currency' } } }
     ]);
     if (!row?.n) return null;
-    const rate = Number(vendor.commissionRate ?? 0.15);
+    const { commissionPctFor } = await import('../platform/fees.service.js');
+    const rate = (await commissionPctFor(vendor._id)) / 100; // Fee Management
     const gross = r2(row.gross);
     const commission = r2(gross * rate);
     const doc = await DMBSettlement.create({
@@ -104,7 +105,7 @@ export const generateMonthlySettlements = async (now = new Date()) => {
     const { FoodRestaurant } = await import('../../food/restaurant/models/restaurant.model.js');
     const { from } = periodBounds(period);
     const cooks = await FoodRestaurant.find({ $or: [{ cookTrack: 1 }, { cookTrack: 2, cookTrackChangedAt: { $gte: from }, track1JoinedAt: { $ne: null } }] })
-        .select('restaurantName ownerName cookTrack cookTrackChangedAt track1JoinedAt commissionRate').lean();
+        .select('restaurantName ownerName cookTrack cookTrackChangedAt track1JoinedAt').lean();
     let created = 0;
     for (const cook of cooks) {
         try {

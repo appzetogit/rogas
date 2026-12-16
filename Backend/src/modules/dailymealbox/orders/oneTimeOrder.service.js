@@ -3,6 +3,7 @@ import { DMBOneTimeOrder } from './orders.models.js';
 import { canSell } from './stock.service.js';
 import { getControl, isEnabled, cityIdForZone } from '../platform/platformConfig.service.js';
 import { deliveryFeeFor } from '../platform/zoneFee.js';
+import { getFeeSettings, vatForZone } from '../platform/fees.service.js';
 import { coveredDeliveryKeys, coveredCrossZoneKeys, deliveryKey } from '../subscription/deliveryBundling.js';
 import { crossZoneFeasibility, crossZoneSettings } from '../delivery/hub.service.js';
 import { holidaySetForCity } from '../platform/holiday.service.js';
@@ -34,20 +35,27 @@ const oid = (v) => (v && mongoose.Types.ObjectId.isValid(String(v)) ? String(v) 
 /** Latest time a one-off order can be placed for a slot: the slot's cut-off, or at least 1 hour before it starts. */
 const orderDeadline = (dateStr, slot) => zonedInstant(dateStr, slot.startTime).getTime() - Math.max(1, Number(slot.orderCutoffHours) || 0) * 3600_000;
 
-const vatRates = async () => {
-    // One-off meals use the VAT rates of the platform's weekly plan (the admin's VAT policy).
-    const { VendorSubscriptionPlan } = await import('../subscription/vendorSubscriptionPlan.model.js');
-    const plan = await VendorSubscriptionPlan.findOne({ status: 'active', duration: 'week' }).sort({ createdAt: 1 }).lean()
-        || await VendorSubscriptionPlan.findOne({ status: 'active' }).sort({ createdAt: 1 }).lean();
-    return { foodVat: Number(plan?.foodVat) || 0, deliveryVat: Number(plan?.deliveryVat) || 0 };
+/** VAT of the delivery zone's city (Fee Management). */
+const vatRates = async (zoneId) => {
+    try {
+        return await vatForZone({ zoneId });
+    } catch (err) {
+        throw new OneTimeError(err.message, 400, 'VAT_NOT_SET');
+    }
+};
+
+/** A single meal's delivery fee: the zone's delivery fee × the single-meal multiplier (Fee Management). */
+const singleMealFee = async (zoneId) => {
+    const [{ fee }, settings] = await Promise.all([deliveryFeeFor({ zoneId }), getFeeSettings()]);
+    return r2(fee * (Number(settings.singleMealDeliveryMultiplier) || 1));
 };
 
 const priceOneTime = async ({ meal, quantity, zoneId, userId, slotKey, dateStr, crossZone = null }) => {
-    const [{ fee }, sel, vat] = await Promise.all([deliveryFeeFor({ zoneId, slotKey }), getControl('selectMode', { zoneId }), vatRates()]);
+    const [fee, vat] = await Promise.all([singleMealFee(zoneId), vatRates(zoneId)]);
     // One fee per slot: a delivery the customer already has in this zone, day and slot (bought earlier) carries this meal too.
     const covered = await coveredDeliveryKeys({ userId, zoneId, dates: [dateStr] });
     const foodCost = r2(meal.pricePerDay * quantity);
-    const deliveryFee = covered.has(deliveryKey(dateStr, slotKey)) ? 0 : r2(fee * (Number(sel.oneTimeFeeMultiplier) || 1));
+    const deliveryFee = covered.has(deliveryKey(dateStr, slotKey)) ? 0 : fee;
     // A cross-zone item pays the flat surcharge once per slot (never discounted); an earlier cross-zone trip that slot covers it.
     let crossZoneSurcharge = 0;
     if (crossZone?.surchargePln > 0) {
@@ -123,11 +131,9 @@ export const browseSelectMeals = async ({ zoneId, date, slot, filters = {} }) =>
         });
     }
     out.sort((a, b) => Number(a.soldOut) - Number(b.soldOut) || a.price - b.price);
-    const sel = await getControl('selectMode', { zoneId });
-    const { fee } = await deliveryFeeFor({ zoneId, slotKey: slotDef.key });
     return {
         date: storageDateStr(day), slot: slotDef.key, slots: slots.filter((s) => s.availableDays.includes(dow)).map((s) => ({ key: s.key, name: s.name, icon: s.icon, startTime: s.startTime, endTime: s.endTime })),
-        orderingClosed: closed, deliveryFee: r2(fee * (Number(sel.oneTimeFeeMultiplier) || 1)), meals: out
+        orderingClosed: closed, deliveryFee: await singleMealFee(zoneId), meals: out
     };
 };
 

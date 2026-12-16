@@ -33,7 +33,6 @@ const LanguagesPage = lazy(() => import("@food/pages/admin/i18n/LanguagesPage"))
 const TranslationsPage = lazy(() => import("@food/pages/admin/i18n/TranslationsPage"));
 const PaymentsPage = lazy(() => import("@food/pages/admin/payments/PaymentsPage"));
 const EmailPage = lazy(() => import("@food/pages/admin/email/EmailPage"));
-const RestaurantCommission = lazy(() => import("@food/pages/admin/restaurant/RestaurantCommission"));
 const RestaurantComplaints = lazy(() => import("@food/pages/admin/restaurant/RestaurantComplaints"));
 const RestaurantReviews = lazy(() => import("@food/pages/admin/restaurant/RestaurantReviews"));
 const RestaurantsBulkImport = lazy(() => import("@food/pages/admin/restaurant/RestaurantsBulkImport"));
@@ -66,6 +65,7 @@ const SupportTickets = lazy(() => import("@food/pages/admin/SupportTickets"));
 const AddFund = lazy(() => import("@food/pages/admin/wallet/AddFund"));
 const Bonus = lazy(() => import("@food/pages/admin/wallet/Bonus"));
 const DmbLoyalty = lazy(() => import("@food/pages/admin/dmb/LoyaltyPage"));
+const FeeManagement = lazy(() => import("@food/pages/admin/dmb/FeeManagementPage"));
 const SubscribedMailList = lazy(() => import("@food/pages/admin/SubscribedMailList"));
 // Deliveryman Management
 const DeliveryBoyCommission = lazy(() => import("@food/pages/admin/DeliveryBoyCommission"));
@@ -77,7 +77,6 @@ const DeliveryEmergencyHelp = lazy(() => import("@food/pages/admin/DeliveryEmerg
 const DeliverySupportTickets = lazy(() => import("@food/pages/admin/DeliverySupportTickets"));
 const JoinRequest = lazy(() => import("@food/pages/admin/delivery-partners/JoinRequest"));
 const OrderBasedDeliveryFee = lazy(() => import("@food/pages/admin/delivery-partners/OrderBasedDeliveryFee"));
-const PantryDeliveryFee = lazy(() => import("@food/pages/admin/delivery-partners/PantryDeliveryFee"));
 const ShiftChangeRequests = lazy(() => import("@food/pages/admin/delivery-partners/ShiftChangeRequests"));
 const AddDeliveryman = lazy(() => import("@food/pages/admin/delivery-partners/AddDeliveryman"));
 const DeliverymanList = lazy(() => import("@food/pages/admin/delivery-partners/DeliverymanList"));
@@ -175,7 +174,6 @@ const DmbControls = lazy(() => import("@food/pages/admin/dmb/ControlsPage"));
 const DmbAlerts = lazy(() => import("@food/pages/admin/dmb/OperationsPages").then((m) => ({ default: m.AlertsPage })));
 const DmbJobs = lazy(() => import("@food/pages/admin/dmb/OperationsPages").then((m) => ({ default: m.JobsPage })));
 const DmbHolidays = lazy(() => import("@food/pages/admin/dmb/OperationsPages").then((m) => ({ default: m.HolidaysPage })));
-const DmbZoneFees = lazy(() => import("@food/pages/admin/dmb/OperationsPages").then((m) => ({ default: m.ZoneFeesPage })));
 const DmbExpansion = lazy(() => import("@food/pages/admin/dmb/OperationsPages").then((m) => ({ default: m.ExpansionDemandPage })));
 const DmbGdpr = lazy(() => import("@food/pages/admin/dmb/CustomerPages").then((m) => ({ default: m.GdprRequestsPage })));
 const DmbCreditNotes = lazy(() => import("@food/pages/admin/dmb/CustomerPages").then((m) => ({ default: m.CreditNotesPage })));
@@ -267,7 +265,7 @@ export default function AdminRouter() {
             <Route path="restaurants/edit/:id" element={<EditRestaurant />} />
             <Route path="vendors/:id/subscribers/:subId" element={<VendorSubscriberDetails />} />
             <Route path="restaurants/joining-request" element={<JoiningRequest />} />
-            <Route path="restaurants/commission" element={<RestaurantCommission />} />
+            <Route path="restaurants/commission" element={<Navigate to="/admin/food/fee-management" replace />} />
             <Route path="restaurants/complaints" element={<RestaurantComplaints />} />
             <Route path="restaurants/reviews" element={<RestaurantReviews />} />
             <Route path="restaurants/bulk-import" element={<RestaurantsBulkImport />} />
@@ -329,7 +327,7 @@ export default function AdminRouter() {
             <Route path="delivery-partners/rates" element={<DriverRates />} />
             <Route path="delivery-partners/hubs" element={<Hubs />} />
             <Route path="order-based-delivery-fee" element={<OrderBasedDeliveryFee />} />
-            <Route path="pantry-delivery-fee" element={<PantryDeliveryFee />} />
+            <Route path="pantry-delivery-fee" element={<Navigate to="/admin/food/fee-management" replace />} />
 
 
             {/* REPORTS & SETTINGS */}
@@ -431,7 +429,8 @@ export default function AdminRouter() {
             <Route path="dmb/alerts" element={<DmbAlerts />} />
             <Route path="dmb/jobs" element={<DmbJobs />} />
             <Route path="dmb/holidays" element={<DmbHolidays />} />
-            <Route path="dmb/zone-fees" element={<DmbZoneFees />} />
+            <Route path="dmb/zone-fees" element={<Navigate to="/admin/food/fee-management" replace />} />
+            <Route path="fee-management" element={<FeeManagement />} />
             <Route path="dmb/expansion-demand" element={<DmbExpansion />} />
             <Route path="dmb/bad-debt" element={<DmbBadDebt />} />
             <Route path="dmb/credit-notes" element={<DmbCreditNotes />} />

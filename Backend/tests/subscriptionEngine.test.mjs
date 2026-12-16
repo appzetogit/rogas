@@ -23,7 +23,7 @@ before(async () => {
     slotMig = await import('../src/modules/dailymealbox/deliverySlot/slotMigration.service.js');
     holidaySvc = await import('../src/modules/dailymealbox/platform/holiday.service.js');
     time = await import('../src/utils/platformTime.js');
-    zoneFees = await import('../src/modules/dailymealbox/platform/zoneFee.js');
+    zoneFees = await import('../src/modules/dailymealbox/platform/fees.service.js');
     await slotSvc.listSlots(); // seeds breakfast/lunch/dinner
 });
 
@@ -157,14 +157,19 @@ test('Smart Rotation (ACM-178–181): zone-only makers, each day exactly one mak
     await assert.rejects(pricing.quoteSubscription(input, { userId: w.user._id }), /at least 3 day/);
 });
 
-test('zone delivery fee override (ACM-157) only while the control is on', async () => {
-    await zoneFees.setZoneFee({ zoneId: w.zone._id, feePerOrder: 9 });
+test('a zone with its own delivery fee (Fee Management) uses it; "use default" goes back to the platform fee', async () => {
     let q = await pricing.quoteSubscription(await baseInput(), { userId: w.user._id });
     assert.equal(q.deliveryFeePerOrder, 5);
-    await setControl('zoneDeliveryPricing', { enabled: true }, w.city._id);
+    await zoneFees.setZoneDeliveryFee(w.zone._id, 9);
+    try {
+        q = await pricing.quoteSubscription(await baseInput(), { userId: w.user._id });
+        assert.equal(q.deliveryFeePerOrder, 9);
+        assert.equal(q.deliveryFeeSource, 'zone');
+    } finally {
+        await zoneFees.setZoneDeliveryFee(w.zone._id, null);
+    }
     q = await pricing.quoteSubscription(await baseInput(), { userId: w.user._id });
-    assert.equal(q.deliveryFeePerOrder, 9);
-    assert.equal(q.deliveryFeeSource, 'zone');
+    assert.equal(q.deliveryFeeSource, 'platform');
 });
 
 test('a confirmed holiday is not billed', async () => {

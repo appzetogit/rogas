@@ -9,7 +9,6 @@ import { resolvePaymentContext, resolveProviders } from '../../payments/payments
 import { listSlots, slotServesDay } from '../deliverySlot/deliverySlot.service.js';
 import { localToday, localDateStr, addDays, storageDateStr } from '../../../utils/platformTime.js';
 import { newDeliveryPin } from '../delivery/pantryPickup.service.js';
-import { getPantryDeliveryFee } from '../platform/pantryFee.js';
 import { coveredDeliveryKeys, coveredCrossZoneKeys, deliveryKey } from '../subscription/deliveryBundling.js';
 import { assertAddressInZone, ZoneError } from '../zones/zoneGeo.service.js';
 import { crossZoneFeasibility } from '../delivery/hub.service.js';
@@ -34,25 +33,16 @@ const normalizeAddress = (raw) => {
     };
 };
 
-/** Food VAT % (per vendor) and platform fee (platform-wide), both set by the admin. */
-const loadCartPricingConfig = async (vendorId) => {
-    // What the customer pays per bag delivery: its own admin setting (Pantry Delivery Fee), free until it is set.
-    let feePerOrder = 0;
-    let platformFee = 0;
-    try { feePerOrder = await getPantryDeliveryFee(); } catch (err) { }
-    // The platform fee is set in admin Fee Settings (FoodFeeSettings), not on the per-order delivery fee record.
-    try {
-        const { FoodFeeSettings } = await import('../../food/admin/models/feeSettings.model.js');
-        const fees = await FoodFeeSettings.findOne({ isActive: true }).sort({ createdAt: -1 }).lean();
-        if (fees && Number(fees.platformFee) > 0) platformFee = Number(fees.platformFee);
-    } catch (err) { }
-    let foodVatPercent = 0;
-    try {
-        const { FoodRestaurantCommission } = await import('../../food/admin/models/restaurantCommission.model.js');
-        const commConfig = await FoodRestaurantCommission.findOne({ restaurantId: vendorId }).lean();
-        if (commConfig && Number(commConfig.foodVatPercent) > 0) foodVatPercent = Number(commConfig.foodVatPercent);
-    } catch (err) { }
-    return { feePerOrder, platformFee, foodVatPercent };
+/** Pantry charges from Fee Management: delivery fee per bag, platform fee once per order, and the pantry-item VAT of the shop's city. */
+export const loadCartPricingConfig = async (vendorId) => {
+    const { getFeeSettings, pantryVatForZone } = await import('../platform/fees.service.js');
+    const { FoodRestaurant } = await import('../../food/restaurant/models/restaurant.model.js');
+    const shop = await FoodRestaurant.findById(vendorId).select('zoneId city location.city').lean();
+    const [settings, foodVatPercent] = await Promise.all([
+        getFeeSettings(),
+        pantryVatForZone({ zoneId: shop?.zoneId, cityName: shop?.city || shop?.location?.city })
+    ]);
+    return { feePerOrder: Number(settings.pantryDeliveryFee) || 0, platformFee: Number(settings.platformFee) || 0, foodVatPercent: Number(foodVatPercent) || 0 };
 };
 
 const MAX_DAYS_AHEAD = 90;

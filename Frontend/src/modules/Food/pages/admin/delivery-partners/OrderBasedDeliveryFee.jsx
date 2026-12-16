@@ -1,7 +1,7 @@
 import React, { useState, useEffect, useCallback } from "react";
 import { adminAPI } from "@food/api";
 import { toast } from "sonner";
-import { Save, Loader2, IndianRupee, History, Settings } from "lucide-react";
+import { Save, Loader2, Banknote, History, Settings } from "lucide-react";
 
 export default function OrderBasedDeliveryFee() {
   const [activeTab, setActiveTab] = useState("settings");
@@ -106,7 +106,7 @@ export default function OrderBasedDeliveryFee() {
         <div className="bg-white rounded-lg shadow-sm border border-slate-200 p-4 mb-4">
           <div className="flex items-center gap-3">
             <div className="w-10 h-10 rounded-lg bg-indigo-600 flex items-center justify-center">
-              <IndianRupee className="w-5 h-5 text-white" />
+              <Banknote className="w-5 h-5 text-white" />
             </div>
             <div>
               <h1 className="text-2xl font-bold text-slate-900">
@@ -154,14 +154,14 @@ export default function OrderBasedDeliveryFee() {
             <form onSubmit={handleSaveSettings} className="space-y-6 max-w-2xl">
               <div>
                 <label className="block text-sm font-semibold text-slate-700 mb-2">
-                  Earning Per Order (PLN/INR)
+                  Earning Per Order (PLN)
                 </label>
                 <p className="text-sm text-slate-500 mb-2">
                   This amount will be directly credited to the delivery boy's wallet for every successfully delivered order. Setting this greater than 0 will override the default distance-based logic.
                 </p>
                 <div className="relative">
                   <span className="absolute left-3 top-1/2 -translate-y-1/2 text-slate-500">
-                    <IndianRupee className="w-4 h-4" />
+                    <span className="text-xs font-semibold">zł</span>
                   </span>
                   <input
                     type="number"
@@ -180,7 +180,7 @@ export default function OrderBasedDeliveryFee() {
               <div className="grid grid-cols-1 md:grid-cols-3 gap-6 pt-4 border-t border-slate-100">
                 <div>
                   <label className="block text-sm font-medium text-slate-700 mb-2">
-                    Commission Per Day
+                    Commission Per Day (PLN)
                   </label>
                   <input
                     type="number"
@@ -198,7 +198,7 @@ export default function OrderBasedDeliveryFee() {
                 </div>
                 <div>
                   <label className="block text-sm font-medium text-slate-700 mb-2">
-                    Commission Per Week
+                    Commission Per Week (PLN)
                   </label>
                   <input
                     type="number"
@@ -216,7 +216,7 @@ export default function OrderBasedDeliveryFee() {
                 </div>
                 <div>
                   <label className="block text-sm font-medium text-slate-700 mb-2">
-                    Commission Per Month
+                    Commission Per Month (PLN)
                   </label>
                   <input
                     type="number"
