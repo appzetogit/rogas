@@ -71,7 +71,7 @@ export const ACM_CONTROLS = [
     { acm: 156, key: 'whatsappInvoices', group: 'integrations', label: 'Customers can receive invoices on WhatsApp', fields: { enabled: bool(false) }, roles: [] },
 
     // ─── Gap K ────────────────────────────────────────────────────────────────────────────────────────────
-    { acm: 157, key: 'zoneDeliveryPricing', group: 'pricing', label: 'Per-zone delivery fee overrides (set fees under Zone Delivery Pricing)', fields: { enabled: bool(false) }, perCity: true, roles: ['CITY_MANAGER'] },
+    { acm: 157, key: 'zoneDeliveryPricing', group: 'pricing', label: 'Per-zone delivery fee overrides — moved to Fee Management (a zone with its own fee always uses it)', fields: { enabled: bool(false) }, perCity: true, roles: ['CITY_MANAGER'], retired: true },
 
     // ─── Gaps T, R ────────────────────────────────────────────────────────────────────────────────────────
     { acm: 158, key: 'vendorReviewResponses', group: 'ratings', label: 'Vendors can respond to customer reviews', fields: { enabled: bool(true) }, perCity: true, roles: ['CITY_MANAGER'] },
@@ -99,7 +99,7 @@ export const ACM_CONTROLS = [
     // ─── Addendum 3 — AE, AF, AG, AH ──────────────────────────────────────────────────────────────────────
     { acm: 171, key: 'calendarPreviewDays', group: 'vendor', label: 'Days ahead the customer calendar shows upcoming meals', fields: { days: num(10, 2, 14) }, roles: [] },
     { acm: 172, key: 'familyBox', group: 'plans', label: 'Family Box (2–4 people, one delivery)', fields: { enabled: bool(true), discountPct: num(0, 0, 50), maxMembers: num(4, 2, 4) }, perCity: true, roles: [] },
-    { acm: 173, key: 'selectMode', group: 'plans', label: 'Select mode — single meal, no subscription', fields: { enabled: bool(true), oneTimeFeeMultiplier: num(1.5, 1, 5, { step: 0.1, hint: 'One-time delivery fee = standard fee × this' }) }, perCity: true, roles: [] },
+    { acm: 173, key: 'selectMode', group: 'plans', label: 'Select mode — single meal, no subscription (its delivery fee is set in Fee Management)', fields: { enabled: bool(true) }, perCity: true, roles: [] },
     { acm: 174, key: 'medicalSpecialisms', group: 'vendor', label: 'Vendors can apply for medical diet specialisms', fields: { enabled: bool(true) }, roles: ['CITY_MANAGER'] },
     { acm: 175, key: 'dietitianBadgeValidity', group: 'vendor', label: 'Months a "Dietitian Certified" badge stays valid', fields: { months: num(12, 1, 36) }, roles: [] },
 
@@ -120,7 +120,7 @@ export const ACM_CONTROLS = [
     { acm: 183, key: 'temperatureMandatory', group: 'vendor', label: 'Vendors must choose Hot or Cold before publishing a meal', fields: { enabled: bool(true) }, roles: [] },
 
     // ─── Subscription plans owned by vendors ──────────────────────────────────────────────────────────────
-    { acm: 184, key: 'subscriptionPlatformFee', group: 'plans', label: 'One-time platform fee per subscription (on = this amount for every plan; off = the fee stored on each plan)', fields: { enabled: bool(false), amount: num(0, 0, 1000, { step: 0.5 }) }, roles: [] },
+    { acm: 184, key: 'subscriptionPlatformFee', group: 'plans', label: 'One-time platform fee per subscription — moved to Fee Management', fields: { enabled: bool(false), amount: num(0, 0, 1000, { step: 0.5 }) }, roles: [], retired: true },
 
     // ─── Delivery architecture — Zone x Slot driver assignment (planned the day before) ───────────────────
     { acm: 185, key: 'driverAssignment', group: 'driver', label: 'Day-before driver assignment: how long a driver has to accept, when admin is warned about uncovered zone/slot cells, and the daily planning reminder', fields: {
@@ -134,9 +134,8 @@ export const ACM_CONTROLS = [
     }, perCity: true, roles: ['CITY_MANAGER', 'MARKETING_MANAGER'] },
 
     // ─── Delivery architecture — hubs and cross-zone delivery ─────────────────────────────────────────────
-    { acm: 187, key: 'crossZoneDelivery', group: 'driver', label: 'Cross-zone delivery through hubs (a customer can order from a vendor in another zone) and its flat surcharge', fields: {
-        enabled: bool(true),
-        surchargePln: num(3, 0, 1000, { step: 0.5, hint: 'Flat, once per delivery slot (never per vendor). Subscriber discounts do not apply to it.' })
+    { acm: 187, key: 'crossZoneDelivery', group: 'driver', label: 'Cross-zone delivery through hubs (a customer can order from a vendor in another zone; the surcharge is set in Fee Management)', fields: {
+        enabled: bool(true)
     }, perCity: true, roles: ['CITY_MANAGER'] },
     { acm: 188, key: 'hubOperations', group: 'driver', label: 'Hub operations: hand-off buffer, holding limits, PIN lifetimes and the travel speed used to check a hand-off is possible', fields: {
         handoffBufferMinutes: num(15, 0, 240, { hint: 'The item must reach the hub this many minutes before the zone drivers start' }),

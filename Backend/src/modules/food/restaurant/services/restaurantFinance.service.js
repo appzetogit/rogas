@@ -264,8 +264,9 @@ export async function getVendorEarningsSummary(restaurantId, tab, page = 1, limi
         }).lean();
     } catch (_) {}
 
-    const commissionVatRate = Number(commissionConfig?.defaultCommission?.value ?? 0);
-    const commissionVatType = commissionConfig?.defaultCommission?.type || 'percentage';
+    // Commission % from Fee Management (this vendor's own % or the platform %).
+    const commissionVatRate = await (await import('../../dailymealbox/platform/fees.service.js')).commissionPctFor(rid);
+    const commissionVatType = 'percentage';
     const platformCommissionVatRate = Number(commissionConfig?.platformCommissionVatPercent ?? 0);
     const foodVatRate = Number(commissionConfig?.foodVatPercent ?? 0);
 

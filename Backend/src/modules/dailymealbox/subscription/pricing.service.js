@@ -1,6 +1,6 @@
 import mongoose from 'mongoose';
 import { vendorHasValidLocation } from '../zones/zoneGeo.service.js';
-import { effectivePlatformFee } from './vendorPlans.service.js';
+import { platformFee as currentPlatformFee, vatForZone } from '../platform/fees.service.js';
 import { VendorSubscriptionPlan } from './vendorSubscriptionPlan.model.js';
 import { DMBSubscription } from './subscription.model.js';
 import { DMBMealPlan } from '../mealplan/mealPlan.model.js';
@@ -88,11 +88,6 @@ const existingSlotsByDay = async (userId, { excludeIds = [], from }) => {
 const loadMeals = async (ids) => {
     const docs = await DMBMealPlan.find({ _id: { $in: ids } }).lean();
     return new Map(docs.map((d) => [String(d._id), d]));
-};
-
-const avgMenuPrice = async (vendorId) => {
-    const plans = await DMBMealPlan.find({ vendorId, status: 'active' }).select('pricePerDay').lean();
-    return plans.length ? plans.reduce((s, p) => s + (p.pricePerDay || 0), 0) / plans.length : 0;
 };
 
 /**
@@ -344,13 +339,18 @@ export const quoteSubscription = async (input = {}, { userId = null } = {}) => {
     const alreadyCross = await coveredCrossZoneKeys({ userId, dates: period.dates.map((x) => storageDateStr(x.date)), excludeSubscriptionIds: [input.replacesSubscriptionId], before: feeSeniorityAt });
     const surchargeKeys = [...crossKeys].filter((k) => !alreadyCross.has(k)).sort();
     const surcharge = r2(surchargeKeys.length * crossZone.surchargePln);
-    const foodVatRate = Number(plan.foodVat) || 0;
-    const deliveryVatRate = Number(plan.deliveryVat) || 0;
+    // VAT comes from the city of the delivery zone (Fee Management), never from the plan.
+    let vat;
+    try {
+        vat = await vatForZone({ zoneId });
+    } catch (err) {
+        throw new QuoteError(err.message, 'VAT_NOT_SET');
+    }
+    const foodVatRate = Number(vat.foodVat) || 0;
+    const deliveryVatRate = Number(vat.deliveryVat) || 0;
     const familyPct = isFamily ? Math.max(0, Math.min(50, Number(family.discountPct) || 0)) : 0;
     const annualPct = cycle === 'annual' ? Math.max(0, Math.min(50, Number(annual.discountPct) || 0)) : 0;
     const planPct = Math.max(0, Math.min(50, Number(plan.discountPercent) || 0)); // the vendor's own plan discount
-    const avgByVendor = new Map();
-    if (plan.applyFoodVatOnMenu) for (const v of vendorIds) avgByVendor.set(v, await avgMenuPrice(v));
 
     const trialWindowEnd = addDays(period.startDate, 7);
     let trialPct = 0;
@@ -370,9 +370,7 @@ export const quoteSubscription = async (input = {}, { userId = null } = {}) => {
         const key = deliveryKey(date, dv.slot);
         const feeGross = covered.has(key) ? 0 : feeBySlot[dv.slot].fee;
         const fee = feeGross * factor;
-        const qty = dv.meals.reduce((s, m) => s + (m.quantity || 1), 0);
-        const vatBase = plan.applyFoodVatOnMenu ? (avgByVendor.get(String(dv.vendorId)) || 0) * qty * (1 - familyPct / 100) * (1 - planPct / 100) * factor : foodNet;
-        return { date: storageDateStr(date), slot: dv.slot, vendorId: String(dv.vendorId), food, foodAfterPlan, foodNet, fee, feeGross, key, foodVat: vatBase * foodVatRate / 100, deliveryVat: fee * deliveryVatRate / 100 };
+        return { date: storageDateStr(date), slot: dv.slot, vendorId: String(dv.vendorId), food, foodAfterPlan, foodNet, fee, feeGross, key, foodVat: foodNet * foodVatRate / 100, deliveryVat: fee * deliveryVatRate / 100 };
     };
 
     // Trial min order check uses the undiscounted first week.
@@ -401,7 +399,7 @@ export const quoteSubscription = async (input = {}, { userId = null } = {}) => {
             deliveryVat += p.deliveryVat;
         }
     }
-    const platformFee = await effectivePlatformFee(plan);
+    const platformFee = await currentPlatformFee();
     const familyDiscount = foodGross - foodAfterFamily;
     const planDiscount = foodAfterFamily - foodAfterPlanSum;
     const periodDiscount = (foodAfterPlanSum - foodNet) + (deliveryGross - deliveryNet);
@@ -460,7 +458,7 @@ export const quoteSubscription = async (input = {}, { userId = null } = {}) => {
         feeSeniorityAt: feeSeniorityAt.toISOString(),
         foodVatRate,
         deliveryVatRate,
-        applyFoodVatOnMenu: Boolean(plan.applyFoodVatOnMenu),
+        applyFoodVatOnMenu: false,
         discounts: { familyPct, annualPct, planPct, trial: { eligible: trialEligible, applied: trialApplied, pct: trialApplied ? trialPct : 0, endsAt: trialApplied ? storageDateStr(trialWindowEnd) : null, minOrderAmount: Number(trial.minOrderAmount) || 0 } },
         lines,
         totals: { crossZoneSurcharge: surcharge, food: r2(foodNet), foodGross: r2(foodGross), foodVat: r2(foodVat), delivery: r2(deliveryNet), deliveryVat: r2(deliveryVat), platformFee: r2(platformFee), discount: r2(familyDiscount + planDiscount + periodDiscount), total },

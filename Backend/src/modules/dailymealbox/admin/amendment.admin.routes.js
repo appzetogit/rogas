@@ -3,7 +3,7 @@ import mongoose from 'mongoose';
 import { requirePermission } from '../../../middleware/rbac.middleware.js';
 import { FoodAdmin } from '../../../core/admin/admin.model.js';
 import * as holidays from '../platform/holiday.service.js';
-import { listZoneFees, setZoneFee, removeZoneFee } from '../platform/zoneFee.js';
+import * as fees from '../platform/fees.service.js';
 import { expansionDemandReport } from '../zones/zoneGeo.service.js';
 import { adminVendorReviews, moderateResponse } from '../ratings/ratings.service.js';
 import { describeIntegration, saveIntegration } from '../integrations/integrations.js';
@@ -84,16 +84,28 @@ router.delete('/holidays/:id', requirePermission('zoneCityManagement', 'delete')
     return out;
 }));
 
-// ─── Gap K: zone delivery pricing (AP-08) ────────────────────────────────────────────────────────────────
-router.get('/zone-fees', requirePermission('zoneCityManagement', 'view'), send(async () => listZoneFees()));
-router.put('/zone-fees/:zoneId', requirePermission('zoneCityManagement', 'edit'), requireAdminRoles('CITY_MANAGER'), send(async (req) => {
-    const fee = await setZoneFee({ zoneId: req.params.zoneId, ...req.body }, req.adminProfile._id);
-    await audit(req, 'zone_fee.set', 'FoodZone', req.params.zoneId, null, fee);
+// ─── Fee Management: every customer charge, VAT and vendor commission on one page ─────────────────────────
+router.get('/fees', requirePermission('financialManagement', 'view'), send(async () => fees.feeOverview()));
+router.put('/fees', requirePermission('financialManagement', 'edit'), requireAdminRoles(), send(async (req) => {
+    const before = await fees.getFeeSettings();
+    const settings = await fees.updateFeeSettings(req.body || {}, req.adminProfile._id);
+    await audit(req, 'fees.update', 'DMBFeeSettings', String(settings._id), before, settings);
+    return { settings };
+}));
+router.put('/fees/cities/:cityId/vat', requirePermission('financialManagement', 'edit'), requireAdminRoles(), send(async (req) => {
+    const city = await fees.setCityVat(req.params.cityId, req.body || {});
+    await audit(req, 'fees.city_vat', 'AdminCity', req.params.cityId, null, city.vat);
+    return { city };
+}));
+router.put('/fees/zones/:zoneId', requirePermission('financialManagement', 'edit'), requireAdminRoles(), send(async (req) => {
+    const fee = await fees.setZoneDeliveryFee(req.params.zoneId, req.body?.fee, req.adminProfile._id);
+    await audit(req, fee ? 'fees.zone_set' : 'fees.zone_remove', 'FoodZone', req.params.zoneId, null, fee);
     return { fee };
 }));
-router.delete('/zone-fees/:zoneId', requirePermission('zoneCityManagement', 'edit'), requireAdminRoles('CITY_MANAGER'), send(async (req) => {
-    await audit(req, 'zone_fee.remove', 'FoodZone', req.params.zoneId, null, null);
-    return removeZoneFee(req.params.zoneId);
+router.put('/fees/vendors/:vendorId/commission', requirePermission('financialManagement', 'edit'), requireAdminRoles(), send(async (req) => {
+    const commission = await fees.setVendorCommission(req.params.vendorId, req.body?.pct);
+    await audit(req, commission ? 'fees.commission_set' : 'fees.commission_remove', 'FoodRestaurant', req.params.vendorId, null, commission?.defaultCommission || null);
+    return { commission };
 }));
 
 // ─── Gap U: addresses attempted outside zones (AP-11 expansion demand) ───────────────────────────────────

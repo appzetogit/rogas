@@ -85,7 +85,7 @@ function CityFormModal({ initial, onSave, onCancel }) {
   const [form, setForm] = useState({
     name: "",
     country: "",
-    currency: "INR",
+    currency: "PLN",
     defaultLanguage: "en",
     status: "planned",
     enabledLanguages: ["en"],
@@ -202,11 +202,11 @@ function CityFormModal({ initial, onSave, onCancel }) {
                     onChange={(e) => set("currency", e.target.value)}
                     className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-slate-900 text-sm font-semibold focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-[#00604c] transition cursor-pointer"
                   >
-                    <option value="INR">INR — Indian Rupee (₹)</option>
-                    <option value="USD">USD — US Dollar ($)</option>
-                    <option value="EUR">EUR — Euro (€)</option>
-                    <option value="GBP">GBP — British Pound (£)</option>
                     <option value="PLN">PLN — Polish Złoty (zł)</option>
+                    <option value="EUR">EUR — Euro (€)</option>
+                    <option value="USD">USD — US Dollar ($)</option>
+                    <option value="GBP">GBP — British Pound (£)</option>
+                    <option value="INR">INR — Indian Rupee (₹)</option>
                     <option value="AED">AED — UAE Dirham</option>
                   </select>
                 </div>
@@ -636,7 +636,7 @@ export default function CityManagement() {
               </span>
               <div className="flex items-baseline gap-2">
                 <span className="text-2xl font-black text-[#00604c]">
-                  {cities[0]?.currency || "INR"}
+                  {cities[0]?.currency || "PLN"}
                 </span>
                 <span className="text-xs font-bold text-slate-400">Active market</span>
               </div>
@@ -801,7 +801,7 @@ export default function CityManagement() {
                               <Banknote className="w-3 h-3 text-slate-400" /> Currency
                             </span>
                             <span className="font-black text-sm text-slate-900">
-                              {city.currency || "INR"}
+                              {city.currency || "PLN"}
                             </span>
                           </div>
 

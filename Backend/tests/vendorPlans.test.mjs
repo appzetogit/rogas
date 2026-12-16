@@ -1,6 +1,6 @@
 /**
  * Vendor-owned subscription plans: a vendor creates, edits and deletes only their own plans; a plan can only be bought
- * from its own maker; the vendor's plan discount lowers the food price; VAT / fee come from the platform, not the vendor.
+ * from its own maker; the vendor's plan discount lowers the food price; VAT / fees come from Fee Management, never from a plan.
  * Needs a LOCAL MongoDB:   node --test tests/vendorPlans.test.mjs
  */
 import test, { before, after, beforeEach } from 'node:test';
@@ -34,15 +34,27 @@ const input = async (planId, over = {}) => ({
     ...over
 });
 
-test('a vendor creates a plan: VAT and fee come from the platform plan of the same duration', async () => {
+test('a vendor creates a plan: VAT and fees typed by the vendor are ignored; the quote uses the city VAT', async () => {
     const plan = await plansSvc.createVendorPlan(w.vendor._id, { name: 'My weekly', duration: 'week', deliveryDays: 'mon_fri', discountPercent: 10, foodVat: 99, platformFee: 500 });
     assert.equal(String(plan.vendorId), String(w.vendor._id));
     assert.equal(plan.daysCount, 5);
     assert.equal(plan.discountPercent, 10);
-    // the vendor cannot type VAT or the platform fee: they are the platform's (seed plans: 8 % / 23 % / 0)
-    assert.equal(plan.foodVat, 8);
-    assert.equal(plan.deliveryVat, 23);
+    assert.equal(plan.foodVat, 0);
     assert.equal(plan.platformFee, 0);
+    const q = await pricing.quoteSubscription(await input(plan._id), { userId: w.user._id });
+    assert.equal(q.foodVatRate, 8, 'Warsaw meals VAT');
+    assert.equal(q.deliveryVatRate, 23, 'Warsaw delivery VAT');
+    assert.equal(q.totals.platformFee, 0);
+});
+
+test('a city without VAT cannot be quoted: the message sends admin to Fee Management', async () => {
+    const plan = await plansSvc.createVendorPlan(w.vendor._id, { name: 'No VAT', duration: 'week', deliveryDays: 'mon_fri' });
+    await w.AdminCity.updateOne({ _id: w.city._id }, { $set: { 'vat.delivery': null } });
+    try {
+        await assert.rejects(pricing.quoteSubscription(await input(plan._id), { userId: w.user._id }), (err) => err.code === 'VAT_NOT_SET' && /Fee Management/.test(err.message));
+    } finally {
+        await w.AdminCity.updateOne({ _id: w.city._id }, { $set: { 'vat.delivery': 23 } });
+    }
 });
 
 test('validation: name, duration and discount range', async () => {
@@ -107,13 +119,18 @@ test('a newly approved vendor gets the platform plans as a starting point (once)
     assert.ok(list.every((p) => String(p.vendorId) === String(fresh._id) && p.copiedFromId));
 });
 
-test('admin platform-fee control overrides the fee of every plan; off = the plan keeps its own', async () => {
+test('the platform fee comes from Fee Management for every plan; a fee stored on an old plan is ignored', async () => {
+    const fees = await import('../src/modules/dailymealbox/platform/fees.service.js');
     const plan = await plansSvc.createVendorPlan(w.vendor._id, { name: 'Fee plan', duration: 'week', deliveryDays: 'mon_fri' });
     await w.VendorSubscriptionPlan.updateOne({ _id: plan._id }, { $set: { platformFee: 4 } });
     const q0 = await pricing.quoteSubscription(await input(plan._id), { userId: w.user._id });
-    assert.equal(q0.totals.platformFee, 4);
-    await setControl('subscriptionPlatformFee', { enabled: true, amount: 7.5 });
-    const q1 = await pricing.quoteSubscription(await input(plan._id), { userId: w.user._id });
-    assert.equal(q1.totals.platformFee, 7.5);
-    assert.ok(q1.lines.some((l) => l.key === 'platform_fee' && l.amount === 7.5));
+    assert.equal(q0.totals.platformFee, 0);
+    await fees.updateFeeSettings({ platformFee: 7.5 });
+    try {
+        const q1 = await pricing.quoteSubscription(await input(plan._id), { userId: w.user._id });
+        assert.equal(q1.totals.platformFee, 7.5);
+        assert.ok(q1.lines.some((l) => l.key === 'platform_fee' && l.amount === 7.5));
+    } finally {
+        await fees.updateFeeSettings({ platformFee: 0 });
+    }
 });

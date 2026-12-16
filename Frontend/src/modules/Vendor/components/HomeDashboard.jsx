@@ -92,6 +92,7 @@ export default function HomeDashboard({
             totalOrders: res.data.boxCount || 0,
             otp: res.data.otp,
             status: res.data.batchStatus || null,
+            deliveryDate: res.data.deliveryDate || null,
             slot: res.data.slot || getCurrentSlot()
           });
         } else {
@@ -105,6 +106,11 @@ export default function HomeDashboard({
   }, [acceptedBatch, timingConfig]);
 
   const displayBatch = acceptedBatch || localBatch;
+  // A pickup of a later day (e.g. tomorrow's orders marked ready early in Testing Mode) shows its date next to the PIN.
+  const batchDay = displayBatch?.deliveryDate ? String(displayBatch.deliveryDate).slice(0, 10) : null;
+  const laterDay = batchDay && batchDay > new Date().toISOString().split('T')[0]
+    ? new Date(`${batchDay}T12:00:00Z`).toLocaleDateString(undefined, { day: 'numeric', month: 'short' })
+    : null;
 
   const handleResendBatch = async () => {
     try {
@@ -352,7 +358,10 @@ export default function HomeDashboard({
                 </div>
               ) : (
                 <div className="bg-emerald-50/50 border border-emerald-100 rounded-xl p-3 flex justify-between items-center transition-all">
-                  <span className="text-[12px] text-emerald-800 font-bold uppercase tracking-wider">{t("Collection PIN")}</span>
+                  <span className="text-[12px] text-emerald-800 font-bold uppercase tracking-wider">
+                    {t("Collection PIN")}
+                    {laterDay && <span className="ml-1.5 normal-case font-semibold text-emerald-700">· {laterDay}</span>}
+                  </span>
                   <span className="text-xl font-mono font-black tracking-widest text-emerald-800">
                     {displayBatch?.otp || t("Pending")}
                   </span>

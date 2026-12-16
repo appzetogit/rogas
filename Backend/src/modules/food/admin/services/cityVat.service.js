@@ -22,7 +22,7 @@ export async function findCityFor({ zoneId, cityName } = {}) {
 /**
  * VAT percentages configured for a city (e.g. { foodRestaurant: 8, delivery: 23, ... }).
  * Throws when the city can't be resolved or a requested rate was never set — there is deliberately no default,
- * so a missing configuration is fixed in Admin → City Management instead of producing a wrong tax figure.
+ * so a missing configuration is fixed in Admin → Fee Management instead of producing a wrong tax figure.
  */
 export async function getCityVatRates({ zoneId, cityName } = {}, requiredKeys = CITY_VAT_KEYS) {
     const city = await findCityFor({ zoneId, cityName });
@@ -32,7 +32,7 @@ export async function getCityVatRates({ zoneId, cityName } = {}, requiredKeys = 
     const vat = city.vat || {};
     const missing = requiredKeys.filter((k) => vat[k] === null || vat[k] === undefined || !Number.isFinite(Number(vat[k])));
     if (missing.length) {
-        throw new ValidationError(`VAT rate not set for ${city.name}: ${missing.join(', ')}. Set it in Admin → City Management.`);
+        throw new ValidationError(`VAT rate not set for ${city.name}: ${missing.join(', ')}. Set it in Admin → Fee Management.`);
     }
     return { cityId: city._id, cityName: city.name, rates: Object.fromEntries(CITY_VAT_KEYS.map((k) => [k, vat[k] == null ? null : Number(vat[k])])) };
 }

@@ -5,7 +5,8 @@ import { requireRoles } from '../../../core/roles/role.middleware.js';
 import { FoodUser } from '../../../core/users/user.model.js';
 import { DMBSubscription } from '../subscription/subscription.model.js';
 import { VendorSubscriptionPlan } from '../subscription/vendorSubscriptionPlan.model.js';
-import { effectivePlatformFee, daysCountFor } from '../subscription/vendorPlans.service.js';
+import { daysCountFor } from '../subscription/vendorPlans.service.js';
+import { platformFee as currentPlatformFee } from '../platform/fees.service.js';
 import { DMBMealPlan } from '../mealplan/mealPlan.model.js';
 import { logger } from '../../../utils/logger.js';
 import { startPayment, PaymentsError } from '../../payments/payments.service.js';
@@ -18,8 +19,8 @@ const round2 = (n) => Math.round(Number(n) * 100) / 100;
 /**
  * The total is calculated in the customer's browser, so the server refuses anything below what the order itself
  * costs (VAT can only add to it). Without this a customer could edit the request and pay a fraction of the price.
- * The food price is the vendor's own DMBMealPlan.pricePerDay (Menu Management) — never admin-set; the duration
- * (day count), delivery fee and platform fee are the admin's shared plan policy.
+ * The food price is the vendor's own DMBMealPlan.pricePerDay (Menu Management) — never admin-set; the platform fee
+ * comes from Fee Management. Delivery is left out: a zone fee can be lower and a slot already paid for costs nothing.
  */
 export const assertPriceFloor = async ({ subscriptionPlanId, slots, pricing, meals }) => {
     if (!subscriptionPlanId) {
@@ -29,20 +30,12 @@ export const assertPriceFloor = async ({ subscriptionPlanId, slots, pricing, mea
     const plan = await VendorSubscriptionPlan.findById(subscriptionPlanId).lean();
     if (!plan || plan.status !== 'active') throw new Error('This subscription plan is no longer available');
     const days = daysCountFor(plan.duration, plan.deliveryDays, plan.deliveryDaysList);
-    let feePerOrder = 0;
-    try {
-        const { DeliveryOrderFeeSettings } = await import('../../food/admin/models/deliveryOrderFeeSettings.model.js');
-        const cfg = await DeliveryOrderFeeSettings.findOne({ isActive: true }).lean();
-        feePerOrder = Number(cfg?.feePerOrder) || 0;
-    } catch {
-        /* no fee configured */
-    }
     const mealDocs = await DMBMealPlan.find({ _id: { $in: (meals || []).map((m) => m.mealPlanId) } }).select('pricePerDay').lean();
     const priceById = Object.fromEntries(mealDocs.map((d) => [String(d._id), d.pricePerDay]));
     const foodPerDay = (meals || []).reduce((sum, m) => sum + (priceById[String(m.mealPlanId)] || 0) * (Number(m.quantity) || 1), 0);
     // The vendor's own plan discount lowers the food part, so the floor must allow for it.
     const planFactor = 1 - Math.max(0, Math.min(50, Number(plan.discountPercent) || 0)) / 100;
-    const floor = round2(foodPerDay * days * slots * planFactor + days * slots * feePerOrder + (await effectivePlatformFee(plan)));
+    const floor = round2(foodPerDay * days * slots * planFactor + (await currentPlatformFee()));
     const total = Number(pricing.totalPrice !== undefined ? pricing.totalPrice : pricing.totalPerWeek);
     if (!Number.isFinite(total) || total + 0.01 < floor) {
         throw new Error('The price has changed. Please reload the plan and try again.');

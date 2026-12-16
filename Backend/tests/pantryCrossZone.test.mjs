@@ -127,7 +127,7 @@ test('checkout refuses: switch off or no hub (shop does not deliver here), an ad
     const KRAKOW = { lat: 50.0647, lng: 19.945 };
     const sq = (d) => [{ latitude: KRAKOW.lat - d, longitude: KRAKOW.lng - d }, { latitude: KRAKOW.lat - d, longitude: KRAKOW.lng + d }, { latitude: KRAKOW.lat + d, longitude: KRAKOW.lng + d }, { latitude: KRAKOW.lat + d, longitude: KRAKOW.lng - d }];
     const z3 = await w.FoodZone.create({ name: `Krakow ${Date.now()}`, country: 'Poland', coordinates: sq(0.05) });
-    await w.AdminCity.create({ name: `Krakow ${Date.now()}`, country: 'PL', currency: 'PLN', status: 'active', zoneIds: [z3._id] });
+    await w.AdminCity.create({ name: `Krakow ${Date.now()}`, country: 'PL', currency: 'PLN', status: 'active', zoneIds: [z3._id], vat: { foodRestaurant: 8, foodBasic: 5, delivery: 23 } });
     const foreign = await w.FoodRestaurant.create({ restaurantName: 'Krakow Pantry', ownerName: 'K', ownerPhone: nextPhone(), status: 'approved', zoneId: z3._id, vendorType: 'pantry_shop', location: { type: 'Point', coordinates: [KRAKOW.lng, KRAKOW.lat], latitude: KRAKOW.lat, longitude: KRAKOW.lng } });
     const fi = await FoodItem.create({ restaurantId: foreign._id, name: 'Rye', price: 5, isAvailable: true, approvalStatus: 'approved' });
     const other = await buy(foreign, fi);
