@@ -3,12 +3,11 @@ import { ValidationError } from '../../../core/auth/errors.js';
 import { VendorSubscriptionPlan } from './vendorSubscriptionPlan.model.js';
 import { DMBSubscription } from './subscription.model.js';
 import { FoodRestaurant } from '../../food/restaurant/models/restaurant.model.js';
-import { getCityVatRates } from '../../food/admin/services/cityVat.service.js';
 import { DAY_PRESETS, planWeekdays, presetForDays } from './schedule.js';
 
 /**
  * Vendor-owned subscription plans. The vendor chooses the name, duration, delivery days, description and an optional
- * discount; VAT and the platform fee are platform terms the vendor cannot change (see platformTermsFor).
+ * discount. VAT, delivery fee and platform fee are not part of a plan: they come from Fee Management at checkout.
  */
 
 export const PLAN_DURATIONS = ['day', 'week', 'month'];
@@ -23,35 +22,6 @@ export const daysCountFor = (duration, deliveryDays, deliveryDaysList) => {
 const clean = (v) => (typeof v === 'string' ? v.trim() : '');
 
 /**
- * VAT rates and platform fee for a new plan: the platform's own plan of the same duration when one exists (the VAT policy
- * admin configured), otherwise the VAT rates of the vendor's city. There is no invented default: when neither exists the
- * vendor is asked to wait until admin has set the city VAT.
- */
-export const platformTermsFor = async (duration, vendor) => {
-    const template = await VendorSubscriptionPlan.findOne({ vendorId: null, status: 'active', duration }).sort({ createdAt: 1 }).lean();
-    if (template) {
-        return {
-            foodVat: Number(template.foodVat) || 0,
-            deliveryVat: Number(template.deliveryVat) || 0,
-            platformFee: Number(template.platformFee) || 0,
-            applyFoodVatOnMenu: Boolean(template.applyFoodVatOnMenu)
-        };
-    }
-    const { rates } = await getCityVatRates({ zoneId: vendor?.zoneId, cityName: vendor?.city }, ['foodRestaurant', 'delivery']);
-    return { foodVat: rates.foodRestaurant, deliveryVat: rates.delivery, platformFee: 0, applyFoodVatOnMenu: false };
-};
-
-/**
- * Platform fee charged once per subscription. Admin can set one fee for all plans (Admin Controls); while that control is
- * off, each plan keeps the fee stored on it.
- */
-export const effectivePlatformFee = async (plan) => {
-    const { getControl } = await import('../platform/platformConfig.service.js');
-    const ctl = await getControl('subscriptionPlatformFee');
-    return ctl.enabled ? Number(ctl.amount) || 0 : Number(plan?.platformFee) || 0;
-};
-
-/**
  * A vendor with no plans of their own (e.g. just approved) gets a copy of each active platform plan, so customers can
  * subscribe right away; the vendor can then edit or delete them. Does nothing when the vendor already has plans.
  */
@@ -61,7 +31,7 @@ export const giveStarterPlans = async (vendorId) => {
     for (const t of templates) {
         await VendorSubscriptionPlan.create({
             vendorId, copiedFromId: t._id, name: t.name, duration: t.duration, deliveryDays: t.deliveryDays, deliveryDaysList: planWeekdays(t), daysCount: t.daysCount,
-            description: t.description, features: t.features, foodVat: t.foodVat, deliveryVat: t.deliveryVat, platformFee: t.platformFee,
+            description: t.description, features: t.features,
             applyFoodVatOnMenu: t.applyFoodVatOnMenu, discountPercent: 0, status: 'active'
         });
     }
@@ -151,12 +121,9 @@ export const createVendorPlan = async (vendorId, body = {}) => {
     const fields = readFields(body);
     const count = await VendorSubscriptionPlan.countDocuments({ vendorId });
     if (count >= MAX_PLANS_PER_VENDOR) throw new ValidationError(`You can have at most ${MAX_PLANS_PER_VENDOR} plans. Delete one you no longer need first.`);
-    const vendor = await FoodRestaurant.findById(vendorId).select('zoneId city location.city').lean();
-    if (!vendor) throw new ValidationError('Vendor not found');
-    const terms = await platformTermsFor(fields.duration, { ...vendor, city: vendor.city || vendor.location?.city });
+    if (!(await FoodRestaurant.exists({ _id: vendorId }))) throw new ValidationError('Vendor not found');
     const plan = await VendorSubscriptionPlan.create({
         ...fields,
-        ...terms,
         vendorId,
         daysCount: daysCountFor(fields.duration, fields.deliveryDays, fields.deliveryDaysList),
         status: fields.status || 'active'

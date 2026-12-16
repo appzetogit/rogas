@@ -140,34 +140,6 @@ export function HolidaysPage() {
   );
 }
 
-/** Gap K — delivery fee per zone (ACM-157); zones without an override use the platform fee. */
-export function ZoneFeesPage() {
-  const { data, error, reload } = useLoad(() => dmbExtraAdminAPI.zoneFees(), []);
-  const { busy, run } = useAction();
-  const [edit, setEdit] = useState({});
-  return (
-    <Page title="Zone delivery pricing" subtitle="Charge a different delivery fee per zone. Applied to new quotes and subscriptions when ACM-157 (zone delivery pricing) is on; existing subscriptions keep the price they were sold at.">
-      <ErrorBox error={error} />
-      <Card title="Fees per zone" subtitle={data ? `Platform fee per order: ${money(data.platformFee?.fee ?? data.platformFee)}` : ""}>
-        <Table
-          rows={data?.zones}
-          columns={[
-            { label: "Zone", render: (z) => <span className="font-semibold">{z.name || z.zoneName}</span> },
-            { label: "Current", render: (z) => (z.override?.isActive ? <Badge tone="violet">{money(z.override.feePerOrder)} per order</Badge> : <Badge>platform fee</Badge>) },
-            { label: "New fee (PLN)", render: (z) => <input type="number" min={0} step={0.01} className={`${inputCls} max-w-[140px]`} value={edit[z._id] ?? (z.override?.feePerOrder ?? "")} onChange={(e) => setEdit({ ...edit, [z._id]: e.target.value })} /> },
-            { label: "", right: true, render: (z) => (
-              <div className="flex gap-1 justify-end">
-                <Btn size="sm" busy={busy === `s${z._id}`} disabled={edit[z._id] === undefined || edit[z._id] === ""} onClick={() => run(`s${z._id}`, async () => { await dmbExtraAdminAPI.setZoneFee(z._id, { feePerOrder: Number(edit[z._id]), isActive: true }); setEdit({ ...edit, [z._id]: undefined }); await reload(); }, "Zone fee saved")}>Save</Btn>
-                {z.override && <Btn size="sm" variant="ghost" busy={busy === `r${z._id}`} onClick={() => run(`r${z._id}`, async () => { await dmbExtraAdminAPI.removeZoneFee(z._id); await reload(); }, "Back to platform fee")}>Remove</Btn>}
-              </div>
-            ) },
-          ]}
-        />
-      </Card>
-    </Page>
-  );
-}
-
 /** Gap U — addresses customers tried outside every zone, grouped into hotspots (where to expand next). */
 export function ExpansionDemandPage() {
   const [days, setDays] = useState(90);

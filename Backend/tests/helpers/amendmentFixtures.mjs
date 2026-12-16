@@ -53,7 +53,7 @@ export const seedWorld = async () => {
     const m = await models();
     const zone = await m.FoodZone.create({ name: 'Warsaw Centre', country: 'Poland', coordinates: square(WARSAW, 0.08) });
     const zone2 = await m.FoodZone.create({ name: 'Warsaw South', country: 'Poland', coordinates: square({ lat: WARSAW.lat - 0.2, lng: WARSAW.lng }, 0.05) });
-    const city = await m.AdminCity.create({ name: 'Warsaw', country: 'PL', currency: 'PLN', status: 'active', zoneIds: [zone._id, zone2._id] });
+    const city = await m.AdminCity.create({ name: 'Warsaw', country: 'PL', currency: 'PLN', status: 'active', zoneIds: [zone._id, zone2._id], vat: { foodRestaurant: 8, foodBasic: 8, delivery: 23 } });
     await m.DeliveryOrderFeeSettings.create({ feePerOrder: 5, isActive: true });
     const vendor = await m.FoodRestaurant.create({
         restaurantName: 'Maria Kitchen', ownerName: 'Maria', ownerPhone: nextPhone(), ownerEmail: 'maria@example.com', status: 'approved',

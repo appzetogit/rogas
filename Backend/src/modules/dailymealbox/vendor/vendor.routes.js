@@ -509,7 +509,7 @@ router.get('/earnings', authMiddleware, requireRoles('RESTAURANT'), async (req, 
         else if (period === 'month') start.setDate(start.getDate() - 30);
         else start.setHours(0, 0, 0, 0);
 
-        const vendor = await FoodRestaurant.findById(vendorId).select('commissionRate zoneId city');
+        const vendor = await FoodRestaurant.findById(vendorId).select('zoneId city');
         const { rates: cityVat } = await getCityVatRates({ zoneId: vendor?.zoneId, cityName: vendor?.city }, ['foodRestaurant']);
         const orders = await FoodOrder.find({
             restaurantId: vendorId,
@@ -521,8 +521,8 @@ router.get('/earnings', authMiddleware, requireRoles('RESTAURANT'), async (req, 
         orders.forEach(o => { grossFoodRevenue += o.pricing?.subtotal || 0; });
 
         const vatRate = cityVat.foodRestaurant / 100;
-        const commissionRate = vendor?.commissionRate;
-        if (!Number.isFinite(commissionRate)) throw new Error('Commission rate is not set for this vendor');
+        const { commissionPctFor } = await import('../platform/fees.service.js');
+        const commissionRate = (await commissionPctFor(vendorId)) / 100;
 
         const foodNetRevenue = grossFoodRevenue / (1 + vatRate);
         const foodVatAmount = grossFoodRevenue - foodNetRevenue;
@@ -554,12 +554,11 @@ router.get('/earnings/today', authMiddleware, requireRoles('RESTAURANT'), async 
         const { DMBDailyOrder } = await import('../subscription/dmb.dailyOrder.model.js');
         const { localToday, addDays } = await import('../../../utils/platformTime.js');
         const { dmbOrderShare } = await import('../../food/restaurant/services/restaurantFinance.service.js');
-        const { FoodRestaurantCommission } = await import('../../food/admin/models/restaurantCommission.model.js');
+        const { commissionPctFor } = await import('../platform/fees.service.js');
         const today = localToday();
 
-        // The same commission the Earnings page uses: the one admin set for this vendor (a percentage of the food price).
-        const config = await FoodRestaurantCommission.findOne({ restaurantId: vendorId, status: { $ne: false } }).lean();
-        const percent = Number(config?.defaultCommission?.value) || 0;
+        // The same commission the Earnings page uses (Fee Management: this vendor's own % or the platform %).
+        const percent = await commissionPctFor(vendorId);
 
         const orders = await DMBDailyOrder.find({
             vendorId,
@@ -761,20 +760,16 @@ router.get('/pantry-items/all', async (req, res) => {
     }
 });
 
-// ─── PUBLIC: Get Vendor Pricing Config (Food VAT %, Platform Fee) ───────────────
+// ─── PUBLIC: Pantry pricing of a shop (pantry-item VAT %, platform fee, delivery fee per bag) — Fee Management ───
 router.get('/:vendorId/pricing-config', async (req, res) => {
     try {
-        const { FoodRestaurantCommission } = await import('../../food/admin/models/restaurantCommission.model.js');
-        const { FoodFeeSettings } = await import('../../food/admin/models/feeSettings.model.js');
-
-        const commConfig = await FoodRestaurantCommission.findOne({ restaurantId: req.params.vendorId }).lean();
-        const feeConfig = await FoodFeeSettings.findOne({ isActive: true }).sort({ createdAt: -1 }).lean();
-
+        const { loadCartPricingConfig } = await import('./pantryOrder.routes.js');
+        const cfg = await loadCartPricingConfig(req.params.vendorId);
         res.json({
             success: true,
-            foodVatPercent: Number(commConfig?.foodVatPercent ?? 0),
-            platformFee: Number(feeConfig?.platformFee ?? 0),
-            deliveryFeePerDelivery: await (await import('../platform/pantryFee.js')).getPantryDeliveryFee(),
+            foodVatPercent: cfg.foodVatPercent,
+            platformFee: cfg.platformFee,
+            deliveryFeePerDelivery: cfg.feePerOrder,
         });
     } catch (err) {
         res.status(400).json({ success: false, message: err.message });
@@ -1347,6 +1342,14 @@ router.get('/daily-orders/assigned-driver', authMiddleware, requireRoles('RESTAU
                 status: { $in: ['pending', 'driver_assigned', 'collected', 'driver_en_route'] }
             }).sort({ createdAt: -1 });
         }
+        // Nothing for that day: the next pickup still to come (e.g. tomorrow's orders marked ready early in Testing Mode).
+        if (!batch) {
+            batch = await CollectionBatch.findOne({
+                vendorId,
+                deliveryDate: { $gt: targetDate },
+                status: { $in: ['pending', 'driver_assigned', 'driver_en_route'] }
+            }).sort({ deliveryDate: 1, createdAt: -1 });
+        }
 
         // Determine boxCount
         let boxCount = 0;
@@ -1389,6 +1392,7 @@ router.get('/daily-orders/assigned-driver', authMiddleware, requireRoles('RESTAU
             otp: batch ? (await import('../delivery/collectionBatch.model.js')).readCollectionPin(batch) : null,
             boxCount: boxCount,
             batchStatus: batch ? batch.status : null,
+            deliveryDate: batch ? batch.deliveryDate : null,
             slot: batch ? batch.deliverySlot : (slot || null)
         });
     } catch (err) {
