@@ -75,7 +75,7 @@ export default function DeliveryBoyWallet() {
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-3">
               <PiggyBank className="w-5 h-5 text-emerald-600" />
-              <h1 className="text-2xl font-bold text-slate-900">Delivery Boy Wallet</h1>
+              <h1 className="text-2xl font-bold text-slate-900">Driver Wallets</h1>
             </div>
             {import.meta.env.DEV && wallets.length > 0 && (
               <div className="hidden">

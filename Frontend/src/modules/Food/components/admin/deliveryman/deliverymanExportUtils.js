@@ -1,3 +1,4 @@
+import { platformCurrency } from "@/shared/payments/money"
 const debugLog = (...args) => {}
 const debugWarn = (...args) => {}
 const debugError = (...args) => {}
@@ -426,7 +427,7 @@ export const exportBonusToPDF = (transactions, filename = "deliveryman_bonus") =
         // Prepare table data - ensure bonus is properly formatted
         const tableData = transactions.map((transaction) => {
           // ALWAYS use raw amount value - don't rely on formatted bonus string
-          const currencyCode = String(transaction.currency || 'PLN').toUpperCase()
+          const currencyCode = String(transaction.currency || platformCurrency()).toUpperCase()
           let bonusAmount = currencyCode + ' 0.00'
           
           // First priority: Use raw numeric amount from transaction.amount

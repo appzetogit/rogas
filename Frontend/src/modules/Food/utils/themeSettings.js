@@ -107,10 +107,11 @@ const applyLoadedConfigs = (configs, currentAppType) => {
 export const applyDynamicTheme = async (forceRefetch = false) => {
   try {
     const path = window.location.pathname;
+    // Admin first: admin URLs such as /admin/food/delivery-partners or /admin/food/vendor-request contain the other apps' words.
     let currentAppType = 'user_app';
-    if (path.includes('/vendor')) currentAppType = 'restaurant_app';
+    if (/^\/(food\/)?admin(\/|$)/.test(path)) currentAppType = 'admin_app';
+    else if (path.includes('/vendor')) currentAppType = 'restaurant_app';
     else if (path.includes('/delivery')) currentAppType = 'delivery_app';
-    else if (path.includes('/admin')) currentAppType = 'admin_app';
 
     const root = document.documentElement;
 

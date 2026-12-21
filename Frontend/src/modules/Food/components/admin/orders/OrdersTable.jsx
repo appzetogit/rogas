@@ -12,12 +12,18 @@ const getStatusColor = (orderStatus) => {
     "Processing": "bg-orange-100 text-orange-700",
     "Food On The Way": "bg-yellow-100 text-yellow-700",
     "Canceled": "bg-rose-100 text-rose-700",
-    "Cancelled by Restaurant": "bg-red-100 text-red-700",
+    "Cancelled by Vendor": "bg-red-100 text-red-700",
     "Cancelled by User": "bg-orange-100 text-orange-700",
     "Payment Failed": "bg-red-100 text-red-700",
     "Refunded": "bg-sky-100 text-sky-700",
     "Dine In": "bg-indigo-100 text-indigo-700",
     "Offline Payments": "bg-slate-100 text-slate-700",
+    "Preparing": "bg-orange-100 text-orange-700",
+    "Ready for pickup": "bg-amber-100 text-amber-700",
+    "On the way": "bg-yellow-100 text-yellow-700",
+    "Skipped": "bg-slate-100 text-slate-600",
+    "Failed delivery": "bg-red-100 text-red-700",
+    "delivered": "bg-emerald-100 text-emerald-700",
   }
   return colors[orderStatus] || "bg-slate-100 text-slate-700"
 }
@@ -103,7 +109,7 @@ export default function OrdersTable({
               {visibleColumns.orderDate && (
                 <th className="px-6 py-4 text-left text-[10px] font-bold text-slate-700 uppercase tracking-wider">
                   <div className="flex items-center gap-2">
-                    <span>Order Date</span>
+                    <span>Delivery Day</span>
                     <ArrowUpDown className="w-3 h-3 text-slate-400 cursor-pointer hover:text-slate-600" />
                   </div>
                 </th>
@@ -111,7 +117,7 @@ export default function OrdersTable({
               {visibleColumns.orderOtp && (
                 <th className="px-6 py-4 text-left text-[10px] font-bold text-slate-700 uppercase tracking-wider">
                   <div className="flex items-center gap-2">
-                    <span>Order OTP</span>
+                    <span>Delivery PIN</span>
                     <ArrowUpDown className="w-3 h-3 text-slate-400 cursor-pointer hover:text-slate-600" />
                   </div>
                 </th>
@@ -127,7 +133,7 @@ export default function OrdersTable({
               {visibleColumns.restaurant && (
                 <th className="px-6 py-4 text-left text-[10px] font-bold text-slate-700 uppercase tracking-wider">
                   <div className="flex items-center gap-2">
-                    <span>Restaurant</span>
+                    <span>Vendor</span>
                     <ArrowUpDown className="w-3 h-3 text-slate-400 cursor-pointer hover:text-slate-600" />
                   </div>
                 </th>
@@ -472,7 +478,7 @@ export default function OrdersTable({
                       {/* Show Refund button or Refunded status for cancelled orders with Online/Wallet payment (restaurant or user cancelled) */}
                       {(() => {
                         // Check if order is cancelled by restaurant or user
-                        const isCancelled = order.orderStatus === "Cancelled by Restaurant" || 
+                        const isCancelled = order.orderStatus === "Cancelled by Vendor" || 
                                           order.orderStatus === "Cancelled" || 
                                           order.orderStatus === "Cancelled by User" ||
                                           (order.status === "cancelled" && (order.cancelledBy === "user" || order.cancelledBy === "restaurant"));

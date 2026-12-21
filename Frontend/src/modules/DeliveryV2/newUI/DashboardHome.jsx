@@ -1,12 +1,13 @@
-import { Bell, ShoppingBag, DollarSign, Star, Navigation, Wallet, HeartHandshake, Gift, CalendarCheck, ChevronRight } from "lucide-react";
+import { Bell, ShoppingBag, DollarSign, Star, Navigation, Wallet, Gift, CalendarCheck, ChevronRight } from "lucide-react";
 import { useState, useEffect } from "react";
 import { useNavigate } from "react-router-dom";
-import { deliveryAPI, dmbDeliveryAPI } from "@food/api";
+import { dmbDeliveryAPI } from "@food/api";
 import { pendingAssignments } from "../components/ShiftAssignmentPrompt";
 import { useTranslation } from "react-i18next";
 import { PromotionBars } from "./PromotionBars";
 import { HubTasks } from "./HubTasks";
 import useDriverMoney from "../hooks/useDriverMoney";
+import { fetchDriverOffers } from "../utils/driverOffers";
 
 const DashboardHome = ({
   stats,
@@ -21,18 +22,18 @@ const DashboardHome = ({
   const [pendingShiftCount, setPendingShiftCount] = useState(0);
 
   useEffect(() => {
-    dmbDeliveryAPI.getShifts()
+    const load = () => dmbDeliveryAPI.getShifts()
       .then((res) => setPendingShiftCount(pendingAssignments(res?.data?.data?.shifts).length))
       .catch(() => {});
+    load();
+    window.addEventListener("dmb:shifts-changed", load);
+    return () => window.removeEventListener("dmb:shifts-changed", load);
   }, []);
 
   useEffect(() => {
     const fetchAddons = async () => {
       try {
-        const res = await deliveryAPI.getActiveEarningAddons();
-        if (res?.data?.success) {
-          setAddons(res.data.data?.offers || []);
-        }
+        setAddons(await fetchDriverOffers());
       } catch (err) {
         console.error("Error fetching addons:", err);
       }
@@ -150,19 +151,22 @@ const DashboardHome = ({
     }
     <div className="space-y-2">
       <h3 className="text-xs font-bold text-[#3e4945] uppercase tracking-widest px-1">{t("Active Order")}</h3>
-      {activeOrder && activeOrder.status !== "delivered" && activeOrder.status !== "failed" ? <div className="bg-white p-4 rounded-xl border-t-4 border-[#ffb300] border-x border-b border-[#e0e3e0] shadow-sm">
+      {activeOrder && activeOrder.status !== "delivered" && activeOrder.status !== "failed" ? (() => {
+        // Food collected → the next step is the drop at the customer; otherwise the pickup at the vendor.
+        const collected = ["picked_up", "out_for_delivery"].includes(activeOrder.status);
+        return <div className="bg-white p-4 rounded-xl border-t-4 border-[#ffb300] border-x border-b border-[#e0e3e0] shadow-sm">
         <div className="flex items-start justify-between mb-4">
           <div className="flex items-center gap-3">
             <div className="w-12 h-12 bg-[#e0e0db] rounded-lg flex items-center justify-center text-[#5d5f5b]">
               <ShoppingBag className="w-6 h-6" />
             </div>
             <div>
-              <h4 className="font-bold text-gray-900 text-base">{activeOrder.vendorName}</h4>
-              <p className="text-xs text-[#3e4945]">{activeOrder.status === "ready_for_pickup" ? t("Pickup:") + " " : t("Deliver to:") + " "}{activeOrder.status === "ready_for_pickup" ? activeOrder.pickupAddress : activeOrder.deliveryAddress}</p>
+              <h4 className="font-bold text-gray-900 text-base">{collected ? (activeOrder.customerName || activeOrder.vendorName) : activeOrder.vendorName}</h4>
+              <p className="text-xs text-[#3e4945]">{collected ? t("Deliver to:") + " " + (activeOrder.customerAddress || "") : t("Pickup:") + " " + (activeOrder.vendorAddress || "")}</p>
             </div>
           </div>
-          <span className="bg-[#ffdad5] text-[#74332a] text-[10px] font-bold px-2.5 py-1 rounded-full uppercase tracking-wider">
-            {t("Urgently")}
+          <span className={`text-[10px] font-bold px-2.5 py-1 rounded-full uppercase tracking-wider ${collected ? "bg-[#d7f0e8] text-[#00604c]" : "bg-[#ffdad5] text-[#74332a]"}`}>
+            {collected ? t("On the way") : t("To collect")}
           </span>
         </div>
 
@@ -172,9 +176,10 @@ const DashboardHome = ({
           className={`w-full h-11 bg-[#00604c] text-white rounded-xl font-bold text-sm flex items-center justify-center gap-2 transition-all active:scale-[0.98] ${!stats.online ? "opacity-50 cursor-not-allowed bg-gray-400" : "hover:bg-[#1f7a63]"}`}
         >
           <Navigation className="w-4 h-4 fill-white" />
-          {t("Navigate to Pickup")}
+          {collected ? t("Go to delivery") : t("Navigate to Pickup")}
         </button>
-      </div> : <div className="bg-white p-6 rounded-xl border border-dashed border-[#bec9c3] text-center text-[#5d5f5b]">
+      </div>;
+      })() : <div className="bg-white p-6 rounded-xl border border-dashed border-[#bec9c3] text-center text-[#5d5f5b]">
         <p className="text-sm font-medium">{t("No active deliveries right now.")}</p>
         {stats.online ? <p className="text-xs text-[#3e4945] mt-1">{t("Waiting for dispatcher route requests...")}</p> : <p className="text-xs text-[#3e4945] mt-1">{t("Go online to receive assignment offers.")}</p>}
       </div>}
@@ -213,7 +218,7 @@ const DashboardHome = ({
         <div className="flex justify-center mb-3">
           <Gift className="w-8 h-8 text-[#bec9c3]" />
         </div>
-        <h3 className="font-extrabold text-gray-900 text-sm mb-1">{t("No Earning Addon Offers Available")}</h3>
+        <h3 className="font-extrabold text-gray-900 text-sm mb-1">{t("No bonus offers right now")}</h3>
         <p className="text-xs font-medium">{t("Check back later for new bonus challenges and earning opportunities.")}</p>
       </div>
     )}
@@ -244,14 +249,6 @@ const DashboardHome = ({
           </div>
         );
       })()}
-
-      <div className="bg-white p-4 rounded-xl border border-[#e0e3e0] shadow-sm flex flex-col gap-2">
-        <HeartHandshake className="w-5 h-5 text-[#00604c]" />
-        <div>
-          <span className="text-[11px] font-semibold text-[#3e4945] block uppercase tracking-wider font-sans">{t("Tips Today")}</span>
-          <span className="text-lg font-bold text-gray-900">{money(stats.today?.tips || 0)}</span>
-        </div>
-      </div>
     </div>
   </div>;
 };

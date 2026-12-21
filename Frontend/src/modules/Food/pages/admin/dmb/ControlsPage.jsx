@@ -76,6 +76,7 @@ function ControlCard({ control, cityId, me, onSaved }) {
         </>
       }
     >
+      {control.help && <p className="text-sm text-slate-600 bg-slate-50 border border-slate-100 rounded-lg px-3 py-2 mb-4"><span className="font-semibold text-slate-700">What it's for: </span>{control.help}</p>}
       {!canEditCity ? (
         <p className="text-sm text-slate-500">This control applies platform-wide. Select “All cities” to change it.</p>
       ) : (
@@ -171,10 +172,11 @@ function VisibilityMatrix({ controls, euLocked, cityId, onSaved }) {
             {controls.filter((c) => c.audience === a).map((c) => {
               const on = (cityId && c.perCity ? c.effectiveValue : c.platformValue)?.enabled;
               return (
-                <button key={c.key} type="button" disabled={busy === c.key} onClick={() => toggle(c)} title={c.label} className={`w-full text-left rounded-xl border px-3 py-2 text-sm flex items-center justify-between gap-2 ${on ? "border-emerald-300 bg-emerald-50" : "border-slate-200 bg-white"}`}>
+                <button key={c.key} type="button" disabled={busy === c.key} onClick={() => toggle(c)} title={c.help || c.label} className={`w-full text-left rounded-xl border px-3 py-2 text-sm flex items-center justify-between gap-2 ${on ? "border-emerald-300 bg-emerald-50" : "border-slate-200 bg-white"}`}>
                   <span>
                     <span className="block font-semibold text-slate-800">{c.item}</span>
-                    <span className="block text-[11px] text-slate-500">ACM-{c.acm}</span>
+                    {c.help && <span className="block text-[11px] text-slate-500 leading-snug mt-0.5">{c.help}</span>}
+                    <span className="block text-[11px] text-slate-400 mt-0.5">ACM-{c.acm}</span>
                   </span>
                   <Badge tone={on ? "green" : "gray"}>{on ? "Visible" : "Hidden"}</Badge>
                 </button>

@@ -92,7 +92,7 @@ export default function PantryOrdersManager() {
   return (
     <div className="flex flex-col h-full bg-slate-50/50 pb-[100px]">
       {/* Header */}
-      <div className="sticky top-0 z-10 bg-slate-50/90 backdrop-blur-xl px-5 pt-16 pb-4 flex justify-between items-end">
+      <div className="sticky top-0 z-10 bg-slate-50/90 backdrop-blur-xl px-5 pt-4 pb-4 flex justify-between items-end">
         <div>
           <h1 className="text-[28px] font-extrabold text-primary tracking-tight">{t("Pantry Orders")}</h1>
           <p className="text-on-surface-variant text-[14px] mt-1 font-medium">{t("Manage your incoming pantry orders.")}</p>
@@ -184,7 +184,7 @@ export default function PantryOrdersManager() {
                   <div className="mt-3 pt-3 border-t border-[#e4e2e1]/50 text-on-surface-variant">
                     <p className="text-[13px] font-medium">
                       <span className="font-bold text-[#1b1c1c]">{t("Customer:")} </span> 
-                      {order.customer.name || `${order.customer.firstName} ${order.customer.lastName}`} 
+                      {order.customer.name || [order.customer.firstName, order.customer.lastName].filter(Boolean).join(' ') || t("Customer")} 
                       {order.customer.phone && ` (${order.customer.phone})`}
                     </p>
                   </div>

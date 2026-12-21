@@ -41,6 +41,12 @@ export const fetchPlatformConfig = async (zoneId, { force = false } = {}) => {
   return promise;
 };
 
+/** The platform's time zone (slot times, cutoffs and delivery days are wall-clock times there), from any loaded config. */
+export const getPlatformTimeZone = () => {
+  for (const entry of cache.values()) if (entry.config?.timezone) return entry.config.timezone;
+  return "Europe/Warsaw";
+};
+
 /** A control's value object, e.g. get("annualPlan") → { enabled, discountPct }. */
 export const controlOf = (config, key) => config?.controls?.[key] || {};
 export const isControlOn = (config, key) => Boolean(controlOf(config, key).enabled);

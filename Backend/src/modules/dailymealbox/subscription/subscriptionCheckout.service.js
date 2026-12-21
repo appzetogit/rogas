@@ -71,6 +71,10 @@ const assertNotBlocked = async (userId) => {
 export const createPendingSubscription = async ({ userId, input, deliveryAddress, dayAddresses, expectedTotal, paymentMethod, paymentMode = 'prepaid', invoice = {}, extra = {} }) => {
     const user = await assertNotBlocked(userId);
     const quote = await quoteSubscription(input, { userId });
+    // A coupon the customer saw at checkout but that cannot be used any more (expired, used up …) is refused, not dropped.
+    if (input.couponCode && !quote.coupon?.valid) {
+        throw new QuoteError(quote.coupon?.message || 'This coupon cannot be used', quote.coupon?.errorCode || 'COUPON_INVALID');
+    }
     let cod = null;
     if (paymentMode === 'cod') {
         const { codOffer } = await import('../cod/cod.service.js');

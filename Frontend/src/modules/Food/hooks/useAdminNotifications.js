@@ -58,14 +58,18 @@ const uniqueById = (items = []) => {
 
 const joinMeta = (...parts) => parts.filter(Boolean).join(" • ");
 
+const VENDOR_TYPE_TEXT = { home_cook: "Home cook", cloud_kitchen: "Cloud kitchen", restaurant: "Restaurant", catering: "Catering", pantry_shop: "Pantry shop" };
+
+// The pending list also carries rejected vendors and zone-change requests (the Vendor Request page shows those too);
+// the bell only announces what is waiting for a decision.
 const mapPendingRestaurants = (rows = []) =>
-  (Array.isArray(rows) ? rows : []).map((item) => ({
+  (Array.isArray(rows) ? rows : []).filter((item) => !item?.status || item.status === "pending").map((item) => ({
     id: `approval-restaurant-${String(item?._id || item?.id || "")}`,
-    title: "Restaurant Approval Pending",
-    message: `${item?.restaurantName || "Restaurant"} submitted a restaurant approval request. Owner: ${item?.ownerName || "N/A"}. Contact: ${item?.ownerPhone || "N/A"}.`,
+    title: "Vendor Approval Pending",
+    message: `${item?.restaurantName || "Vendor"} (${VENDOR_TYPE_TEXT[item?.vendorType] || "Restaurant"}) submitted ${item?.pendingUpdateReason && item.pendingUpdateReason !== "New Registration" ? "an update" : "a registration"} for approval. Owner: ${item?.ownerName || "N/A"}. Contact: ${item?.ownerPhone || "N/A"}.`,
     type: "approval",
     category: "restaurant_approval",
-    path: "/admin/food/restaurants/joining-request",
+    path: "/admin/food/vendor-request",
     createdAt: item?.createdAt || item?.updatedAt,
     timeLabel: toDateLabel(item?.createdAt || item?.updatedAt),
     metaLabel: joinMeta(item?.restaurantName, item?.ownerName, item?.ownerPhone),
@@ -73,14 +77,16 @@ const mapPendingRestaurants = (rows = []) =>
 
 const mapDeliveryJoinRequests = (response) => {
   const payload = response?.data?.data;
+  // GET /food/admin/delivery/join-requests answers { data: { requests } }.
   const rows =
+    payload?.requests ||
     payload?.partners ||
     payload?.data ||
     payload?.items ||
     response?.data?.partners ||
     [];
 
-  return (Array.isArray(rows) ? rows : []).map((item) => ({
+  return (Array.isArray(rows) ? rows : []).filter((item) => !item?.status || item.status === "pending").map((item) => ({
     id: `approval-delivery-${String(item?._id || item?.id || "")}`,
     title: "Delivery Partner Approval Pending",
     message: `${item?.name || "Delivery partner"} submitted a joining request. Phone: ${item?.phone || "N/A"}. Email: ${item?.email || "N/A"}.`,

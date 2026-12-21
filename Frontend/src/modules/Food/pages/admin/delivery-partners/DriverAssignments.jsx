@@ -160,6 +160,60 @@ function CellModal({ target, date, onClose, onChanged, notify }) {
   );
 }
 
+/** Ready pickups no driver could take: the admin hands each one straight to a driver (works after the slot started too). */
+function StuckPickups({ notify, onChanged }) {
+  const [pickups, setPickups] = useState([]);
+  const [choice, setChoice] = useState({});
+  const [busy, setBusy] = useState('');
+  const load = useCallback(async () => {
+    try {
+      const res = await dmbExtraAdminAPI.stuckPickups(); // always today: items are only marked ready on their delivery day
+      setPickups(res?.data?.pickups || []);
+    } catch { setPickups([]); }
+  }, []);
+  useEffect(() => { load(); const id = setInterval(load, 60000); return () => clearInterval(id); }, [load]);
+  if (!pickups.length) return null;
+
+  const assign = async (p) => {
+    const driverId = choice[p.batchId];
+    if (!driverId) { notify('error', 'Choose a driver first'); return; }
+    setBusy(p.batchId);
+    try {
+      const res = await dmbExtraAdminAPI.assignStuckPickup({ batchId: p.batchId, driverId });
+      notify('success', `Pickup from ${p.vendor} sent to ${res?.data?.driverName || 'the driver'}`);
+      await load();
+      onChanged?.();
+    } catch (e) { notify('error', errText(e, 'Could not assign the pickup')); }
+    finally { setBusy(''); }
+  };
+
+  return (
+    <div className="mb-4 rounded-2xl border border-red-300 bg-red-50 p-4">
+      <h2 className="text-sm font-black text-red-800 flex items-center gap-2"><AlertTriangle size={16} /> Pickups without a driver ({pickups.length})</h2>
+      <p className="text-xs text-red-700 mt-1 mb-3">These items are ready at the shop but no driver accepted their zone and slot. Send each pickup straight to a driver authorised for the zone — this works even after the slot has started.</p>
+      <div className="space-y-2">
+        {pickups.map((p) => (
+          <div key={p.batchId} className="bg-white rounded-xl border border-red-200 px-3 py-2 flex flex-wrap items-center gap-3 text-sm">
+            <div className="flex-1 min-w-[200px]">
+              <p className="font-bold text-slate-800">{p.vendor}{p.pantry && <span className="ml-2 text-[11px] font-bold text-teal-700 bg-teal-50 border border-teal-200 rounded-full px-2 py-0.5">Pantry</span>}</p>
+              <p className="text-xs text-slate-500">{p.slot} · {p.boxCount} item(s) · {p.batchId}</p>
+            </div>
+            {p.drivers.length ? (
+              <select value={choice[p.batchId] || ''} onChange={(e) => setChoice((c) => ({ ...c, [p.batchId]: e.target.value }))} className="border border-slate-200 rounded-lg px-2 py-1.5 text-sm bg-white">
+                <option value="">Choose a driver…</option>
+                {p.drivers.map((d) => <option key={d._id} value={d._id}>{d.name}{d.online ? ' (online)' : ''}</option>)}
+              </select>
+            ) : (
+              <span className="text-xs text-red-700">No approved driver is authorised for this zone — add the zone to a driver first.</span>
+            )}
+            <button type="button" disabled={!p.drivers.length || busy === p.batchId} onClick={() => assign(p)} className="px-3 py-1.5 rounded-lg bg-red-600 text-white text-sm font-bold disabled:opacity-40">{busy === p.batchId ? 'Sending…' : 'Assign'}</button>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 export default function DriverAssignments() {
   const [date, setDate] = useState(tomorrowStr());
   const [board, setBoard] = useState(null);
@@ -231,6 +285,8 @@ export default function DriverAssignments() {
           <UserX size={16} /> {board.unzoned.orders} delivery(ies) on this day have no delivery zone, so they cannot be planned. Fix the customer address or subscription zone.
         </div>
       )}
+
+      <StuckPickups notify={notify} onChanged={load} />
 
       {board === null && !error ? <p className="text-slate-400 py-10 text-center">Loading…</p> : board && (
         <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-x-auto">

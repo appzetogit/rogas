@@ -1,4 +1,5 @@
 import { useNavigate } from "react-router-dom";
+import { Hourglass } from "lucide-react";
 import { useTranslation } from "react-i18next";
 
 const COLORS = {
@@ -51,9 +52,7 @@ export default function PendingApproval() {
             justifyContent: "center",
           }}
         >
-          <span className="material-symbols-outlined" style={{ fontSize: "40px", color: "#EAB308" }}>
-            hourglass_top
-          </span>
+          <Hourglass size={38} color="#EAB308" strokeWidth={2.2} aria-hidden="true" />
         </div>
 
         <h1 style={{ fontSize: "22px", lineHeight: "28px", fontWeight: 700, color: COLORS.primary, margin: "0 0 10px" }}>

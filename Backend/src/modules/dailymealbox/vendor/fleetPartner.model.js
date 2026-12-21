@@ -1,5 +1,6 @@
 import mongoose from 'mongoose';
 import { encryptedFields } from '../../../utils/encryptedFields.plugin.js';
+import { platformCurrencySync } from '../../payments/payments.settings.js';
 
 /**
  * FleetPartner — Fleet company managing driver delivery operations
@@ -36,7 +37,7 @@ const fleetPartnerSchema = new mongoose.Schema(
                 periodStart: { type: Date },
                 periodEnd: { type: Date },
                 amount: { type: Number },
-                currency: { type: String, default: 'PLN' },
+                currency: { type: String, default: platformCurrencySync },
                 status: {
                     type: String,
                     enum: ['pending', 'approved', 'paid', 'rejected'],

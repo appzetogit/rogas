@@ -12,7 +12,9 @@ import { deliveryFeeFor } from '../platform/zoneFee.js';
 import { coveredDeliveryKeys, coveredCrossZoneKeys, deliveryKey } from './deliveryBundling.js';
 import { crossZoneFeasibility } from '../delivery/hub.service.js';
 import { offeredSlots } from '../deliverySlot/deliverySlot.service.js';
+import { assertCapacity, describeCutoff, earliestOpenDate, enabledVendorTypes, vendorCutoff, VendorTypeError } from '../platform/vendorTypeRules.js';
 import { addDays, dateOnlyFromStr, localToday, storageDateStr, zonedInstant } from '../../../utils/platformTime.js';
+import { platformCurrencySync } from '../../payments/payments.settings.js';
 
 /**
  * Authoritative subscription pricing (server-side quote).
@@ -37,10 +39,11 @@ const oid = (v) => (v && mongoose.Types.ObjectId.isValid(String(v)) ? String(v) 
 const DAY_NAMES = ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday'];
 const ROTATION_COLORS = ['#10b981', '#3b82f6', '#f59e0b', '#ec4899', '#8b5cf6', '#14b8a6', '#ef4444'];
 
-/** The zones a vendor delivers to (Gap X): its delivery zones, or its own zone. */
+/** The zones a vendor delivers to (Gap X): its own zone plus any extra delivery zones ("Zones served"). */
 export const servedZoneIds = (vendor) => {
     const list = (vendor?.deliveryZoneIds || []).map(String).filter(Boolean);
-    return list.length ? list : (vendor?.zoneId ? [String(vendor.zoneId)] : []);
+    const own = vendor?.zoneId ? String(vendor.zoneId?._id || vendor.zoneId) : null;
+    return [...new Set([...(own ? [own] : []), ...list])];
 };
 export const vendorServesZone = (vendor, zoneId) => !zoneId || servedZoneIds(vendor).includes(String(zoneId));
 
@@ -114,7 +117,7 @@ export const earliestStartDate = (slotKeys, offeredMap, now = new Date()) => {
  *          deliveryDaysList: [0..6], daySlots: { "1": ["lunch"] }, familyBox: { members: [{ label, meals, slots }] },
  *          rotation: [{ vendorId, mealPlanId, quantity, days }], replacesSubscriptionId }
  */
-export const quoteSubscription = async (input = {}, { userId = null } = {}) => {
+export const quoteSubscription = async (input = {}, { userId = null, coupon: couponCtx = null } = {}) => {
     const plan = oid(input.subscriptionPlanId) ? await VendorSubscriptionPlan.findById(input.subscriptionPlanId).lean() : null;
     if (!plan || plan.status !== 'active') throw new QuoteError('This subscription plan is no longer available', 'PLAN_UNAVAILABLE');
     const cycle = cycleFromPlanDuration(plan.duration);
@@ -194,7 +197,7 @@ export const quoteSubscription = async (input = {}, { userId = null } = {}) => {
     deliverySlots.forEach(assertOffered);
 
     // ── Start date ────────────────────────────────────────────────────────────────────────────────────
-    const earliest = earliestStartDate(deliverySlots, offeredMap);
+    let earliest = earliestStartDate(deliverySlots, offeredMap);
     let startDate = input.startDate ? dateOnlyFromStr(String(input.startDate)) : earliest;
     if (!startDate) throw new QuoteError('Invalid start date');
     if (startDate < earliest) {
@@ -247,10 +250,12 @@ export const quoteSubscription = async (input = {}, { userId = null } = {}) => {
     // A plan a vendor created belongs to that vendor's menu (in a rotation: to one of its makers). Old platform plans
     // (no vendorId) can still be used by everybody.
     if (plan.vendorId && !vendorIds.includes(String(plan.vendorId))) throw new QuoteError('This plan belongs to another maker. Choose one of the plans this maker offers.', 'PLAN_VENDOR_MISMATCH');
-    const vendors = await FoodRestaurant.find({ _id: { $in: vendorIds } }).select('restaurantName status vendorType zoneId location deliveryZoneIds vacationMode isAcceptingOrders deliveryWeekdays cookTrack track1Paused').lean();
+    const vendors = await FoodRestaurant.find({ _id: { $in: vendorIds } }).select('restaurantName status vendorType zoneId location deliveryZoneIds vacationMode isAcceptingOrders deliveryWeekdays cookTrack track1Paused orderCutoff dailyCapacity').lean();
     const vendorMap = new Map(vendors.map((v) => [String(v._id), v]));
     const crossZone = { vendors: new Set(), surchargePln: 0 };
-    const allowedTypes = rotTypes.allowed || [];
+    // ACM-180 rotation types, minus any type switched off in this city (ACM-191).
+    const enabledTypes = await enabledVendorTypes(ctx);
+    const allowedTypes = (rotTypes.allowed || []).filter((t) => enabledTypes.includes(t));
     const { blockedCookIds } = await import('../legal/legal.service.js');
     const blockedCooks = await blockedCookIds(vendors);
     for (const id of vendorIds) {
@@ -276,6 +281,22 @@ export const quoteSubscription = async (input = {}, { userId = null } = {}) => {
         if (vendorDays) {
             const missing = mustCover.filter((d) => !vendorDays.includes(d));
             if (missing.length) throw new QuoteError(`${v.restaurantName} does not deliver on ${missing.map((d) => DAY_NAMES[d]).join(', ')}`, 'VENDOR_DAYS');
+        }
+    }
+    // Vendor-type cutoff (PRD §13.7): a maker that closes orders days ahead (catering: 2 days before, 18:00) cannot
+    // start delivering before its first open day.
+    for (const id of vendorIds) {
+        const open = await earliestOpenDate(vendorMap.get(id));
+        if (open <= earliest) continue;
+        earliest = open;
+        if (!input.startDate) startDate = open;
+        else if (startDate < open) {
+            const v = vendorMap.get(id);
+            const cutoff = await vendorCutoff(v);
+            throw new QuoteError(
+                `${v.restaurantName} closes orders ${describeCutoff(cutoff)}. The earliest start date is ${storageDateStr(open)}.`,
+                'START_TOO_EARLY', 400, { earliestStartDate: storageDateStr(open) }
+            );
         }
     }
     const mealVendor = (mid) => String(mealMap.get(mid)?.vendorId || '');
@@ -306,6 +327,24 @@ export const quoteSubscription = async (input = {}, { userId = null } = {}) => {
         period = buildPeriod(draft, { cycle, slotDefs: offered, holidays });
     }
     if (!period.dates.length) throw new QuoteError('None of your chosen days and slots deliver in this period — pick other days or slots', 'NO_DELIVERIES');
+
+    // Daily capacity per maker (PRD §13.6, ≤ the vendor type's maximum): "Fully booked" when a day would go over it.
+    for (const id of vendorIds) {
+        const need = new Map();
+        for (const { date, deliveries } of period.dates) {
+            for (const dv of deliveries) {
+                if (String(dv.vendorId) !== id) continue;
+                const key = storageDateStr(date);
+                need.set(key, (need.get(key) || 0) + dv.meals.reduce((n, m) => n + (Number(m.quantity) || 1), 0));
+            }
+        }
+        try {
+            await assertCapacity(vendorMap.get(id), need);
+        } catch (err) {
+            if (err instanceof VendorTypeError) throw new QuoteError(err.message, err.code, 409, err.details);
+            throw err;
+        }
+    }
 
     // ACM-148: max concurrent slots per day across the customer's subscriptions.
     const maxSlots = Math.max(1, Number(maxPerDay.value) || 1);
@@ -399,7 +438,36 @@ export const quoteSubscription = async (input = {}, { userId = null } = {}) => {
             deliveryVat += p.deliveryVat;
         }
     }
-    const platformFee = await currentPlatformFee();
+    const { resolvePaymentContext } = await import('../../payments/payments.settings.js');
+    const { currency } = await resolvePaymentContext({ zoneId });
+
+    // Coupon (ACM-19): a % off the meals after every other discount, before VAT — the same % on every delivery, so
+    // daily orders, cash-on-delivery amounts and credits match. For an office order `quantity` is the number of employees
+    // and the coupon is priced on the whole order. An unusable code leaves the price as it is and says why.
+    let coupon = null;
+    let couponFood = 0;
+    const couponCode = String(input.couponCode || '').trim();
+    if (couponCode) {
+        const { priceCoupon, CouponError, normalizeCode } = await import('../coupons/coupon.service.js');
+        const kind = couponCtx?.kind === 'office' ? 'office' : 'customer';
+        const quantity = Math.max(1, Number(couponCtx?.quantity) || 1);
+        try {
+            const priced = await priceCoupon({
+                code: couponCode, kind, ownerId: kind === 'office' ? couponCtx?.accountId || null : userId,
+                cityId, currency, base: foodNet * quantity, excludeRef: couponCtx?.excludeRef || null
+            });
+            const c = priced.pct / 100;
+            couponFood = foodNet * c;
+            foodNet -= couponFood;
+            foodVat -= foodVat * c; // VAT on the discounted meals
+            coupon = { valid: true, ...priced, discount: r2(couponFood), orderDiscount: r2(couponFood * quantity), quantity };
+        } catch (err) {
+            if (!(err instanceof CouponError)) throw err;
+            coupon = { valid: false, code: normalizeCode(couponCode), message: err.message, errorCode: err.code };
+        }
+    }
+
+    const platformFee = await currentPlatformFee(zoneId);
     const familyDiscount = foodGross - foodAfterFamily;
     const planDiscount = foodAfterFamily - foodAfterPlanSum;
     const periodDiscount = (foodAfterPlanSum - foodNet) + (deliveryGross - deliveryNet);
@@ -407,6 +475,7 @@ export const quoteSubscription = async (input = {}, { userId = null } = {}) => {
     if (familyDiscount > 0.004) lines.push({ key: 'family_discount', label: 'Family Box discount', amount: -r2(familyDiscount) });
     if (planDiscount > 0.004) lines.push({ key: 'plan_discount', label: `Plan discount (${planPct}%)`, amount: -r2(planDiscount) });
     if (periodDiscount > 0.004) lines.push({ key: annualPct > 0 ? 'annual_discount' : 'trial_discount', label: annualPct > 0 ? 'Annual plan discount' : 'First-week trial discount', amount: -r2(periodDiscount) });
+    if (couponFood > 0.004) lines.push({ key: 'coupon_discount', label: `Coupon ${coupon.code}`, code: coupon.code, amount: -r2(couponFood) });
     if (foodVat > 0.004) lines.push({ key: 'food_vat', label: `Food VAT (${foodVatRate}%)`, amount: r2(foodVat), rate: foodVatRate });
     lines.push({ key: 'delivery', label: 'Delivery', amount: r2(deliveryGross) });
     if (surcharge > 0) lines.push({ key: 'cross_zone_surcharge', label: 'Cross-zone delivery surcharge', amount: surcharge });
@@ -416,9 +485,7 @@ export const quoteSubscription = async (input = {}, { userId = null } = {}) => {
     deliveryVat += surchargeVat;
     const total = r2(foodNet + foodVat + deliveryNet + surcharge + deliveryVat + platformFee);
 
-    const { resolvePaymentContext } = await import('../../payments/payments.settings.js');
-    const { currency } = await resolvePaymentContext({ zoneId });
-    const colorOf = (vid) => ROTATION_COLORS[(rotation || []).findIndex((r) => r.vendorId === vid) % ROTATION_COLORS.length] || ROTATION_COLORS[0];
+    const colorOf= (vid) => ROTATION_COLORS[(rotation || []).findIndex((r) => r.vendorId === vid) % ROTATION_COLORS.length] || ROTATION_COLORS[0];
 
     const result = {
         currency,
@@ -459,9 +526,10 @@ export const quoteSubscription = async (input = {}, { userId = null } = {}) => {
         foodVatRate,
         deliveryVatRate,
         applyFoodVatOnMenu: false,
-        discounts: { familyPct, annualPct, planPct, trial: { eligible: trialEligible, applied: trialApplied, pct: trialApplied ? trialPct : 0, endsAt: trialApplied ? storageDateStr(trialWindowEnd) : null, minOrderAmount: Number(trial.minOrderAmount) || 0 } },
+        discounts: { familyPct, annualPct, planPct, couponPct: coupon?.valid ? coupon.pct : 0, trial:{ eligible: trialEligible, applied: trialApplied, pct: trialApplied ? trialPct : 0, endsAt: trialApplied ? storageDateStr(trialWindowEnd) : null, minOrderAmount: Number(trial.minOrderAmount) || 0 } },
         lines,
-        totals: { crossZoneSurcharge: surcharge, food: r2(foodNet), foodGross: r2(foodGross), foodVat: r2(foodVat), delivery: r2(deliveryNet), deliveryVat: r2(deliveryVat), platformFee: r2(platformFee), discount: r2(familyDiscount + planDiscount + periodDiscount), total },
+        coupon,
+        totals: { crossZoneSurcharge: surcharge, food: r2(foodNet), foodGross: r2(foodGross), foodVat: r2(foodVat), delivery: r2(deliveryNet), deliveryVat: r2(deliveryVat), platformFee: r2(platformFee), discount: r2(familyDiscount + planDiscount + periodDiscount + couponFood), coupon: r2(couponFood), total },
         preview: period.dates.slice(0, 14).map((x) => ({ date: storageDateStr(x.date), slots: x.deliveries.map((d) => d.slot), vendorId: String(x.deliveries[0]?.vendorId || '') }))
     };
     // What each delivery will cost on its own — priced by the same function that prices the generated daily orders, so
@@ -489,7 +557,8 @@ export const priceDailyOrder = (sub, date, delivery) => {
     const pct = Math.max(Number(sub.annualDiscountPct) || 0, inTrial ? Number(sub.trialDiscountPct) || 0 : 0);
     const factor = 1 - pct / 100;
     const planPct = Number(q.discounts?.planPct) || 0;
-    const foodCost = r2(food * (1 - familyPct / 100) * (1 - planPct / 100) * factor);
+    const couponPct = Number(q.discounts?.couponPct) || 0; // the coupon frozen on the subscription (ACM-19)
+    const foodCost = r2(food * (1 - familyPct / 100) * (1 - planPct / 100) * factor * (1 - couponPct / 100));
     // One fee per slot: a delivery that rides on another order's trip was quoted without a fee. Older subscriptions have
     // no per-slot table, so their frozen per-day fee applies.
     const waived = (q.deliveryFeeWaived || []).includes(deliveryKey(date, delivery.slot));
@@ -504,7 +573,7 @@ export const priceDailyOrder = (sub, date, delivery) => {
     return {
         foodCost, foodVat, foodVatAmount, deliveryFee, deliveryVat, deliveryVatAmount, platformFee: 0,
         totalPrice: r2(foodCost + foodVatAmount + deliveryFee + deliveryVatAmount),
-        currency: sub.pricing?.currency || 'PLN'
+        currency: sub.pricing?.currency || platformCurrencySync()
     };
 };
 

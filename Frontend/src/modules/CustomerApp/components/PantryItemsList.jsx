@@ -143,7 +143,13 @@ export function PantryItemsList() {
               <div className="flex flex-col flex-1 px-1">
                 <h3 className="font-medium text-[13px] text-[#1b1c1c] leading-tight mb-1 flex-1">{item.title}</h3>
                 {item.vendorId && (
-                  <p className="text-[11px] text-[#6e7a74] mb-2 truncate">{t("by {{restaurantName}}", { restaurantName: item.vendorId.restaurantName })}{item.crossZone ? ` · ${t("From another zone of your city")}` : ""}</p>
+                  <p className="text-[11px] text-[#6e7a74] mb-1 truncate">{t("by {{restaurantName}}", { restaurantName: item.vendorId.restaurantName })}{item.crossZone ? ` · ${t("From another zone of your city")}` : ""}</p>
+                )}
+                {/* ACM-126: the shop's order mode, set by the admin (read-only). */}
+                {item.vendorId && (
+                  <span className="self-start mb-2 px-2 py-0.5 rounded-full bg-[#eef0ec] text-[#1F7A63] text-[10px] font-bold">
+                    {item.vendorId.pantryOrderMode === 'ondemand' ? t("On-Demand") : t("Subscription")}
+                  </span>
                 )}
                 <div className="flex items-center justify-between mt-auto h-[32px]">
                   <span className="font-extrabold text-[15px] text-[#1F7A63]">{money(item.price)}</span>

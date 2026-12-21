@@ -13,6 +13,7 @@ import { logger } from '../../../utils/logger.js';
  *   pantryDeliveryFee            per pantry bag delivery
  *   platformFee                  once per new subscription and once per pantry order (0 = none; never on single meals)
  *   commissionPct                platform share of the food price, unless the vendor has its own % (FoodRestaurantCommission)
+ *   commissionPctByType          per vendor type (PRD §21.8: home 15 · restaurant 20 · cloud 18 · catering 18); blank = commissionPct
  * VAT is per city (AdminCity.vat: foodRestaurant = meals, foodBasic = pantry items, delivery = all delivery charges).
  *
  * The settings document is created on first read from the values the older pages had stored, so prices do not jump.
@@ -26,12 +27,43 @@ const feeSettingsSchema = new mongoose.Schema(
         pantryDeliveryFee: { type: Number, default: 0, min: 0 },
         platformFee: { type: Number, default: 0, min: 0 },
         commissionPct: { type: Number, default: 15, min: 0, max: 100 },
+        // Blank (null) = the type pays commissionPct. Not pre-filled with the PRD numbers: a change of commission needs
+        // 15 days' notice to vendors (P2B Regulation), so admin sets it deliberately.
+        commissionPctByType: {
+            home_cook: { type: Number, default: null, min: 0, max: 100 },
+            cloud_kitchen: { type: Number, default: null, min: 0, max: 100 },
+            restaurant: { type: Number, default: null, min: 0, max: 100 },
+            catering: { type: Number, default: null, min: 0, max: 100 },
+            pantry_shop: { type: Number, default: null, min: 0, max: 100 }
+        },
         updatedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'FoodAdmin', default: null }
     },
     { collection: 'dmb_fee_settings', timestamps: true }
 );
 
 export const DMBFeeSettings = mongoose.models.DMBFeeSettings || mongoose.model('DMBFeeSettings', feeSettingsSchema);
+
+/**
+ * A city's own customer charges, in that city's currency (AdminCity.currency). Each amount left null uses the platform
+ * value above. Percentages (commission, the single-meal multiplier) are not amounts and stay platform-wide.
+ */
+const cityFeesSchema = new mongoose.Schema(
+    {
+        cityId: { type: mongoose.Schema.Types.ObjectId, ref: 'AdminCity', required: true, unique: true },
+        deliveryFee: { type: Number, default: null, min: 0 },
+        crossZoneSurcharge: { type: Number, default: null, min: 0 },
+        pantryDeliveryFee: { type: Number, default: null, min: 0 },
+        platformFee: { type: Number, default: null, min: 0 },
+        updatedBy: { type: mongoose.Schema.Types.ObjectId, ref: 'FoodAdmin', default: null }
+    },
+    { collection: 'dmb_city_fees', timestamps: true }
+);
+export const DMBCityFees = mongoose.models.DMBCityFees || mongoose.model('DMBCityFees', cityFeesSchema);
+
+/** The customer charges a city may set for itself (amounts in its currency). */
+export const CITY_FEE_FIELDS = ['deliveryFee', 'crossZoneSurcharge', 'pantryDeliveryFee', 'platformFee'];
+
+export const COMMISSION_TYPES = ['home_cook', 'cloud_kitchen', 'restaurant', 'catering', 'pantry_shop'];
 
 export const FEE_FIELDS = {
     deliveryFee: { min: 0, max: 1000 },
@@ -45,7 +77,15 @@ export const FEE_FIELDS = {
 const r2 = (n) => Math.round((Number(n) + Number.EPSILON) * 100) / 100;
 const CACHE_MS = 15_000;
 let cache = { at: 0, doc: null };
-const invalidate = () => { cache = { at: 0, doc: null }; };
+let cityCache = { at: 0, byCity: new Map() };
+const invalidate = () => { cache = { at: 0, doc: null }; cityCache = { at: 0, byCity: new Map() }; };
+
+const cityFeesMap = async () => {
+    if (Date.now() - cityCache.at < CACHE_MS) return cityCache.byCity;
+    const rows = await DMBCityFees.find({}).lean();
+    cityCache = { at: Date.now(), byCity: new Map(rows.map((r) => [String(r.cityId), r])) };
+    return cityCache.byCity;
+};
 
 const rawControl = async (key) => {
     const docs = await DMBPlatformControl.find({ key }).lean();
@@ -111,7 +151,22 @@ const migrateLegacy = async (template) => {
     }
 };
 
-export const getFeeSettings = async () => {
+/**
+ * The fee settings that apply where a charge happens: the platform values, with the city's own amounts (in its currency)
+ * laid over them when a zone or city is given. Without one, the platform values alone (admin pages, defaults).
+ */
+export const getFeeSettings = async ({ zoneId = null, cityId = null } = {}) => {
+    const base = await platformFeeSettings();
+    const city = cityId || (zoneId ? await cityIdForZone(zoneId) : null);
+    if (!city) return base;
+    const own = (await cityFeesMap()).get(String(city));
+    if (!own) return base;
+    const merged = { ...base, cityId: String(city) };
+    for (const f of CITY_FEE_FIELDS) if (own[f] !== null && own[f] !== undefined) merged[f] = Number(own[f]);
+    return merged;
+};
+
+const platformFeeSettings = async () => {
     if (cache.doc && Date.now() - cache.at < CACHE_MS) return cache.doc;
     let doc = await DMBFeeSettings.findOne({ key: 'platform' }).lean();
     if (!doc) {
@@ -136,8 +191,37 @@ export const updateFeeSettings = async (body = {}, adminId = null) => {
         if (body[key] === '' || body[key] === null || !Number.isFinite(n) || n < min || n > max) throw new ValidationError(`${key} must be between ${min} and ${max}`);
         set[key] = key === 'singleMealDeliveryMultiplier' ? Math.round(n * 100) / 100 : r2(n);
     }
+    if (body.commissionPctByType && typeof body.commissionPctByType === 'object') {
+        for (const type of COMMISSION_TYPES) {
+            const raw = body.commissionPctByType[type];
+            if (raw === undefined) continue;
+            if (raw === '' || raw === null) { set[`commissionPctByType.${type}`] = null; continue; }
+            const n = Number(raw);
+            if (!Number.isFinite(n) || n < 0 || n > 100) throw new ValidationError(`Commission for ${type.replace('_', ' ')} must be between 0 and 100`);
+            set[`commissionPctByType.${type}`] = r2(n);
+        }
+    }
     await getFeeSettings();
     const doc = await DMBFeeSettings.findOneAndUpdate({ key: 'platform' }, { $set: { ...set, updatedBy: adminId } }, { new: true }).lean();
+    invalidate();
+    return doc;
+};
+
+/** Sets (or clears, with '' / null) a city's own customer charges. Amounts are in the city's currency. */
+export const setCityFees = async (cityId, body = {}, adminId = null) => {
+    if (!mongoose.Types.ObjectId.isValid(String(cityId))) throw new ValidationError('Invalid city');
+    const { AdminCity } = await import('../../food/admin/models/adminCity.model.js');
+    if (!(await AdminCity.exists({ _id: cityId }))) throw new ValidationError('City not found');
+    const set = {};
+    for (const key of CITY_FEE_FIELDS) {
+        if (body[key] === undefined) continue;
+        if (body[key] === '' || body[key] === null) { set[key] = null; continue; }
+        const n = Number(body[key]);
+        const { min, max } = FEE_FIELDS[key];
+        if (!Number.isFinite(n) || n < min || n > max) throw new ValidationError(`${key} must be between ${min} and ${max}`);
+        set[key] = r2(n);
+    }
+    const doc = await DMBCityFees.findOneAndUpdate({ cityId }, { $set: { ...set, updatedBy: adminId } }, { new: true, upsert: true, setDefaultsOnInsert: true }).lean();
     invalidate();
     return doc;
 };
@@ -146,7 +230,7 @@ export const updateFeeSettings = async (body = {}, adminId = null) => {
 
 /** Customer delivery fee for one delivery in a zone: the zone's own fee when set, else the platform delivery fee. */
 export const deliveryFeeForZone = async (zoneId) => {
-    const { deliveryFee } = await getFeeSettings();
+    const { deliveryFee } = await getFeeSettings({ zoneId });
     if (zoneId && mongoose.Types.ObjectId.isValid(String(zoneId))) {
         const override = await DMBZoneDeliveryFee.findOne({ zoneId, isActive: true }).lean();
         if (override) return { fee: Number(override.feePerOrder) || 0, source: 'zone' };
@@ -154,17 +238,25 @@ export const deliveryFeeForZone = async (zoneId) => {
     return { fee: Number(deliveryFee) || 0, source: 'platform' };
 };
 
-export const platformFee = async () => Number((await getFeeSettings()).platformFee) || 0;
+/** The one-time platform fee where the order is placed (its city's own amount, else the platform's). */
+export const platformFee = async (zoneId = null) => Number((await getFeeSettings({ zoneId })).platformFee) || 0;
 
-/** Commission % for a vendor: their own rate when admin set one, else the platform rate. */
+/** Commission % of a vendor type: the type's own rate when admin set one, else the platform rate. */
+export const commissionPctForType = (settings, vendorType) => {
+    const byType = settings?.commissionPctByType?.[vendorType];
+    return byType !== null && byType !== undefined && Number.isFinite(Number(byType)) ? Number(byType) : Number(settings?.commissionPct) || 0;
+};
+
+/** Commission % for a vendor: their own rate when admin set one, else their vendor type's rate, else the platform rate. */
 export const commissionPctFor = async (vendorId) => {
     const { FoodRestaurantCommission } = await import('../../food/admin/models/restaurantCommission.model.js');
-    const own = vendorId && mongoose.Types.ObjectId.isValid(String(vendorId))
-        ? await FoodRestaurantCommission.findOne({ restaurantId: vendorId, status: { $ne: false } }).select('defaultCommission').lean()
-        : null;
+    const valid = vendorId && mongoose.Types.ObjectId.isValid(String(vendorId));
+    const own = valid ? await FoodRestaurantCommission.findOne({ restaurantId: vendorId, status: { $ne: false } }).select('defaultCommission').lean() : null;
     const value = Number(own?.defaultCommission?.value);
     if (own && Number.isFinite(value)) return value;
-    return Number((await getFeeSettings()).commissionPct) || 0;
+    const { FoodRestaurant } = await import('../../food/restaurant/models/restaurant.model.js');
+    const vendor = valid ? await FoodRestaurant.findById(vendorId).select('vendorType').lean() : null;
+    return commissionPctForType(await getFeeSettings(), vendor?.vendorType);
 };
 
 /** VAT % for meals and delivery in the city of a delivery zone (throws with a clear message when admin has not set it). */
@@ -175,10 +267,16 @@ export const vatForZone = async ({ zoneId, cityName } = {}) => {
 };
 
 /** VAT % for pantry items in a city. */
-export const pantryVatForZone = async ({ zoneId, cityName } = {}) => {
+export const pantryVatForZone = async ({ zoneId, cityName } = {}) => (await pantryVatRatesForZone({ zoneId, cityName })).foodVat;
+
+/**
+ * Pantry VAT of a city: items (required) and delivery (null when not set — only needed once a bag's delivery is charged,
+ * the same delivery rate single meals and subscriptions use).
+ */
+export const pantryVatRatesForZone = async ({ zoneId, cityName } = {}) => {
     const { getCityVatRates } = await import('../../food/admin/services/cityVat.service.js');
     const { rates } = await getCityVatRates({ zoneId, cityName }, ['foodBasic']);
-    return rates.foodBasic;
+    return { foodVat: rates.foodBasic, deliveryVat: rates.delivery };
 };
 
 // ─── Admin page data ────────────────────────────────────────────────────────────────────────────────────────
@@ -196,19 +294,31 @@ export const feeOverview = async () => {
         FoodRestaurant.find({ isHub: { $ne: true } }).select('restaurantName vendorType status city zoneId').sort({ restaurantName: 1 }).limit(2000).lean(),
         FoodRestaurantCommission.find({ status: { $ne: false } }).select('restaurantId defaultCommission').lean()
     ]);
-    // The currency customers of each city are really charged in (same rule as checkout). Every fee amount is in PLN.
+    // The currency customers of each city are really charged in (same rule as checkout), and the platform's own currency —
+    // the platform amounts are in it; a city in another currency needs its own amounts.
     const { resolvePaymentContext } = await import('../../payments/payments.settings.js');
+    const platformCurrency = (await resolvePaymentContext({}).catch(() => ({}))).currency || null;
     const chargeCurrency = new Map();
-    for (const c of cities) chargeCurrency.set(String(c._id), (await resolvePaymentContext({ country: c.country }).catch(() => ({}))).currency || null);
+    for (const c of cities) chargeCurrency.set(String(c._id), (await resolvePaymentContext({ cityId: c._id }).catch(() => ({}))).currency || null);
+    const ownFees = await cityFeesMap();
     const cityOfZone = new Map();
-    for (const c of cities) for (const z of c.zoneIds || []) cityOfZone.set(String(z), c.name);
+    const currencyOfZone = new Map();
+    for (const c of cities) for (const z of c.zoneIds || []) { cityOfZone.set(String(z), c.name); currencyOfZone.set(String(z), chargeCurrency.get(String(c._id)) || null); }
     const feeOfZone = new Map(zoneFees.map((f) => [String(f.zoneId), Number(f.feePerOrder) || 0]));
     const pctOfVendor = new Map(commissions.filter((c) => Number.isFinite(Number(c.defaultCommission?.value))).map((c) => [String(c.restaurantId), Number(c.defaultCommission.value)]));
     return {
         settings,
-        cities: cities.map((c) => ({ _id: c._id, name: c.name, currency: c.currency, chargeCurrency: chargeCurrency.get(String(c._id)), status: c.status, vat: { foodRestaurant: c.vat?.foodRestaurant ?? null, foodBasic: c.vat?.foodBasic ?? null, delivery: c.vat?.delivery ?? null } })),
-        zones: zones.map((z) => ({ _id: z._id, name: z.name || z.zoneName || String(z._id), cityName: cityOfZone.get(String(z._id)) || '', isActive: z.isActive !== false, fee: feeOfZone.has(String(z._id)) ? feeOfZone.get(String(z._id)) : null })),
-        vendors: vendors.map((v) => ({ _id: v._id, name: v.restaurantName, vendorType: v.vendorType, status: v.status, city: v.city || cityOfZone.get(String(v.zoneId)) || '', commissionPct: pctOfVendor.has(String(v._id)) ? pctOfVendor.get(String(v._id)) : null }))
+        platformCurrency,
+        cities: cities.map((c) => {
+            const own = ownFees.get(String(c._id)) || {};
+            return {
+                _id: c._id, name: c.name, currency: c.currency, chargeCurrency: chargeCurrency.get(String(c._id)), status: c.status,
+                vat: { foodRestaurant: c.vat?.foodRestaurant ?? null, foodBasic: c.vat?.foodBasic ?? null, delivery: c.vat?.delivery ?? null },
+                fees: Object.fromEntries(CITY_FEE_FIELDS.map((f) => [f, own[f] ?? null]))
+            };
+        }),
+        zones: zones.map((z) => ({ _id: z._id, name: z.name || z.zoneName || String(z._id), cityName: cityOfZone.get(String(z._id)) || '', currency: currencyOfZone.get(String(z._id)) || platformCurrency, isActive: z.isActive !== false, fee: feeOfZone.has(String(z._id)) ? feeOfZone.get(String(z._id)) : null })),
+        vendors: vendors.map((v) => ({ _id: v._id, name: v.restaurantName, vendorType: v.vendorType, status: v.status, city: v.city || cityOfZone.get(String(v.zoneId)) || '', commissionPct: pctOfVendor.has(String(v._id)) ? pctOfVendor.get(String(v._id)) : null, typeCommissionPct: commissionPctForType(settings, v.vendorType) }))
     };
 };
 

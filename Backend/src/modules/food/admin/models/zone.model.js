@@ -24,7 +24,7 @@ const zoneSchema = new mongoose.Schema(
             type: String,
             required: true,
             trim: true,
-            default: 'India',
+            default: 'Poland',
             index: true
         },
         /** Display label e.g. city/area; optional, can mirror name */

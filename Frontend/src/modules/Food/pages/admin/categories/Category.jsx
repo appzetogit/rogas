@@ -549,7 +549,7 @@ export default function Category() {
                             {isRestaurantCategory && !category?.isGlobal && approvalStatus === "approved" && (
                               <button
                                 onClick={() => handleMakeGlobal(category)}
-                                className="rounded-lg bg-sky-600 px-3 py-1.5 text-xs font-semibold text-white shadow-sm"
+                                className="rounded-lg bg-[#1F7A63] px-3 py-1.5 text-xs font-semibold text-white shadow-sm"
                               >
                                 Make Global
                               </button>

@@ -79,7 +79,7 @@ const loadCities = async () => {
     if (Date.now() - cityCache.at < 60_000) return cityCache.cities;
     try {
         const { AdminCity } = await import('../food/admin/models/adminCity.model.js');
-        cityCache = { at: Date.now(), cities: await AdminCity.find({}).select('country currency').lean() };
+        cityCache = { at: Date.now(), cities: await AdminCity.find({}).select('country currency zoneIds').lean() };
     } catch {
         cityCache = { at: Date.now(), cities: [] };
     }
@@ -89,20 +89,42 @@ export const invalidateCityCache = () => {
     cityCache = { at: 0, cities: [] };
 };
 
+/** The currency an admin set on a city, or null when it is missing/invalid (or the meaningless INR default outside India). */
+const cityCurrencyOf = (city) => {
+    if (!city || !isValidCurrency(city.currency)) return null;
+    const currency = String(city.currency).toUpperCase();
+    // AdminCity.currency defaults to INR for every city; that default is meaningless outside India.
+    return currency === 'INR' && normalizeCountry(city.country) !== 'IN' ? null : currency;
+};
+
+/** A country's currency: the currency of one of its cities, else the country's own. */
 const currencyFor = async (country) => {
     const cities = await loadCities();
-    const city = cities.find((c) => normalizeCountry(c.country) === country && isValidCurrency(c.currency));
-    const cityCurrency = city ? String(city.currency).toUpperCase() : null;
-    // AdminCity.currency defaults to INR for every city; that default is meaningless outside India.
-    if (cityCurrency && !(cityCurrency === 'INR' && country !== 'IN')) return cityCurrency;
+    for (const c of cities) {
+        if (normalizeCountry(c.country) !== country) continue;
+        const own = cityCurrencyOf(c);
+        if (own) return own;
+    }
     return defaultCurrencyFor(country);
 };
 
+/** The city (AdminCity) a delivery zone belongs to, from the cached city list. */
+const cityOfZone = async (zoneId) => (await loadCities()).find((c) => (c.zoneIds || []).some((z) => String(z) === String(zoneId))) || null;
+
 /**
- * Works out where a payment happens. Order of evidence: an explicit country, the zone the customer picked,
- * the phone dial code, then the platform default country from the admin settings.
+ * Works out where a payment happens. Order of evidence: an explicit country, the city of the given zone (or the given
+ * city) with its own currency, the zone's country, the phone dial code, then the platform default country.
  */
-export const resolvePaymentContext = async ({ zoneId, country, dialCode } = {}) => {
+export const resolvePaymentContext = async ({ zoneId, cityId, country, dialCode } = {}) => {
+    // The single source of truth for money: the city a zone (or an admin screen) belongs to, with the currency the admin
+    // set on that city. Only without a city does the country decide.
+    if (!country) {
+        let city = null;
+        if (cityId && mongoose.Types.ObjectId.isValid(String(cityId))) city = (await loadCities()).find((c) => String(c._id) === String(cityId)) || null;
+        else if (zoneId && mongoose.Types.ObjectId.isValid(String(zoneId))) city = await cityOfZone(zoneId);
+        const cityCountry = normalizeCountry(city?.country);
+        if (cityCountry) return { country: cityCountry, currency: cityCurrencyOf(city) || (await currencyFor(cityCountry)) };
+    }
     let resolved = normalizeCountry(country);
     if (!resolved && zoneId && mongoose.Types.ObjectId.isValid(String(zoneId))) {
         try {
@@ -117,6 +139,21 @@ export const resolvePaymentContext = async ({ zoneId, country, dialCode } = {}) 
     if (!resolved) resolved = normalizeCountry((await getSettings()).defaultCountry) || 'PL';
     return { country: resolved, currency: await currencyFor(resolved) };
 };
+
+/**
+ * The platform's own currency (its default country's): the fallback for a record that carries no currency of its own.
+ * `platformCurrencySync()` returns the last answer for code that cannot wait (it is refreshed by every call to
+ * `platformCurrency()` and warmed when the server starts); before the first answer it is PLN, the launch market's.
+ */
+let lastPlatformCurrency = null;
+export const platformCurrency = async () => {
+    const { currency } = await resolvePaymentContext({});
+    lastPlatformCurrency = currency;
+    return currency;
+};
+export const platformCurrencySync = () => lastPlatformCurrency || 'PLN';
+setTimeout(() => { platformCurrency().catch(() => {}); }, 5000).unref?.();
+setInterval(() => { platformCurrency().catch(() => {}); }, 5 * 60 * 1000).unref?.();
 
 // ─── Admin updates ───────────────────────────────────────────────────────────
 

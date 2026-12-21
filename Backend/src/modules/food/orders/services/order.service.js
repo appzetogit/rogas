@@ -1436,8 +1436,9 @@ export async function listOrdersAdmin(query) {
       cancelled: { $in: ["skipped", "failed"] },
       "offline-payments": { $in: ["scheduled", "preparing", "ready", "out_for_delivery", "delivered"] }
     };
-    if (dmbStatusMap[rawStatus]) dmbFilter.status = dmbStatusMap[rawStatus];
-    else dmbFilter._id = null; // payment-failed / refunded / restaurant-cancelled
+    if (rawStatus === "refunded") dmbFilter.paymentStatus = "refunded";
+    else if (dmbStatusMap[rawStatus]) dmbFilter.status = dmbStatusMap[rawStatus];
+    else dmbFilter._id = null; // payment-failed / restaurant-cancelled
   }
 
   const [docs, dmbDocs, foodTotal, dmbTotal] = await Promise.all([
@@ -1453,6 +1454,7 @@ export async function listOrdersAdmin(query) {
     DMBDailyOrder.find(dmbFilter)
       .populate("userId", "name phone email")
       .populate("vendorId", "restaurantName area city ownerPhone")
+      .populate("meals.mealPlanId", "name")
       .populate("dispatch.deliveryPartnerId", "name phone")
       .sort({ deliveryDate: -1, createdAt: -1 })
       .skip(skip)
@@ -1470,13 +1472,26 @@ export async function listOrdersAdmin(query) {
     orderStatus: d.status,
     restaurantId: d.vendorId,
     createdAt: d.deliveryDate || d.createdAt,
+    // A DailyMealBox delivery has a delivery DAY and a SLOT, not an order time.
+    isDmb: true,
+    deliveryDate: d.deliveryDate,
+    deliverySlot: d.deliverySlot,
+    items: (d.meals || []).map((m) => ({
+      name: m.name && m.name !== 'No meal set' ? m.name : (m.mealPlanId?.name || 'Meal'),
+      quantity: m.quantity || 1,
+      price: 0
+    })),
+    deliveryOtp: d.deliveryPin || '',
+    paymentMethod: d.paymentMode === 'cod' ? 'cod' : 'online',
+    paymentStatus: d.paymentStatus === 'refunded' ? 'Refunded' : d.paymentMode === 'cod' ? (d.cod?.collected ? 'Paid' : 'Pending') : 'Paid',
     pricing: {
       subtotal: d.pricing?.foodCost || 0,
       deliveryFee: d.pricing?.deliveryFee || 0,
       platformFee: d.pricing?.platformFee || 0,
       tax: (d.pricing?.foodVatAmount || 0) + (d.pricing?.deliveryVatAmount || 0),
-      discount: 0,
-      total: d.pricing?.totalPrice || 0
+      discount: d.pricing?.couponDiscount || 0,
+      total: d.pricing?.totalPrice || 0,
+      currency: d.pricing?.currency || null
     }
   }));
   const combined = [...mappedFood, ...mappedDmb]

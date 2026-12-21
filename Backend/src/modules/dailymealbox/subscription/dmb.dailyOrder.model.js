@@ -1,4 +1,5 @@
 import mongoose from 'mongoose';
+import { platformCurrencySync } from '../../payments/payments.settings.js';
 
 /**
  * DMBDailyOrder — One daily delivery instance per active subscription
@@ -101,14 +102,22 @@ const dmbDailyOrderSchema = new mongoose.Schema(
             deliveryVat: { type: Number, default: 0 },
             deliveryVatAmount: { type: Number, default: 0 },
             platformFee: { type: Number, default: 0 },
+            /** Coupon discount already taken off foodCost (single meals; subscriptions keep their coupon on the plan). */
+            couponCode: { type: String, default: '' },
+            couponDiscount: { type: Number, default: 0 },
             totalPrice: { type: Number, default: 0 },
-            currency: { type: String, default: 'PLN' } // fallback only — always set explicitly at creation
+            currency: { type: String, default: platformCurrencySync } // fallback only — always set explicitly at creation
         },
 
         deliveryAddress: {
             street: { type: String, default: '' },
+            /** Flat, floor, door code, intercom — what the driver needs at the door. */
+            additionalDetails: { type: String, default: '' },
             city: { type: String, default: '' },
             state: { type: String, default: '' },
+            zipCode: { type: String, default: '' },
+            /** Phone for the driver that the customer gave with this address (optional). */
+            phone: { type: String, default: '' },
             label: { type: String, default: 'Home' },
             location: {
                 type: { type: String, enum: ['Point'], default: 'Point' },

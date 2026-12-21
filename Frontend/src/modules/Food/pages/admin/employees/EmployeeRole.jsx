@@ -5,8 +5,8 @@ import { Can } from "@food/hooks/usePermissions";
 
 const PRD_ROLES = [
   { value: "SUPER_ADMIN",       label: "Super Admin",       color: "#ef4444", description: "Full system access - all permissions" },
-  { value: "ACCOUNTANT",        label: "Accountant",        color: "#22c55e", description: "Finance, payouts, VAT reports (PLN)" },
-  { value: "CUSTOMER_SERVICE",  label: "Customer Service",  color: "#3b82f6", description: "Support, complaints, refunds (max PLN 150)" },
+  { value: "ACCOUNTANT",        label: "Accountant",        color: "#22c55e", description: "Finance, payouts, VAT reports" },
+  { value: "CUSTOMER_SERVICE",  label: "Customer Service",  color: "#3b82f6", description: "Support, complaints, refunds (up to 150 per order in its currency)" },
   { value: "CITY_MANAGER",      label: "City Manager",      color: "#f59e0b", description: "Operations in assigned city" },
   { value: "MARKETING_MANAGER", label: "Marketing Manager", color: "#a855f7", description: "Campaigns, banners, coupons" },
   { value: "WEB_MANAGER",       label: "Web Manager",       color: "#06b6d4", description: "Content, legal pages, OTA config" },

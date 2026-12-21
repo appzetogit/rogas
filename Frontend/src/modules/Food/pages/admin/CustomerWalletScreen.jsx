@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { formatCurrency } from "@food/utils/currency";
 import { dmbCustomerAPI } from "@food/api";
 import { Loader2, Eye, X, PlusCircle, MinusCircle, RefreshCw, RefreshCcw } from 'lucide-react';
 
@@ -97,7 +98,7 @@ export default function CustomerWalletScreen() {
                                                 </div>
                                             </td>
                                             <td className="p-4">
-                                                <span className="font-bold text-[#1f7a63] text-lg">PLN {wallet.balance.toFixed(2)}</span>
+                                                <span className="font-bold text-[#1f7a63] text-lg">{formatCurrency(wallet.balance, wallet?.currency)}</span>
                                             </td>
                                             <td className="p-4">
                                                 <span className="px-3 py-1 bg-gray-100 rounded-full text-sm font-medium">
@@ -150,7 +151,7 @@ export default function CustomerWalletScreen() {
                         <div className="p-6 border-b bg-gray-50 flex justify-between items-center">
                             <div>
                                 <p className="text-sm text-gray-500 font-medium">Current Balance</p>
-                                <p className="text-3xl font-bold text-[#1f7a63] mt-1">PLN {selectedWallet.balance.toFixed(2)}</p>
+                                <p className="text-3xl font-bold text-[#1f7a63] mt-1">{formatCurrency(selectedWallet.balance, selectedWallet?.currency)}</p>
                             </div>
                             <div className="text-right">
                                 <p className="text-sm text-gray-500 font-medium">Total Transactions</p>
@@ -176,7 +177,7 @@ export default function CustomerWalletScreen() {
                                                     <span className="font-semibold capitalize text-gray-800">{tx.type}</span>
                                                 </div>
                                                 <span className={`font-bold text-lg ${tx.type === 'addition' ? 'text-green-600' : tx.type === 'deduction' ? 'text-red-600' : 'text-blue-600'}`}>
-                                                    {tx.type === 'addition' ? '+' : '-'} PLN {tx.amount.toFixed(2)}
+                                                    {tx.type === 'addition' ? '+' : '-'} {formatCurrency(tx.amount, tx.currency || selectedWallet?.currency)}
                                                 </span>
                                             </div>
                                             

@@ -2,29 +2,34 @@ import { useEffect, useState } from "react";
 import useMoney from "@/shared/payments/money";
 import { deliveryAPI } from "@food/api";
 
-let knownDialCode = null;
+let knownScope = null;
+
+const idOf = (v) => (v && typeof v === "object" ? v._id || v.id : v) || null;
 
 /**
- * `useMoney()` for the driver app: amounts are shown in the currency of the driver's own country (from the dial code of
- * their account), not the platform's default country. Same shape as `useMoney`.
+ * `useMoney()` for the driver app: amounts are shown in the currency of the city the driver works in (their main zone's
+ * city, as set by the admin on City & sub-zones). Only a driver without any zone falls back to their phone's country.
+ * Same shape as `useMoney`.
  */
 export default function useDriverMoney() {
-  const [dialCode, setDialCode] = useState(knownDialCode || undefined);
+  const [scope, setScope] = useState(knownScope || {});
   useEffect(() => {
-    if (knownDialCode) return undefined;
+    if (knownScope) return undefined;
     let alive = true;
     deliveryAPI
       .getProfile()
       .then((res) => {
-        const code = res?.data?.data?.profile?.countryCode;
-        if (!code) return;
-        knownDialCode = code;
-        if (alive) setDialCode(code);
+        const profile = res?.data?.data?.profile || {};
+        const zoneId = idOf(profile.primaryZoneId) || idOf((profile.zoneIds || [])[0]);
+        const next = zoneId ? { zoneId: String(zoneId) } : profile.countryCode ? { dialCode: profile.countryCode } : null;
+        if (!next) return;
+        knownScope = next;
+        if (alive) setScope(next);
       })
       .catch(() => {});
     return () => {
       alive = false;
     };
   }, []);
-  return useMoney({ dialCode });
+  return useMoney(scope);
 }

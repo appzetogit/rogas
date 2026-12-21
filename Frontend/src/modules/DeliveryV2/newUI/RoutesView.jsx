@@ -410,6 +410,9 @@ export const RoutesView = ({ onSelectStop }) => {
    const nextSlotStartTime = routeData?.nextSlotStartTime || to12h(routeData?.nextSlotWindow?.start);
    const slotWindow = routeData?.slotWindow;
    const totalOrders = routeData?.totalOrders || 0;
+   // A slot is running but this driver is not on its shift: say which slot and which shifts the driver has.
+   const notOnShift = Boolean(routeData?.notOnShift);
+   const myShifts = (routeData?.myShifts || []).join(", ");
    const totalVendors = routeData?.totalVendors || 0;
 
    // One doorbell: delivery stops that share a bundle are shown as a single stop (one PIN delivers them all).
@@ -452,7 +455,7 @@ export const RoutesView = ({ onSelectStop }) => {
                <div>
                   <h1 className="text-lg font-black text-white uppercase tracking-tight">{t("My Route")}</h1>
                   <p className="text-[10px] font-medium text-emerald-100/70 mt-0.5">
-                     {isSlotActive
+                     {(isSlotActive || notOnShift)
                         ? t("{{slotIcon}} {{slotLabel}} slot — {{start}} to {{end}}", { slotIcon, slotLabel, start: slotWindow?.start || '', end: slotWindow?.end || '' })
                         : t("⏳ Preview: {{slotLabel}} slot at {{nextSlotStartTime}}", { slotLabel, nextSlotStartTime })
                      }
@@ -537,12 +540,15 @@ export const RoutesView = ({ onSelectStop }) => {
                   </div>
                   <div>
                      <p className="text-sm font-bold text-gray-800">
-                        {isSlotActive ? t("No Orders for This Slot") : t("{{slotLabel}} Slot Preview", { slotLabel })}
+                        {notOnShift ? t("You are not on the {{slotLabel}} shift", { slotLabel })
+                           : isSlotActive ? t("No Orders for This Slot") : t("{{slotLabel}} Slot Preview", { slotLabel })}
                      </p>
                      <p className="text-xs text-gray-400 font-medium mt-1 max-w-[240px] leading-relaxed">
-                        {isSlotActive
-                           ? t("No {{slotLabel}} orders found for today. Check back later.", { slotLabel })
-                           : routeData?.message || t("Next slot starts at {{nextSlotStartTime}}.", { nextSlotStartTime })
+                        {notOnShift
+                           ? (myShifts ? t("Your shifts: {{shifts}}. Ask your city manager if you should drive {{slotLabel}}.", { shifts: myShifts, slotLabel }) : t("You have no shifts yet. Ask your city manager to add you to a shift."))
+                           : isSlotActive
+                              ? (routeData?.noVendors ? t("No pickups are assigned to you for {{slotLabel}} today.", { slotLabel }) : t("No {{slotLabel}} orders found for today. Check back later.", { slotLabel }))
+                              : (routeData?.nextSlot ? t("Next slot starts at {{nextSlotStartTime}}.", { nextSlotStartTime }) : t("No further delivery slots today."))
                         }
                      </p>
                   </div>

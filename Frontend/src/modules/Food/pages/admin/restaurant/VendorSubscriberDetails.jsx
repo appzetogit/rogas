@@ -166,12 +166,12 @@ export default function VendorSubscriberDetails({ propId, propSubId, onClose, is
                   <p className="text-sm font-medium text-slate-900 capitalize">{data.duration}</p>
                 </div>
                 <div>
-                  <p className="text-xs text-slate-500 mb-0.5">Days Left</p>
-                  <p className="text-sm font-medium text-blue-600">{data.remainingDays}</p>
+                  <p className="text-xs text-slate-500 mb-0.5">Deliveries Left</p>
+                  <p className="text-sm font-medium text-blue-600">{data.deliveriesLeft ?? data.remainingDays} <span className="text-slate-400 font-normal">of {data.totalDeliveries ?? "-"}</span></p>
                 </div>
                 <div>
-                  <p className="text-xs text-slate-500 mb-0.5">Total Meals</p>
-                  <p className="text-sm font-medium text-slate-900">{data.totalMealsCount ?? "-"}</p>
+                  <p className="text-xs text-slate-500 mb-0.5">Meals Left</p>
+                  <p className="text-sm font-medium text-slate-900">{data.mealsLeft ?? "-"} <span className="text-slate-400 font-normal">of {data.totalMealsCount ?? "-"}</span></p>
                 </div>
                 <div className="col-span-2">
                   <p className="text-xs text-slate-500 mb-0.5">Delivery Slots</p>
@@ -196,9 +196,9 @@ export default function VendorSubscriberDetails({ propId, propSubId, onClose, is
                   </p>
                 </div>
                 <div>
-                  <p className="text-xs text-slate-500 mb-0.5">End Date</p>
+                  <p className="text-xs text-slate-500 mb-0.5">Last Delivery</p>
                   <p className="text-sm text-slate-900">
-                    {data.endDate ? format(new Date(data.endDate), "MMM dd, yyyy") : "N/A"}
+                    {data.lastDeliveryDate ? format(new Date(`${data.lastDeliveryDate}T12:00:00Z`), "MMM dd, yyyy") : "N/A"}
                   </p>
                 </div>
                 <div className="col-span-2">

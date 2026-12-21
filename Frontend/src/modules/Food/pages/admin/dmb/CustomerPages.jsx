@@ -2,6 +2,7 @@ import { useState } from "react";
 import { Send, Trash2, UserPlus, UserMinus } from "lucide-react";
 import { dmbExtraAdminAPI, adminAPI } from "@food/api";
 import { Page, Card, Btn, Badge, Table, Field, ErrorBox, inputCls, useLoad, useAction, fmtDate, money } from "./ui";
+import { platformCurrency } from "@/shared/payments/money";
 
 /** Gap F — customers flagged by the bad-debt rules; CS actions are logged on the customer and in the audit log. */
 export function BadDebtPage() {
@@ -68,7 +69,7 @@ export function BadDebtPage() {
             <Btn disabled={!note.trim()} busy={busy === `${noteFor.userId}note`} onClick={async () => { await act(noteFor, "note", { note }); setNoteFor(null); }}>Add</Btn>
           </div>
           <div className="flex gap-2 mt-3">
-            <Btn size="sm" variant="outline" onClick={() => { const amount = window.prompt("Chargeback amount (PLN)"); if (amount !== null) act(noteFor, "chargeback", { amount: Number(amount) || 0, reference: window.prompt("Reference (optional)") || "" }); }}>Record chargeback</Btn>
+            <Btn size="sm" variant="outline" onClick={() => { const amount = window.prompt(`Chargeback amount (${platformCurrency()})`); if (amount !== null) act(noteFor, "chargeback", { amount: Number(amount) || 0, reference: window.prompt("Reference (optional)") || "" }); }}>Record chargeback</Btn>
           </div>
         </Card>
       )}

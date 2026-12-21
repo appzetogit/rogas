@@ -55,6 +55,9 @@ export const stripeProvider = {
         const session = await stripe.checkout.sessions.create(
             {
                 mode: 'payment',
+                // Charge exactly the amount and currency our checkout showed: Stripe's Adaptive Pricing would otherwise show
+                // (and charge) a converted amount in the buyer's local currency.
+                adaptive_pricing: { enabled: false },
                 client_reference_id: tx.publicId,
                 ...(validEmail(tx.customer?.email) ? { customer_email: tx.customer.email } : {}),
                 line_items: [

@@ -21,7 +21,7 @@ const getStatusColor = (orderStatus) => {
     "Processing": "bg-orange-100 text-orange-700",
     "Food On The Way": "bg-yellow-100 text-yellow-700",
     "Canceled": "bg-rose-100 text-rose-700",
-    "Cancelled by Restaurant": "bg-red-100 text-red-700",
+    "Cancelled by Vendor": "bg-red-100 text-red-700",
     "Cancelled by User": "bg-orange-100 text-orange-700",
     "Payment Failed": "bg-red-100 text-red-700",
     "Refunded": "bg-sky-100 text-sky-700",
@@ -268,9 +268,9 @@ export default function ViewOrderDialog({ isOpen, onOpenChange, order, onAssignD
           {/* Restaurant Information */}
           {order.restaurant && (
             <div className="border-t border-slate-200 pt-4">
-              <h3 className="text-sm font-semibold text-slate-700 mb-4">Restaurant Information</h3>
+              <h3 className="text-sm font-semibold text-slate-700 mb-4">Vendor Information</h3>
               <div className="space-y-1">
-                <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider">Restaurant Name</p>
+                <p className="text-xs font-semibold text-slate-500 uppercase tracking-wider">Vendor Name</p>
                 <p className="text-sm font-medium text-slate-900">{order.restaurant}</p>
               </div>
             </div>

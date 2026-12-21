@@ -5,6 +5,7 @@ import { notify } from '../notifications/notify.js';
 import { msg } from '../../i18n/i18n.service.js';
 import { localToday } from '../../../utils/platformTime.js';
 import { logger } from '../../../utils/logger.js';
+import { platformCurrencySync } from '../../payments/payments.settings.js';
 
 /**
  * Monthly Settlement Statements — "Rozliczenie" (Gap AB, ACM-166) — self-billing records for parties that cannot
@@ -27,7 +28,7 @@ const settlementSchema = new mongoose.Schema(
         netAmount: { type: Number, required: true },
         vatAmount: { type: Number, default: 0 },
         orderCount: { type: Number, default: 0 },
-        currency: { type: String, default: 'PLN' },
+        currency: { type: String, default: platformCurrencySync },
         generatedAt: { type: Date, default: () => new Date() },
         number: { type: String, unique: true }
     },
@@ -70,7 +71,7 @@ export const settleCook = async (vendor, period) => {
     const doc = await DMBSettlement.create({
         entityType: 'cook', entityId: vendor._id, period, entityName: vendor.ownerName || vendor.restaurantName,
         grossAmount: gross, commissionRate: rate, commissionAmount: commission, netAmount: r2(gross - commission), vatAmount: 0,
-        orderCount: row.n, currency: row.currency || 'PLN', number: `RZ/${period}/${String(vendor._id).slice(-6).toUpperCase()}`
+        orderCount: row.n, currency: row.currency || platformCurrencySync(), number: `RZ/${period}/${String(vendor._id).slice(-6).toUpperCase()}`
     });
     return doc.toObject();
 };
@@ -86,13 +87,15 @@ export const settleFleetPartner = async (partner, period) => {
     const { DMBDailyOrder } = await import('../subscription/dmb.dailyOrder.model.js');
     const [row] = await DMBDailyOrder.aggregate([
         { $match: { 'dispatch.deliveryPartnerId': { $in: driverIds }, status: 'delivered', deliveryDate: { $gte: from, $lt: to } } },
-        { $group: { _id: null, gross: { $sum: { $add: [{ $ifNull: ['$riderEarning', 0] }, { $ifNull: ['$driverTip', 0] }] } }, n: { $sum: 1 } } }
+        { $group: { _id: null, gross: { $sum: { $add: [{ $ifNull: ['$riderEarning', 0] }, { $ifNull: ['$driverTip', 0] }] } }, n: { $sum: 1 }, currency: { $first: '$pricing.currency' } } }
     ]);
     if (!row?.n) return null;
     const gross = r2(row.gross);
+    const { platformCurrency } = await import('../../payments/payments.settings.js');
+    const fleetCurrency = row.currency || (await platformCurrency()); // the currency the drivers' orders were paid in
     const doc = await DMBSettlement.create({
         entityType: 'fleet_partner', entityId: partner._id, period, entityName: partner.contactName || partner.companyName,
-        grossAmount: gross, commissionRate: 0, commissionAmount: 0, netAmount: gross, vatAmount: 0, orderCount: row.n, currency: 'PLN',
+        grossAmount: gross, commissionRate: 0, commissionAmount: 0, netAmount: gross, vatAmount: 0, orderCount: row.n, currency: fleetCurrency,
         number: `RZ-F/${period}/${String(partner._id).slice(-6).toUpperCase()}`
     });
     return doc.toObject();
@@ -175,7 +178,7 @@ export const renderAnnualPdf = (entity, year, rows) => {
     doc.text('For PIT-36 / PIT-37 — income from działalność nierejestrowana (or "inne źródła").');
     doc.moveDown();
     let gross = 0, commission = 0, net = 0, orders = 0;
-    const currency = rows[0]?.currency || 'PLN';
+    const currency = rows[0]?.currency || platformCurrencySync();
     for (const r of rows) {
         doc.fontSize(11).text(`${r.period}   gross ${r.grossAmount.toFixed(2)}   commission ${r.commissionAmount.toFixed(2)}   net ${r.netAmount.toFixed(2)}   (${r.number})`);
         gross += r.grossAmount; commission += r.commissionAmount; net += r.netAmount; orders += r.orderCount;

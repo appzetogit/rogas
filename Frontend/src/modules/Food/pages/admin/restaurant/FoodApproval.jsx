@@ -12,6 +12,7 @@ import {
 } from "@food/components/ui/dialog"
 import { adminAPI } from "@food/api"
 import { toast } from "sonner"
+import { money } from "@food/pages/admin/dmb/ui";
 const debugLog = (...args) => {}
 const debugWarn = (...args) => {}
 const debugError = (...args) => {}
@@ -276,7 +277,7 @@ export default function FoodApproval() {
               </span>
               <input
                 type="text"
-                placeholder="Search by name, category, restaurant or status"
+                placeholder="Search by name, category, vendor or status"
                 value={searchQuery}
                 onChange={(e) => setSearchQuery(e.target.value)}
                 className="w-full rounded-md border border-gray-300 bg-white py-1.5 pl-9 pr-3 text-sm focus:outline-none focus:border-[#006fbd] focus:ring-1 focus:ring-[#006fbd]"
@@ -384,7 +385,7 @@ export default function FoodApproval() {
                             </span>
                           </td>
                           <td className="px-3 py-3 whitespace-nowrap text-sm text-gray-700 font-semibold">
-                            {request.price !== null && request.price !== undefined ? `Rs ${request.price}` : '-'}
+                            {request.price !== null && request.price !== undefined ? money(request.price, request.currency || undefined) : '-'}
                           </td>
                           <td className="px-3 py-3 whitespace-nowrap text-sm text-gray-500">
                             {request.requestedAt ? new Date(request.requestedAt).toLocaleDateString() : '-'}
@@ -508,7 +509,7 @@ export default function FoodApproval() {
                           <div key={v._id || v.id || idx} className="flex items-center justify-between bg-slate-50 px-3 py-2 rounded-lg border border-slate-200 text-sm">
                             <span className="font-medium text-gray-800">{v.name || v.title || `Variant ${idx + 1}`}</span>
                             {v.price !== undefined && v.price !== null && (
-                              <span className="font-bold text-emerald-700">₹{Number(v.price).toFixed(2)}</span>
+                              <span className="font-bold text-emerald-700">{formatCurrency(Number(v.price), v.currency)}</span>
                             )}
                           </div>
                         ))}
@@ -600,7 +601,7 @@ export default function FoodApproval() {
                   id="rejectReason"
                   value={rejectReason}
                   onChange={(e) => setRejectReason(e.target.value)}
-                  placeholder="Tell the restaurant why this item was rejected..."
+                  placeholder="Tell the vendor why this item was rejected..."
                   required
                   rows={4}
                   className="w-full rounded-xl border border-gray-200 bg-slate-50 px-4 py-3 text-sm text-gray-900 focus:outline-none focus:ring-2 focus:ring-red-500/20 focus:border-red-500 transition-all"

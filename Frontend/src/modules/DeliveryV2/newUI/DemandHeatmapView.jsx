@@ -1,16 +1,18 @@
 import { useState } from "react";
 import { Flame, Compass, HelpCircle, ZoomIn } from "lucide-react";
 import { useTranslation } from "react-i18next";
+import useDriverMoney from "../hooks/useDriverMoney";
 const DemandHeatmapView = ({
   onNavigateToUrsynow
 }) => {
   const { t } = useTranslation("driver");
+  const { money } = useDriverMoney();
   const [selectedSubzone, setSelectedSubzone] = useState("Ursynow");
   const subzones = [
-    { name: "Centrum", level: "High", color: "bg-red-600/40 border-red-600 border-2", surge: "1.3x", bonus: "+20 PLN" },
-    { name: "Ursynow", level: "Hottest", color: "bg-[#ff4d4d]/50 border-[#ff4d4d] border-4", surge: "1.5x", bonus: "+35 PLN" },
-    { name: "Ochota", level: "Low", color: "bg-emerald-600/30 border-emerald-600 border-2", surge: "1.0x", bonus: "0 PLN" },
-    { name: "Mokotow", level: "Medium", color: "bg-amber-500/40 border-amber-500 border-2", surge: "1.2x", bonus: "+15 PLN" }
+    { name: "Centrum", level: "High", color: "bg-red-600/40 border-red-600 border-2", surge: "1.3x", bonus: 20 },
+    { name: "Ursynow", level: "Hottest", color: "bg-[#ff4d4d]/50 border-[#ff4d4d] border-4", surge: "1.5x", bonus: 35 },
+    { name: "Ochota", level: "Low", color: "bg-emerald-600/30 border-emerald-600 border-2", surge: "1.0x", bonus: 0 },
+    { name: "Mokotow", level: "Medium", color: "bg-amber-500/40 border-amber-500 border-2", surge: "1.2x", bonus: 15 }
   ];
   const currentZoneData = subzones.find((z) => z.name === selectedSubzone) || subzones[1];
   return <div className="space-y-4 pb-12 animate-fadeIn text-gray-800">
@@ -157,7 +159,7 @@ const DemandHeatmapView = ({
           </div>
           
           <div className="text-right flex-shrink-0">
-            <p className="text-lg font-extrabold text-[#00604c]">{currentZoneData.bonus}</p>
+            <p className="text-lg font-extrabold text-[#00604c]">{currentZoneData.bonus > 0 ? `+${money(currentZoneData.bonus, { compact: true })}` : money(0, { compact: true })}</p>
             <span className="text-[10px] text-[#5d5f5b] font-bold block leading-none">{t("est. bonus")}</span>
           </div>
         </div>

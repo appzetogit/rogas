@@ -1,4 +1,5 @@
 import mongoose from 'mongoose';
+import { platformCurrencySync } from '../../payments/payments.settings.js';
 
 /**
  * Cash a driver holds from cash-on-delivery subscriptions (PRD §8.6). One row per movement; the balance is the sum of
@@ -14,7 +15,7 @@ const cashLedgerSchema = new mongoose.Schema(
         driverId: { type: mongoose.Schema.Types.ObjectId, ref: 'FoodDeliveryPartner', required: true, index: true },
         type: { type: String, enum: ['collected', 'deposited', 'netted', 'adjustment'], required: true },
         amount: { type: Number, required: true },
-        currency: { type: String, default: 'PLN' },
+        currency: { type: String, default: platformCurrencySync },
         orderId: { type: mongoose.Schema.Types.ObjectId, ref: 'DMBDailyOrder', default: null, index: true },
         key: { type: String, required: true, unique: true },
         method: { type: String, default: '' },

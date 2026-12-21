@@ -139,8 +139,23 @@ const RouteView = ({
                 <div className="flex flex-col gap-1 justify-between h-40">
                     {/* TOTAL LOAD */}
                     <div className="bg-white border border-[#e0e3e0] rounded-xl px-2.5 py-1 flex items-center justify-between shadow-sm text-left">
-                        <span className="text-[9px] font-bold text-[#3e4945] uppercase tracking-wider font-sans">{t("MEAL BOXES")}</span>
-                        <span className="font-extrabold text-xs text-[#1F7A63]">{routeMetadata?.totalMealBoxCount || 0}</span>
+                        {/* Meals are counted in boxes, pantry bags in items. */}
+                        {Number(routeMetadata?.totalPantryItemCount) > 0 && !Number(routeMetadata?.totalMealBoxCount) ? (
+                            <>
+                                <span className="text-[9px] font-bold text-[#3e4945] uppercase tracking-wider font-sans">{t("ITEMS")}</span>
+                                <span className="font-extrabold text-xs text-[#1F7A63]">{routeMetadata.totalPantryItemCount}</span>
+                            </>
+                        ) : Number(routeMetadata?.totalPantryItemCount) > 0 ? (
+                            <>
+                                <span className="text-[9px] font-bold text-[#3e4945] uppercase tracking-wider font-sans">{t("BOXES · ITEMS")}</span>
+                                <span className="font-extrabold text-xs text-[#1F7A63]">{routeMetadata.totalMealBoxCount} · {routeMetadata.totalPantryItemCount}</span>
+                            </>
+                        ) : (
+                            <>
+                                <span className="text-[9px] font-bold text-[#3e4945] uppercase tracking-wider font-sans">{t("MEAL BOXES")}</span>
+                                <span className="font-extrabold text-xs text-[#1F7A63]">{routeMetadata?.totalMealBoxCount || 0}</span>
+                            </>
+                        )}
                     </div>
 
                     {/* STOPS */}
@@ -271,7 +286,9 @@ const RouteView = ({
                                 </div>
                                 <div className="flex flex-wrap gap-1.5 mt-3">
                                     {stop.slot && <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-gray-100 text-gray-700">{stop.slot}</span>}
-                                    {Number(stop.boxCount) > 0 && <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-[#1F7A63]/10 text-[#1F7A63]">{t("{{n}} meal box(es)", { n: stop.boxCount })}</span>}
+                                    {stop.isPantry
+                                        ? <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-[#1F7A63]/10 text-[#1F7A63]">{t("{{n}} pantry item(s)", { n: Number(stop.itemCount) || 1 })}</span>
+                                        : Number(stop.boxCount) > 0 && <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-[#1F7A63]/10 text-[#1F7A63]">{t("{{n}} meal box(es)", { n: stop.boxCount })}</span>}
                                     {stop.isFamilyBox && <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-violet-100 text-violet-800">{t("Family Box × {{n}} sets", { n: stop.setCount || 1 })}</span>}
                                     {stop.hasColdMeal && <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-sky-100 text-sky-800">{t("❄️ Cold")}</span>}
                                     {!pickup && Number(stop.codAmountDue) > 0 && <span className="text-[10px] font-bold px-2 py-0.5 rounded-full bg-amber-100 text-amber-800">{t("Cash {{amount}}", { amount: money(stop.codAmountDue) })}</span>}

@@ -240,9 +240,16 @@ export async function issueComplaintRefund(id, body = {}, req) {
     const adminRole = adminProfile?.adminRole || 'SUPER_ADMIN';
     const refundAmount = Number(body.refundAmount || 0);
 
-    // CS refund limit enforcement (150 PLN default)
+    const vendorDoc = complaint.vendorId
+        ? await FoodRestaurant.findById(complaint.vendorId).select('zoneId city').lean()
+        : null;
+    // The refund is in the currency the order was paid in: the vendor's city currency.
+    const { resolvePaymentContext } = await import('../../../payments/payments.settings.js');
+    const refundCurrency = (await resolvePaymentContext({ zoneId: vendorDoc?.zoneId || null })).currency;
+
+    // CS refund limit enforcement (150 in the order's currency by default)
     if (adminRole === 'CUSTOMER_SERVICE' && refundAmount > complaint.csRefundLimit) {
-        throw new ValidationError(`CS agents can only issue refunds up to ${complaint.csRefundLimit} PLN. Escalate to Super Admin for larger refunds.`);
+        throw new ValidationError(`CS agents can only issue refunds up to ${complaint.csRefundLimit} ${refundCurrency}. Escalate to Super Admin for larger refunds.`);
     }
     if (refundAmount <= 0) throw new ValidationError('Refund amount must be positive');
 
@@ -250,9 +257,6 @@ export async function issueComplaintRefund(id, body = {}, req) {
     const refundType = body.refundType === 'full' ? 'full' : 'partial';
     // Food VAT of the vendor's city (PRD §2.1). Prices are VAT-inclusive, so the VAT inside the refund is
     // gross − gross/(1+rate). If the vendor/city/rate isn't configured this throws rather than guessing.
-    const vendorDoc = complaint.vendorId
-        ? await FoodRestaurant.findById(complaint.vendorId).select('zoneId city').lean()
-        : null;
     if (!vendorDoc) throw new ValidationError('Cannot compute refund VAT: this complaint has no vendor linked');
     const { rates: cityVat } = await getCityVatRates({ zoneId: vendorDoc.zoneId, cityName: vendorDoc.city }, ['foodRestaurant']);
     const vatRate = cityVat.foodRestaurant / 100;
@@ -267,7 +271,7 @@ export async function issueComplaintRefund(id, body = {}, req) {
         commissionReturn: Math.round(refundAmount * 0.15 * 100) / 100,
         vatAmount,
         totalRefund: refundAmount,
-        currency: 'PLN',
+        currency: refundCurrency,
         processedAt: new Date()
     };
     complaint.status = 'resolved';
@@ -276,11 +280,11 @@ export async function issueComplaintRefund(id, body = {}, req) {
         status: 'resolved',
         changedBy: objectIdOrNull(req?.user?.userId),
         changedByName: req?.adminProfile?.name || '',
-        note: `${refundType} refund of ${refundAmount} PLN issued`,
+        note: `${refundType} refund of ${refundAmount} ${refundCurrency} issued`,
         at: new Date()
     });
     await complaint.save();
-    await writeAudit(req, 'complaint.refund.issue', 'AdminComplaint', complaint._id, before, complaint.toObject(), `Refund: ${refundAmount} PLN`);
+    await writeAudit(req, 'complaint.refund.issue', 'AdminComplaint', complaint._id, before, complaint.toObject(), `Refund: ${refundAmount} ${refundCurrency}`);
     return complaint.toObject();
 }
 
@@ -508,9 +512,16 @@ export async function getVatReport(query = {}) {
 
     const netVatPosition = customerVat.vatCollected - fleetData.vatPaid - refundData.vatRefunded;
 
+    const { resolvePaymentContext: vatCtx, platformCurrency } = await import('../../../payments/payments.settings.js');
+    let reportCurrency = await platformCurrency();
+    if (city) {
+        const { AdminCity } = await import('../models/adminCity.model.js');
+        const cityDoc = await AdminCity.findOne(mongoose.Types.ObjectId.isValid(String(city)) ? { _id: city } : { name: city }).select('_id').lean().catch(() => null);
+        if (cityDoc) reportCurrency = (await vatCtx({ cityId: cityDoc._id })).currency;
+    }
     return {
         period: { from, to, city },
-        currency: 'PLN',
+        currency: reportCurrency,
         customerOutput: {
             grossRevenue: Math.round(customerVat.grossRevenue * 100) / 100,
             vatCollected: Math.round(customerVat.vatCollected * 100) / 100,

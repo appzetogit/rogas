@@ -5,6 +5,7 @@ import { dmbDeliveryAPI, uploadAPI } from "../../../services/api";
 
 import { useTranslation } from "react-i18next";
 import useMoney from "@/shared/payments/money";
+import { currentGps } from "../utils/currentGps";
 
 const mapContainerStyle = {
   width: "100%",
@@ -146,7 +147,7 @@ const DeliveryConfirmation = ({
   const { isLoaded, loadError } = useJsApiLoader({
     id: 'google-map-script',
     googleMapsApiKey: import.meta.env.VITE_GOOGLE_MAPS_API_KEY || "",
-    libraries: ["places", "drawing", "geometry"]
+    libraries: ["places", "geometry"]
   });
 
   const deliveryStops = (orders || [order])
@@ -215,7 +216,7 @@ const DeliveryConfirmation = ({
       try {
         setErrorText("");
         setSuccess(false);
-        const res = await dmbDeliveryAPI.verifyDeliveryPin(order.id, pinStr, null, cashCollected);
+        const res = await dmbDeliveryAPI.verifyDeliveryPin(order.id, pinStr, await currentGps(), cashCollected);
         if (res.data?.success) {
           await finishAfterProof();
         } else {
@@ -255,7 +256,7 @@ const DeliveryConfirmation = ({
       </button>
       <div className="text-center">
         <p className="text-[10px] text-[#3e4945] font-extrabold uppercase">{t("Delivery Dropoff")}</p>
-        <h2 className="text-sm font-bold text-gray-900">{t("Delivery - Order #")}{order?.id?.slice(-6) || t("Payment")}</h2>
+        <h2 className="text-sm font-bold text-gray-900">{t("Delivery - Order #")}{order?.orderNumber || order?.id?.slice(-6) || t("Payment")}</h2>
       </div>
       <div className="w-8 h-8" />
     </div>
@@ -353,9 +354,9 @@ const DeliveryConfirmation = ({
         /* Note block */
       }
       <div className="bg-[#e5e9e5]/40 p-3.5 rounded-lg border-l-4 border-[#00604c] shadow-xs">
-        <p className="text-[10px] font-extrabold text-[#00604c] tracking-wider uppercase mb-1">{t("CUSTOMER NOTE")}</p>
+        <p className="text-[10px] font-extrabold text-[#00604c] tracking-wider uppercase mb-1">{t("Door details (flat, floor, door code)")}</p>
         <blockquote className="text-xs font-semibold italic text-[#181d1b] leading-relaxed">
-          "{order?.customerNote || t("No instructions provided.")}"
+          {order?.customerNote ? `"${order.customerNote}"` : t("No door details given.")}
         </blockquote>
       </div>
     </div>

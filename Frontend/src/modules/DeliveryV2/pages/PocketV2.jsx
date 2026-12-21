@@ -13,6 +13,7 @@ import { formatCurrency } from '@food/utils/currency';
 import { continueHostedPayment, paymentRequestExtras } from "@/shared/payments/api";
 import usePaymentResult from "@/shared/payments/usePaymentResult";
 import useMoney from "@/shared/payments/money";
+import { fetchDriverOffers } from "../utils/driverOffers";
 
 /**
  * PocketV2 - 1:1 Match with Old PocketPage UI.
@@ -61,11 +62,9 @@ export const PocketV2 = () => {
         const profile = profileRes?.data?.data?.profile || {};
         const summary = earningsRes?.data?.data?.summary || {};
         const wallet = walletRes?.data?.data?.wallet || {};
-        const activeAddonsRes = await deliveryAPI.getActiveEarningAddons().catch(() => null);
-        const activeOfferPayload =
-          activeAddonsRes?.data?.data?.activeOffer ||
-          activeAddonsRes?.data?.activeOffer ||
-          null;
+        // The nearest unfinished bonus offer (Driver Pay → Promotions).
+        const offers = await fetchDriverOffers().catch(() => []);
+        const activeOfferPayload = offers.find((o) => !o.achieved) || offers[0] || null;
         
         const bankDetails = profile?.documents?.bankDetails;
         const isFilled = !!(bankDetails?.accountNumber);

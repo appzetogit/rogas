@@ -43,5 +43,7 @@ export const registerAmendmentJobs = () => {
     registerJob({ name: 'track1-threshold', description: 'Warn home cooks approaching the Track 1 revenue limit', ...dailyAt('07:00'), run: lazy('../vendor/vendorAmendment.service.js', 'track1ThresholdCheck') });
     registerJob({ name: 'sanepid-grace', description: 'Remind and pause home cooks without a Sanepid registration', ...dailyAt('08:00'), run: lazy('../vendor/vendorAmendment.service.js', 'sanepidGraceCheck') });
     registerJob({ name: 'specialism-expiry', description: 'Expire specialist badges past their validity', ...dailyAt('09:00'), run: lazy('../vendor/vendorAmendment.service.js', 'specialismExpiryCheck') });
+    // PRD §13.10 / §21.8 — evening digest at each vendor type's time (catering 18:00, home cook 19:00, others 20:00).
+    registerJob({ name: 'evening-digest', description: "Send vendors tomorrow's forecast and subscribers tomorrow's menu at the vendor type's digest time", ...every(15), run: lazy('./vendorTypeRules.js', 'eveningDigestSweep') });
     registerJob({ name: 'menu-reminders', description: 'Remind vendors to publish upcoming menus', ...dailyAt('10:00'), run: lazy('../vendor/vendorAmendment.service.js', 'menuReminderSweep') });
 };

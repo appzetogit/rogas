@@ -7,6 +7,7 @@ import { DMBDailyOrder } from '../subscription/dmb.dailyOrder.model.js';
 import { listDriverCash, driverCashSummary, recordDeposit, netCashAgainstEarnings, recordAdjustment, driverCashBalance } from './codCash.service.js';
 import { r2, COD_LIVE } from './cod.service.js';
 import { localToday, addDays, storageDateStr } from '../../../utils/platformTime.js';
+import { platformCurrencySync } from '../../payments/payments.settings.js';
 
 /**
  * Cash on delivery — admin (mounted at /api/v1/food/admin/dmb, admin auth applied). The Accountant reconciles driver cash
@@ -65,7 +66,7 @@ router.get('/cod/overview', requirePermission('financialManagement', 'view'), se
         driverCash: { total: r2(drivers.drivers.reduce((s, d) => s + d.balance, 0)), atLimit: drivers.drivers.filter((d) => d.atLimit).length, limit: drivers.limit },
         recentCollections: recent.map((o) => ({
             _id: o._id, orderId: o.orderId, date: storageDateStr(o.deliveryDate), slot: o.deliverySlot, amount: r2(o.cod.amountDue),
-            currency: o.pricing?.currency || 'PLN', collectedAt: o.cod.collectedAt, driver: o.dispatch?.deliveryPartnerId?.name || ''
+            currency: o.pricing?.currency || platformCurrencySync(), collectedAt: o.cod.collectedAt, driver: o.dispatch?.deliveryPartnerId?.name || ''
         }))
     };
 }));

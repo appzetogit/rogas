@@ -9,6 +9,16 @@ import { getGoogleMapsApiKey } from "@food/utils/googleMapsApiKey"
 import { Can } from "@food/hooks/usePermissions"
 import { getCurrentLanguage } from "@/shared/i18n";
 
+const VENDOR_TYPES = [
+  { key: "all", label: "All" },
+  { key: "home_cook", label: "Home cook" },
+  { key: "cloud_kitchen", label: "Cloud kitchen" },
+  { key: "restaurant", label: "Restaurant" },
+  { key: "catering", label: "Catering" },
+  { key: "pantry_shop", label: "Pantry shop" },
+]
+const VENDOR_TYPE_LABEL = Object.fromEntries(VENDOR_TYPES.slice(1).map((t) => [t.key, t.label]))
+
 // Import icons from Dashboard-icons
 const debugLog = (...args) => {}
 const debugWarn = (...args) => {}
@@ -261,6 +271,7 @@ export default function RestaurantsList() {
             isActive: restaurant.isActive !== false,
             rating: restaurant.ratings?.average || restaurant.rating || 0,
             logo: getPrimaryRestaurantImage(restaurant, PLACEHOLDER_40),
+            vendorType: restaurant.vendorType || "restaurant",
             originalData: restaurant,
           }))
           if (!cancelled) setRestaurants(mappedRestaurants)
@@ -281,7 +292,7 @@ export default function RestaurantsList() {
           navigate("/admin/login", { replace: true, state: { from: "/admin/food/restaurants" } })
           return
         }
-        setError(serverMessage || err.message || "Failed to fetch restaurants")
+        setError(serverMessage || err.message || "Failed to fetch vendors")
         setRestaurants([])
       } finally {
         if (!cancelled) setLoading(false)
@@ -309,6 +320,8 @@ export default function RestaurantsList() {
     businessModel: "",
     zone: "",
   })
+  // One list for every vendor type; the chips narrow it to one type.
+  const [typeFilter, setTypeFilter] = useState("all")
 
   const filteredRestaurants = useMemo(() => {
     let result = [...restaurants]
@@ -332,6 +345,10 @@ export default function RestaurantsList() {
 
     if (filters.zone) {
       result = result.filter(restaurant => restaurant.zone === filters.zone)
+    }
+
+    if (typeFilter !== "all") {
+      result = result.filter(restaurant => restaurant.vendorType === typeFilter)
     }
 
     // Apply Sorting
@@ -375,7 +392,7 @@ export default function RestaurantsList() {
     }
 
     return result
-  }, [restaurants, searchQuery, filters, sortConfig])
+  }, [restaurants, searchQuery, filters, sortConfig, typeFilter])
 
   const handleSort = (key) => {
     let direction = "asc"
@@ -687,7 +704,7 @@ export default function RestaurantsList() {
       alert("Restaurant location updated successfully")
     } catch (err) {
       debugError("Error saving restaurant location:", err)
-      alert(err?.response?.data?.message || "Failed to update restaurant location")
+      alert(err?.response?.data?.message || "Failed to update vendor location")
     } finally {
       setSavingLocation(false)
     }
@@ -1067,12 +1084,12 @@ export default function RestaurantsList() {
         alert(`Restaurant "${restaurant.name}" deleted successfully!`)
       } catch (apiErr) {
         debugError("API Error:", apiErr)
-        alert(apiErr.response?.data?.message || "Failed to delete restaurant. Please try again.")
+        alert(apiErr.response?.data?.message || "Failed to delete vendor. Please try again.")
       }
 
     } catch (err) {
       debugError("Error deleting restaurant:", err)
-      alert("Failed to delete restaurant. Please try again.")
+      alert("Failed to delete vendor. Please try again.")
     } finally {
       setDeleting(false)
     }
@@ -1093,13 +1110,9 @@ export default function RestaurantsList() {
     <div className="h-full overflow-y-auto bg-slate-50 p-4 lg:p-6">
       <div className="max-w-7xl mx-auto">
         {/* Page Header */}
-        <div className="bg-white rounded-xl shadow-sm border border-slate-200 p-6 mb-6">
-          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 mb-4">
-            <div className="flex items-center gap-3">
-              <h1 className="text-2xl font-bold text-slate-900">Vendors List</h1>
-            </div>
-
-          </div>
+        <div className="mb-6">
+          <h1 className="text-2xl font-bold text-slate-900">Vendor List</h1>
+          <p className="text-sm text-slate-500 mt-1">Every vendor of every type: home cooks, cloud kitchens, restaurants, catering and pantry shops.</p>
         </div>
 
         {/* Summary Cards */}
@@ -1147,13 +1160,27 @@ export default function RestaurantsList() {
         {/* Restaurants List Section */}
         <div className="bg-white rounded-xl shadow-sm border border-slate-200 p-6">
           <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 mb-6">
-            <h2 className="text-xl font-bold text-slate-900">Vendors List</h2>
+            <div className="flex flex-wrap gap-2">
+              {VENDOR_TYPES.map((t) => {
+                const count = t.key === "all" ? restaurants.length : restaurants.filter((r) => r.vendorType === t.key).length
+                return (
+                  <button
+                    key={t.key}
+                    type="button"
+                    onClick={() => setTypeFilter(t.key)}
+                    className={`px-3 py-1.5 rounded-full text-xs font-semibold border transition-colors ${typeFilter === t.key ? "bg-[#1F7A63] text-white border-[#1F7A63]" : "bg-white text-slate-700 border-slate-300 hover:bg-slate-50"}`}
+                  >
+                    {t.label} <span className={typeFilter === t.key ? "text-white/80" : "text-slate-400"}>({count})</span>
+                  </button>
+                )
+              })}
+            </div>
 
             <div className="flex items-center gap-3">
               <Can module="vendorManagement" action="create">
                 <button 
                   onClick={() => navigate("/admin/food/restaurants/add")}
-                  className="bg-[#f57224] text-white h-10 px-4 rounded-xl flex items-center justify-center font-medium shadow-sm hover:bg-[#d85c18] transition-colors"
+                  className="bg-[#1F7A63] text-white h-10 px-4 rounded-xl flex items-center justify-center font-medium shadow-sm hover:bg-[#186350] transition-colors"
                 >
                   <Plus className="w-5 h-5 mr-2" />
                   <span>Add Vendor</span>
@@ -1210,7 +1237,7 @@ export default function RestaurantsList() {
                 </button>
               </div>
             ) : (
-              <table className="w-full">
+              <table className="w-full min-w-[1100px]">
                 <thead className="bg-slate-50 border-b border-slate-200">
                   <tr>
                     <th
@@ -1316,7 +1343,7 @@ export default function RestaurantsList() {
                                 {restaurant.name}
                               </span>
                               <span className="text-xs text-slate-500">ID #{formatRestaurantId(restaurant.originalData?.restaurantId || restaurant.originalData?._id || restaurant._id || restaurant.id)}</span>
-                              <span className="text-[10px] font-semibold tracking-wide uppercase text-indigo-500 mt-0.5">{restaurant.originalData?.vendorType || 'Restaurant'}</span>
+                              <span className="text-[10px] font-semibold tracking-wide uppercase text-[#1F7A63] mt-0.5">{VENDOR_TYPE_LABEL[restaurant.vendorType] || "Restaurant"}</span>
                               <span className="text-xs text-slate-500 mt-1">{renderStars(restaurant.rating)}</span>
                             </div>
                           </div>
@@ -1674,7 +1701,7 @@ export default function RestaurantsList() {
                           <span className="text-xs font-bold tracking-wider">{formatRestaurantId(r?.restaurantId || r?._id)}</span>
                         </div>
                         <div className="flex items-center gap-2 text-indigo-600 bg-indigo-50 px-3 py-1.5 rounded-xl border border-indigo-100">
-                          <span className="text-xs font-bold tracking-wider uppercase">{r?.vendorType || 'Restaurant'}</span>
+                          <span className="text-xs font-bold tracking-wider uppercase">{VENDOR_TYPE_LABEL[r?.vendorType] || "Restaurant"}</span>
                         </div>
                       </div>
                     </div>
@@ -1847,7 +1874,7 @@ export default function RestaurantsList() {
                                   target="_blank"
                                   rel="noopener noreferrer"
                                   className="relative aspect-4/5 rounded-lg overflow-hidden border border-slate-200 bg-slate-50 hover:border-slate-300"
-                                  title="Open restaurant photo"
+                                  title="Open vendor photo"
                                 >
                                   <img
                                     src={url}
@@ -2412,7 +2439,7 @@ export default function RestaurantsList() {
               {!loadingDetails && !restaurantDetails && !selectedRestaurant && (
                 <div className="flex flex-col items-center justify-center py-20">
                   <p className="text-lg font-semibold text-slate-700 mb-2">No Details Available</p>
-                  <p className="text-sm text-slate-500">Unable to load restaurant details</p>
+                  <p className="text-sm text-slate-500">Unable to load vendor details</p>
                 </div>
               )}
             </div>

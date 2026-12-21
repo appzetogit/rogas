@@ -113,6 +113,10 @@ export default function MainZoneMap() {
   const workingPolygonRef = useRef(null);
   const mapClickListenerRef = useRef(null);
   const pathListenersRef = useRef([]);
+  // A polygon with fewer than 3 corners is not drawn by Google Maps: while drawing, every corner gets a dot and the
+  // corners are joined by a line, so the first click already shows.
+  const cornerDotsRef = useRef([]);
+  const previewLineRef = useRef(null);
   const overlaysRef = useRef([]);
   const fittedRef = useRef(false);
 
@@ -213,15 +217,25 @@ export default function MainZoneMap() {
     pathListenersRef.current = [];
   };
 
+  const clearCornerDots = () => {
+    cornerDotsRef.current.forEach((m) => m.setMap(null));
+    cornerDotsRef.current = [];
+  };
+
   // Remove the active working polygon from map
   const clearWorkingPolygon = () => {
     cleanupListeners();
+    clearCornerDots();
+    if (previewLineRef.current) {
+      previewLineRef.current.setMap(null);
+      previewLineRef.current = null;
+    }
     if (workingPolygonRef.current) {
       workingPolygonRef.current.setMap(null);
       workingPolygonRef.current = null;
     }
     if (mapRef.current) {
-      mapRef.current.setOptions({ draggableCursor: null });
+      mapRef.current.setOptions({ draggableCursor: null, disableDoubleClickZoom: false });
     }
     setCoords([]);
   };
@@ -236,12 +250,11 @@ export default function MainZoneMap() {
     const isBoundary = targetMode === "boundary";
     const color = isBoundary ? BOUNDARY_COLOR : SUBZONE_COLOR;
 
-    // Set map cursor to crosshair for intuitive drawing
-    map.setOptions({ draggableCursor: "crosshair" });
+    // Crosshair cursor; no zoom on double-click (a quick double-click would otherwise zoom instead of adding corners).
+    map.setOptions({ draggableCursor: "crosshair", disableDoubleClickZoom: true });
 
     // Create the editable polygon
     const polygon = new g.maps.Polygon({
-      paths: initialCoords.length > 0 ? toLatLngs(g, initialCoords) : [],
       strokeColor: color,
       strokeWeight: 3,
       fillColor: color,
@@ -253,12 +266,34 @@ export default function MainZoneMap() {
     });
 
     workingPolygonRef.current = polygon;
-    const path = polygon.getPath();
+    // One live list of corners that the polygon follows: the covered area fills in from the 3rd click and grows with
+    // every click (a polygon created without corners does not track corners added later).
+    const path = new g.maps.MVCArray(initialCoords.length > 0 ? toLatLngs(g, initialCoords) : []);
+    polygon.setPath(path);
+
+    // The open outline (corner 1 → 2 → …) so one or two corners are visible before the polygon can be drawn.
+    previewLineRef.current = new g.maps.Polyline({ path, strokeColor: color, strokeWeight: 3, clickable: false, zIndex: 11, map });
+
+    // A dot on every corner until the polygon has 3 corners (from then on its own editable handles show them).
+    const drawCornerDots = () => {
+      clearCornerDots();
+      if (path.getLength() >= 3) return;
+      path.forEach((latLng) => {
+        cornerDotsRef.current.push(new g.maps.Marker({
+          position: latLng,
+          map,
+          clickable: false,
+          zIndex: 12,
+          icon: { path: g.maps.SymbolPath.CIRCLE, scale: 6, fillColor: "#ffffff", fillOpacity: 1, strokeColor: color, strokeWeight: 3 },
+        }));
+      });
+    };
 
     // Synchronize polygon path with React state
     const syncState = () => {
       const currentPoints = pathToCoords(path);
       setCoords(currentPoints);
+      drawCornerDots();
     };
 
     // Listen to node edits (dragging a corner, inserting a corner, removing a corner)
@@ -293,6 +328,9 @@ export default function MainZoneMap() {
     };
 
     const bounds = new g.maps.LatLngBounds();
+    // While drawing, saved shapes must let clicks through: a click on a clickable polygon or label goes to it, not to the
+    // map, so the drawing click handler never sees it (a sub-zone is always drawn INSIDE the city boundary).
+    const interactive = mode === "view";
 
     // 1. Draw City Perimeter Boundary (if not currently editing boundary)
     if (data.city.boundary?.length >= 3) {
@@ -308,7 +346,7 @@ export default function MainZoneMap() {
           strokeOpacity: 0.95,
           fillColor: BOUNDARY_COLOR,
           fillOpacity: 0.08,
-          clickable: true,
+          clickable: interactive,
           zIndex: 2,
         });
         addOverlay(cityPoly);
@@ -339,6 +377,7 @@ export default function MainZoneMap() {
             position: cityCentroid,
             map: map,
             icon: createPillIcon(g, `${data.city.name} — City Perimeter`, BOUNDARY_COLOR),
+            clickable: interactive,
             zIndex: 5,
             title: `${data.city.name} Municipal Boundary`,
           });
@@ -361,6 +400,7 @@ export default function MainZoneMap() {
         fillOpacity: isSelected ? 0.35 : 0.22,
         zIndex: isSelected ? 8 : 6,
         cursor: "pointer",
+        clickable: interactive,
       });
 
       const info = new g.maps.InfoWindow({
@@ -409,6 +449,7 @@ export default function MainZoneMap() {
           icon: createPillIcon(g, z.name, SUBZONE_COLOR),
           zIndex: 9,
           cursor: "pointer",
+          clickable: interactive,
           title: z.name,
         });
 

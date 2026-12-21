@@ -7,6 +7,7 @@ import React, { useState, useEffect } from 'react';
 import { uploadAPI, dmbVendorAPI } from '../../../services/api/index';
 import { Sparkles, Plus, UtensilsCrossed, ArrowRightLeft, PlusCircle, Utensils, Edit2, Trash2, ArrowLeft, Info, CheckCircle, Loader2, Camera, Save, ShoppingBag, ArrowRight, ChevronDown, Clock, X, ChevronRight, PauseCircle, PlayCircle } from 'lucide-react';
 import useDeliverySlots from '../../../shared/hooks/useDeliverySlots';
+import useMoney from '../../../shared/payments/money';
 import { Trans, useTranslation } from "react-i18next";
 import { getCurrentLanguage } from "@/shared/i18n";
 import MealAmendmentFields, { EMPTY_MEAL_EXTRA } from "./amendment/MealAmendmentFields";
@@ -40,6 +41,7 @@ export default function MenuManager({
   onToggleMealStatus
 }) {
   const { t } = useTranslation("vendor");
+  const { money, currency } = useMoney(); // prices are in the currency of the vendor's city
   const { enabledSlots: slotList } = useDeliverySlots();
   const currentWeekDates = React.useMemo(() => {
     const days = [];
@@ -543,8 +545,8 @@ export default function MenuManager({
                               )}
                               <p className="text-[14px] font-extrabold text-on-surface mt-0.5">
                                 {foodVatRate === null
-                                  ? t("{{price}} PLN", { price: meal.price.toFixed(2) })
-                                  : <Trans t={t} i18nKey={"{{price}} PLN <0>· {{rate}}% VAT</0>"} defaults={"{{price}} PLN <0>· {{rate}}% VAT</0>"} values={{ price: meal.price.toFixed(2), rate: foodVatRate }} components={[<span className="text-outline font-normal text-[11px]" />]} />}
+                                  ? money(meal.price)
+                                  : <Trans t={t} i18nKey={"{{price}} <0>· {{rate}}% VAT</0>"} defaults={"{{price}} <0>· {{rate}}% VAT</0>"} values={{ price: money(meal.price), rate: foodVatRate }} components={[<span className="text-outline font-normal text-[11px]" />]} />}
                               </p>
                               <p className="text-[12px] text-outline font-medium">
                                 {meal.calories ? t("{{calories}} · {{portions}} portions", { calories: meal.calories, portions: meal.portions }) : t("{{portions}} portions", { portions: meal.portions })}
@@ -841,7 +843,7 @@ export default function MenuManager({
             {/* Price & VAT Row */}
             <div className="grid grid-cols-2 gap-4">
               <div className="space-y-1">
-                <label className="text-[10px] text-outline uppercase font-semibold">{t("Price per Meal (PLN)")}</label>
+                <label className="text-[10px] text-outline uppercase font-semibold">{t("Price per Meal ({{currency}})", { currency })}</label>
                 <input
                 type="number"
                 step="0.01"
@@ -1255,8 +1257,8 @@ export default function MenuManager({
                         <p className="text-[11px] text-outline mt-0.5 truncate font-medium">{meal.description}</p>
                         <p className="text-[11px] font-extrabold text-primary mt-1">
                           {meal.calories
-                            ? <Trans t={t} i18nKey={"{{price}} PLN <0>· {{calories}}</0>"} defaults={"{{price}} PLN <0>· {{calories}}</0>"} values={{ price: meal.price.toFixed(2), calories: meal.calories }} components={[<span className="font-medium text-outline" />]} />
-                            : t("{{price}} PLN", { price: meal.price.toFixed(2) })}
+                            ? <Trans t={t} i18nKey={"{{price}} <0>· {{calories}}</0>"} defaults={"{{price}} <0>· {{calories}}</0>"} values={{ price: money(meal.price), calories: meal.calories }} components={[<span className="font-medium text-outline" />]} />
+                            : money(meal.price)}
                         </p>
                       </div>
                       <ChevronRight className="text-primary self-center text-[18px]" />
@@ -1326,8 +1328,8 @@ export default function MenuManager({
                         <p className="text-[11px] text-outline mt-0.5 truncate font-medium">{meal.description}</p>
                         <p className="text-[11px] font-extrabold text-primary mt-1">
                           {meal.calories
-                            ? <Trans t={t} i18nKey={"{{price}} PLN <0>· {{calories}}</0>"} defaults={"{{price}} PLN <0>· {{calories}}</0>"} values={{ price: meal.price.toFixed(2), calories: meal.calories }} components={[<span className="font-medium text-outline" />]} />
-                            : t("{{price}} PLN", { price: meal.price.toFixed(2) })}
+                            ? <Trans t={t} i18nKey={"{{price}} <0>· {{calories}}</0>"} defaults={"{{price}} <0>· {{calories}}</0>"} values={{ price: money(meal.price), calories: meal.calories }} components={[<span className="font-medium text-outline" />]} />
+                            : money(meal.price)}
                         </p>
                       </div>
                       <PlusCircle className="text-primary self-center text-[18px]" />

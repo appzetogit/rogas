@@ -468,6 +468,10 @@ async function saveTokenByModule(moduleName, token, platform = "web") {
   }
   if (moduleName === "user") {
     await userAPI.saveFcmToken(token, { platform });
+    return;
+  }
+  if (moduleName === "admin") {
+    await adminAPI.saveFcmToken(token, platform);
   }
 }
 
@@ -684,6 +688,14 @@ function attachServiceWorkerMessageListener() {
 }
 
 function scheduleForegroundNotification(payload, options = {}) {
+  // Admin panel: a push about something waiting for review refreshes the bell and the sidebar counts at once.
+  try {
+    if (typeof window !== "undefined" && normalizeModuleFromPath() === "admin") {
+      window.dispatchEvent(new Event("adminNotificationsUpdated"));
+    }
+  } catch {
+    // ignore
+  }
   // A pickup-request push: let the delivery app open its accept pop-up (same one the socket event opens).
   try {
     if (typeof window !== "undefined" && payload?.data?.event === "new_delivery_request" && payload?.data?.batch_id) {
@@ -748,7 +760,8 @@ async function attachForegroundListener(firebaseAppInstance) {
 
 export async function registerWebPushForCurrentModule(pathname = window.location.pathname) {
   const moduleName = normalizeModuleFromPath(pathname);
-  if (moduleName === "admin") return;
+  // Admins get pushes too (new driver / restaurant registrations, approvals) — the token is saved for FoodAdmin.
+  if (moduleName === "admin" && pathname.includes("/admin/login")) return;
   initPushNotificationClient();
 
   const accessToken = localStorage.getItem(`${moduleName}_accessToken`);
@@ -831,4 +844,56 @@ export async function registerWebPushForCurrentModule(pathname = window.location
   // This keeps restaurant/delivery FCM alerts working even when Web Push APIs are limited.
   await registerNativeWebViewFcmToken(moduleName);
   return null;
+}
+
+/**
+ * This device's FCM token, fetched without a login so it can be sent with signup / OTP verify.
+ * A pending delivery partner has no access token, so registerWebPushForCurrentModule never runs for them
+ * and the approval / rejection push had nowhere to go.
+ * Returns { token, platform } — token is null when push is unavailable or permission was denied.
+ */
+export async function getDeviceFcmToken(moduleName = normalizeModuleFromPath()) {
+  if (typeof window === "undefined") return { token: null, platform: "web" };
+
+  if (isFlutterWebView()) {
+    const handlerNames = ["getFcmToken", "getFCMToken", "getPushToken", "getFirebaseToken"];
+    for (const handlerName of handlerNames) {
+      try {
+        const t = String((await window.flutter_inappwebview.callHandler(handlerName, { module: moduleName })) || "").trim();
+        if (t.length > 20) {
+          setSavedToken(moduleName, t);
+          return { token: t, platform: "mobile" };
+        }
+      } catch {
+        // Try next handler.
+      }
+    }
+    return { token: null, platform: "mobile" };
+  }
+
+  try {
+    if (!isSupportedBrowser() || !isSecureContextForPush()) return { token: getSavedToken(moduleName) || null, platform: "web" };
+
+    const firebasePublicEnv = await getFirebasePublicEnv();
+    const app = firebasePublicEnv?.vapidKey ? getMessagingFirebaseApp(firebasePublicEnv) : null;
+    if (!app) return { token: getSavedToken(moduleName) || null, platform: "web" };
+
+    const permission =
+      Notification.permission === "default" ? await Notification.requestPermission() : Notification.permission;
+    if (permission !== "granted") return { token: null, platform: "web" };
+
+    const { getMessaging, getToken, isSupported } = await import("firebase/messaging");
+    if (!(await isSupported().catch(() => false))) return { token: null, platform: "web" };
+
+    const registration = await navigator.serviceWorker.register("/firebase-messaging-sw.js");
+    const token = await getToken(getMessaging(app), {
+      vapidKey: firebasePublicEnv.vapidKey,
+      serviceWorkerRegistration: registration,
+    });
+    if (token) setSavedToken(moduleName, token);
+    return { token: token || null, platform: "web" };
+  } catch (e) {
+    console.warn("FCM token lookup failed:", e?.message || e);
+    return { token: getSavedToken(moduleName) || null, platform: "web" };
+  }
 }

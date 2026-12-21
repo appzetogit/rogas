@@ -6,7 +6,7 @@ import { dmbExtraCustomerAPI } from "@food/api";
 import { ScreenHeader, Section, Chip, Notice, PrimaryButton, Spinner, errorText, errorCode } from "./ui";
 
 // Must match every other useJsApiLoader call in the app (same id + options), or the Maps loader throws.
-const MAP_LIBRARIES = ["places", "drawing", "geometry"];
+const MAP_LIBRARIES = ["places", "geometry"];
 const WARSAW = { lat: 52.2297, lng: 21.0122 };
 const kmText = (km) => (Number.isFinite(Number(km)) ? Number(km).toFixed(1) : "?");
 

@@ -119,7 +119,7 @@ export default function LoyaltyPage() {
             { label: "Type", render: (t) => <div className="space-x-1"><Badge tone={TYPE[t.type]?.[1]}>{TYPE[t.type]?.[0] || t.type}</Badge>{t.status && <Badge tone={STATUS[t.status]?.[1]}>{STATUS[t.status]?.[0]}</Badge>}</div> },
             { label: "For", render: (t) => <div className="text-xs"><p>{SOURCE[t.source?.kind] || t.source?.kind}{t.source?.label ? ` · ${t.source.label}` : ""}</p>{t.note && <p className="text-slate-500">{t.note}{t.adminEmail ? ` — ${t.adminEmail}` : ""}</p>}</div> },
             { label: "Points", right: true, render: (t) => <span className={`font-bold ${t.points >= 0 ? "text-emerald-700" : ""}`}>{t.points >= 0 ? `+${t.points}` : t.points}</span> },
-            { label: "Discount", right: true, render: (t) => (t.type === "redeem" && t.amount ? money(t.amount, t.currency || "PLN") : "—") },
+            { label: "Discount", right: true, render: (t) => (t.type === "redeem" && t.amount ? money(t.amount, t.currency || undefined) : "—") },
             { label: "Balance after", right: true, render: (t) => (t.balanceAfter ?? "—") },
           ]}
         />

@@ -3,7 +3,7 @@ import { FoodRestaurant } from '../../food/restaurant/models/restaurant.model.js
 import { getControl, isEnabled, cityIdForZone } from '../platform/platformConfig.service.js';
 import { servedZoneIds } from '../subscription/pricing.service.js';
 import { ecoBadgeVisible, activeSpecialisms, SPECIALISMS } from '../vendor/vendorAmendment.service.js';
-import { localToday } from '../../../utils/platformTime.js';
+import { localToday, storageDateStr } from '../../../utils/platformTime.js';
 
 /**
  * CA-09 Plans browse (Gap X): only makers that deliver to the customer's zone are ever returned — the filter is on the
@@ -35,9 +35,13 @@ export const browseVendors = async ({ zoneId, filters = {}, userId = null }) => 
         getControl('temperatureLabels', ctx), isEnabled('smartRotation', ctx), getControl('rotationVendorTypes', ctx), getControl('weekendDelivery', ctx)
     ]);
     const display = tempCfg.display || 'both';
+    // ACM-191: a vendor type switched off in this city leaves the Plans filters and rotations (its vendors stay listed
+    // until the city manager decides what to do with them, PRD §21.1).
+    const { enabledVendorTypes, vendorCutoff, describeCutoff, earliestOpenDate, VENDOR_TYPE_LABELS } = await import('../platform/vendorTypeRules.js');
+    const enabledTypes = await enabledVendorTypes(ctx);
 
     let vendors = (await FoodRestaurant.find({ status: 'approved', vendorType: { $ne: 'pantry_shop' } })
-        .select('restaurantName ownerName profileImage coverImages cuisines city vendorType zoneId location deliveryZoneIds deliveryWeekdays ecoPackaging specialisms mealRating rating totalRatings vacationMode isAcceptingOrders rotationAvailable cookTrack track1Paused')
+        .select('restaurantName ownerName profileImage coverImages cuisines city vendorType zoneId location deliveryZoneIds deliveryWeekdays ecoPackaging specialisms mealRating rating totalRatings vacationMode isAcceptingOrders rotationAvailable cookTrack track1Paused orderCutoff dailyCapacity')
         .lean());
     // Makers of the customer's own sub-zone, plus those of the other sub-zones of the SAME city when the city's hub can carry them.
     const { crossZoneReach } = await import('../delivery/hub.service.js');
@@ -99,7 +103,7 @@ export const browseVendors = async ({ zoneId, filters = {}, userId = null }) => 
         const eco = await ecoBadgeVisible(v);
         const specialisms = activeSpecialisms(v);
         const temps = [...new Set(activeMeals.map((m) => m.temperatureType).filter((t) => t && temperatureVisible(display, t)))];
-        const rotationCapable = rotationOn && v.rotationAvailable !== false && (rotationTypes.allowed || []).includes(v.vendorType) && activeMeals.length > 0;
+        const rotationCapable = rotationOn && v.rotationAvailable !== false && (rotationTypes.allowed || []).includes(v.vendorType) && enabledTypes.includes(v.vendorType) && activeMeals.length > 0;
 
         if (truthy(filters.eco) && !eco) continue;
         if (truthy(filters.saturday) && !sat) continue;
@@ -107,15 +111,20 @@ export const browseVendors = async ({ zoneId, filters = {}, userId = null }) => 
         if (filters.specialism && !specialisms.some((s) => s.specialism === filters.specialism)) continue;
         if (filters.temperature && (!temperatureVisible(display, filters.temperature) || !activeMeals.some((m) => m.temperatureType === filters.temperature))) continue;
         if (truthy(filters.rotation) && !rotationCapable) continue;
+        if (filters.vendorType && v.vendorType !== filters.vendorType) continue;
         if (filters.diet && !activeMeals.some((m) => (m.dietTags || []).includes(String(filters.diet).toLowerCase()) || m.planCategory === filters.diet)) continue;
         if (search && !`${v.restaurantName} ${v.ownerName} ${v.city || ''} ${(v.cuisines || []).join(' ')} ${vm.map((m) => m.name).join(' ')}`.toLowerCase().includes(search)) continue;
 
         const rating = v.mealRating?.count ? v.mealRating.average : (v.rating || 0);
+        const cutoff = await vendorCutoff(v, { ctx });
         out.push({
             _id: v._id,
             name: v.restaurantName,
             chefName: v.ownerName,
             vendorType: v.vendorType,
+            // PRD §13.7: when this maker's orders close (catering: "2 days before at 18:00") and its first open day.
+            orderCutoff: cutoff ? { ...cutoff, text: describeCutoff(cutoff) } : null,
+            earliestDeliveryDate: cutoff ? storageDateStr(await earliestOpenDate(v)) : null,
             image: v.coverImages?.[0] || v.profileImage || '',
             profileImage: v.profileImage || '',
             cuisines: v.cuisines || [],
@@ -150,7 +159,8 @@ export const browseVendors = async ({ zoneId, filters = {}, userId = null }) => 
             sunday: Boolean(weekend.sunday),
             specialisms: (await isEnabled('medicalSpecialisms', ctx)) ? SPECIALISMS : [],
             temperatures: display === 'hidden' ? [] : display === 'both' ? ['hot', 'cold'] : [display === 'hot_only' ? 'hot' : 'cold'],
-            rotation: rotationOn
+            rotation: rotationOn,
+            vendorTypes: enabledTypes.filter((t) => t !== 'pantry_shop').map((t) => ({ type: t, label: VENDOR_TYPE_LABELS[t] }))
         },
         vendors: out
     };

@@ -1,13 +1,13 @@
 import { useState, useEffect, useCallback, useRef, useMemo, memo } from "react";
 import { RatingDialog } from "./amendment/ratings";
 import { dmbCustomerAPI, publicGetOnce } from "@food/api";
-import { Star, Coins, X, Loader2, Flag, User, ArrowRight, Receipt, XCircle, ChevronRight, ArrowRightLeft, PauseCircle, UtensilsCrossed, Check, ArrowLeft } from 'lucide-react';
-import { continueHostedPayment, paymentRequestExtras } from "../../../shared/payments/api";
+import { Star, X, Loader2, Flag, User, ArrowRight, Receipt, XCircle, ChevronRight, ArrowRightLeft, PauseCircle, UtensilsCrossed, Check, ArrowLeft } from 'lucide-react';
 import useDeliverySlots, { fetchDeliverySlots, to12h } from "../../../shared/hooks/useDeliverySlots";
 import { useTranslation } from "react-i18next";
 import useMoney from "../../../shared/payments/money";
 import { tKey } from "../../../shared/i18n";
 import { getCurrentLanguage } from "@/shared/i18n";
+import { getPlatformTimeZone } from "../../../shared/platform/usePlatformConfig";
 
 // ─── Constants (module-level, never re-created) ───────────────────────────────
 // Slot labels/timings come from admin-configured delivery slots (see useDeliverySlots)
@@ -31,8 +31,9 @@ const TERMINAL_STATUSES = new Set(["skipped", "delivered", "failed"]);
 const INACTIVE_STATUSES = new Set(["skipped", "delivered", "failed"]);
 
 // ─── IST date helpers (pure, no closures) ────────────────────────────────────
-const IST_FORMATTER = new Intl.DateTimeFormat("en-CA", {
-  timeZone: "Asia/Kolkata",
+// Delivery days and slot windows are in the platform's time zone (the name "IST" is historical).
+const istFormatter = () => new Intl.DateTimeFormat("en-CA", {
+  timeZone: getPlatformTimeZone(),
   year: "numeric", month: "2-digit", day: "2-digit",
 });
 
@@ -47,7 +48,7 @@ function getUTCFormatDateStr(dateInput) {
 
 function getISTDateStr(offsetDays = 0) {
   const d = new Date(Date.now() + offsetDays * 86_400_000);
-  return IST_FORMATTER.format(d);
+  return istFormatter().format(d);
 }
 
 // ─── Slot timings cache — fetched once from backend, fallback to defaults ────────
@@ -78,7 +79,7 @@ function isCurrentActiveSlot(order) {
 
   const slot = (order.deliverySlot || '').toLowerCase();
   const nowIST = new Date(
-    new Date().toLocaleString('en-US', { timeZone: 'Asia/Kolkata' })
+    new Date().toLocaleString('en-US', { timeZone: getPlatformTimeZone() })
   );
   const nowMins = nowIST.getHours() * 60 + nowIST.getMinutes();
 
@@ -142,7 +143,6 @@ const OrderCard = memo(function OrderCard({
   onManage,
   onTrackLive,
   onRate,
-  onTip,
   onRaiseComplaint,
 }) {
   const { t: tr } = useTranslation("customer");
@@ -277,16 +277,6 @@ const OrderCard = memo(function OrderCard({
               {order.vendorResponse?.text && <span className="text-[10px] font-bold text-[#006a5c]" title={tr("The maker replied")}>💬</span>}
             </button>
             )}
-            <button
-              onClick={() => onTip(order)}
-              className={`border rounded-xl px-3 py-1.5 text-[13px] font-medium active:scale-95 transition-all flex items-center gap-1.5 ${order.driverTip > 0
-                ? "text-amber-700 border-amber-300 bg-amber-50"
-                : "text-gray-500 border-gray-300 hover:bg-slate-50"
-                }`}
-            >
-              <Coins className={`w-3.5 h-3.5 ${order.driverTip > 0 ? "text-amber-500 fill-amber-500" : "text-gray-400"}`} />
-              <span>{order.driverTip > 0 ? tr("Tipped: {{driverTip}}", { driverTip: money(order.driverTip, { compact: true }) }) : tr("Tip")}</span>
-            </button>
           </div>
         ) : isPast && !isTerminal && statusCfg.canManage ? (
           <button
@@ -326,7 +316,7 @@ const PantryOrderCard = ({ order, isPast, onTrackLive }) => {
         </div>
         <div className="bg-[#f0f8f5] px-2.5 py-1 rounded-full border border-[#d2e8de]">
           <span className="text-[10px] font-bold text-[#1F7A63] uppercase tracking-wider">
-            {order.status}
+            {order.status === "paid" && deliveries.length && deliveries.every((d) => d.status === "delivered") ? tr("Delivered") : order.status}
           </span>
         </div>
       </div>
@@ -346,7 +336,12 @@ const PantryOrderCard = ({ order, isPast, onTrackLive }) => {
         {deliveries.map((d, idx) => (
           <div key={d._id || idx} className="flex justify-between items-center text-[12px]">
             <span className="font-medium text-[#2c3e35]">{fmtDay(d.date)} · {slotName(d.slot) || d.slot}</span>
-            <span className="text-[10px] font-bold uppercase tracking-wider text-[#1F7A63]">{String(d.status || "scheduled").replace(/_/g, " ")}</span>
+            <span className="flex items-center gap-2">
+              {d.deliveryPin && !["delivered", "failed"].includes(d.status) && (
+                <span className="text-[10px] font-bold text-[#2c3e35] bg-[#f0f8f5] border border-[#d2e8de] rounded px-1.5 py-0.5">{tr("PIN {{pin}}", { pin: d.deliveryPin })}</span>
+              )}
+              <span className="text-[10px] font-bold uppercase tracking-wider text-[#1F7A63]">{String(d.status || "scheduled").replace(/_/g, " ")}</span>
+            </span>
           </div>
         ))}
       </div>
@@ -356,6 +351,7 @@ const PantryOrderCard = ({ order, isPast, onTrackLive }) => {
           <div className="flex justify-between"><span>{tr("Items × {{count}} deliveries", { count: deliveries.length })}</span><span>{money(perDelivery * deliveries.length)}</span></div>
           {Number(p.foodVatAmount) > 0 && <div className="flex justify-between"><span>{tr("Food VAT")}</span><span>{money(p.foodVatAmount)}</span></div>}
           {Number(p.deliveryFee) > 0 && <div className="flex justify-between"><span>{tr("Delivery Fee")}</span><span>{money(p.deliveryFee)}</span></div>}
+          {Number(p.deliveryVatAmount) > 0 && <div className="flex justify-between"><span>{tr("Delivery VAT ({{pct}}%)", { pct: p.deliveryVatPercent })}</span><span>{money(p.deliveryVatAmount)}</span></div>}
           {Number(p.crossZoneSurcharge) > 0 && <div className="flex justify-between"><span>{tr("Cross-zone delivery")}</span><span>{money(p.crossZoneSurcharge)}</span></div>}
           {Number(p.platformFee) > 0 && <div className="flex justify-between"><span>{tr("Platform Fee")}</span><span>{money(p.platformFee)}</span></div>}
         </div>
@@ -368,7 +364,13 @@ const PantryOrderCard = ({ order, isPast, onTrackLive }) => {
           </div>
           {!isPast && (
             <button
-              onClick={() => onTrackLive && onTrackLive(order)}
+              onClick={() => onTrackLive && onTrackLive({
+                _id: order._id,
+                isPantry: true,
+                vendor: { name: order.vendorId?.restaurantName || "" },
+                deliveryAddress: order.deliveryAddress,
+                meals: [{ name: (order.items || []).map((i) => `${i.quantity}x ${i.title}`).join(", ") }],
+              })}
               className="text-[#006a5c] border border-[#006a5c] rounded-xl px-4 py-1.5 text-[13px] font-medium hover:bg-[#e8f3f0] active:scale-95 transition-all flex items-center gap-1"
             >
               {tr("Track Live")} <ArrowRight className="text-[16px]" />
@@ -400,9 +402,8 @@ export function OrdersScreen({ onGoBack, onTrackLive, onRaiseComplaint, onGoToPr
   const [currentPage, setCurrentPage] = useState(1);
   const [totalPages, setTotalPages] = useState(1);
 
-  // ─── Rating & Tip States ──────────────────────────────────────────────────
+  // ─── Rating State ─────────────────────────────────────────────────────────
   const [ratingModal, setRatingModal] = useState({ show: false, order: null, rating: 0, comment: "", loading: false });
-  const [tipModal, setTipModal] = useState({ show: false, order: null, amount: "", loading: false });
 
   // ─── Manage Sheet State ──────────────────────────────────────────────────
   const [manageOrder, setManageOrder] = useState(null);
@@ -623,7 +624,7 @@ export function OrdersScreen({ onGoBack, onTrackLive, onRaiseComplaint, onGoToPr
       weekday: "short", day: "numeric", month: "short",
     }), []);
 
-  // ─── Stable rate & tip handlers ──────────────────────────────────────────
+  // ─── Stable rate handler ─────────────────────────────────────────────────
   const openRatingModal = useCallback((order) => {
     setRatingModal({
       show: true,
@@ -633,48 +634,6 @@ export function OrdersScreen({ onGoBack, onTrackLive, onRaiseComplaint, onGoToPr
       loading: false
     });
   }, []);
-
-  const openTipModal = useCallback((order) => {
-    setTipModal({
-      show: true,
-      order,
-      amount: "",
-      loading: false
-    });
-  }, []);
-
-  const submitTip = async () => {
-    const { order, amount } = tipModal;
-    if (!order) return;
-    const numAmount = Number(amount);
-    if (isNaN(numAmount) || numAmount <= 0) {
-      onShowNotificationToast?.(tr("Please enter a valid tip amount"));
-      return;
-    }
-    setTipModal(prev => ({ ...prev, loading: true }));
-    try {
-      const res = await dmbCustomerAPI.createTipOrder(
-        order._id,
-        numAmount,
-        paymentRequestExtras({ returnPath: "/user/orders", cancelPath: "/user/orders" })
-      );
-      if (res.data?.success) {
-        // Przelewy24 / Stripe: continue on the provider's page; the tip is credited when the payment is confirmed.
-        const { redirected } = await continueHostedPayment(res.data.payment, { panel: "user" });
-        if (redirected) return;
-
-        // No hosted page came back: the server offered no payment method this screen can open.
-        onShowNotificationToast?.(tr("This payment method is not available. Please choose another one."));
-        setTipModal(prev => ({ ...prev, loading: false }));
-      } else {
-        onShowNotificationToast?.(tr("Failed to create tip order"));
-        setTipModal(prev => ({ ...prev, loading: false }));
-      }
-    } catch (err) {
-      onShowNotificationToast?.(err.response?.data?.message || tr("Failed to initialize tip payment"));
-      setTipModal(prev => ({ ...prev, loading: false }));
-    }
-  };
 
   // ─── Derived state ────────────────────────────────────────────────────────
   const isPast = activeTab === "Past";
@@ -776,7 +735,6 @@ export function OrdersScreen({ onGoBack, onTrackLive, onRaiseComplaint, onGoToPr
                 onManage={openManage}
                 onTrackLive={onTrackLive}
                 onRate={openRatingModal}
-                onTip={openTipModal}
                 onRaiseComplaint={onRaiseComplaint}
               />;
             })}
@@ -1051,81 +1009,6 @@ export function OrdersScreen({ onGoBack, onTrackLive, onRaiseComplaint, onGoToPr
         />
       )}
 
-      {/* ─── Tip Modal ────────────────────────────────────────────────────── */}
-      {tipModal.show && tipModal.order && (
-        <div className="fixed inset-0 z-50 flex items-center justify-center px-4" onClick={() => setTipModal({ show: false, order: null, amount: "", loading: false })}>
-          <div className="absolute inset-0 bg-black/55 backdrop-blur-sm" />
-          <div
-            className="relative bg-white rounded-3xl shadow-2xl w-full max-w-[360px] p-6"
-            onClick={e => e.stopPropagation()}
-          >
-            <button
-              onClick={() => setTipModal({ show: false, order: null, amount: "", loading: false })}
-              className="absolute top-4 right-4 text-gray-400 hover:text-gray-600 transition-colors"
-            >
-              <X className="w-5 h-5" />
-            </button>
-
-            <div className="flex flex-col items-center text-center">
-              <div className="w-12 h-12 bg-amber-50 rounded-2xl flex items-center justify-center mb-4">
-                <Coins className="w-6 h-6 text-amber-500" />
-              </div>
-
-              <h3 className="text-lg font-bold text-gray-900 mb-1">{tr("Tip Your Delivery Partner")}</h3>
-              <p className="text-xs text-gray-500 mb-6 leading-relaxed px-4 text-center">
-                {tr("100% of your tip goes directly to the delivery partner for their exceptional service.")}
-              </p>
-
-              {/* Quick Select Buttons */}
-              <div className="flex gap-2 w-full mb-4">
-                {[10, 20, 50, 100].map((val) => (
-                  <button
-                    key={val}
-                    type="button"
-                    disabled={tipModal.loading}
-                    onClick={() => setTipModal(prev => ({ ...prev, amount: String(val) }))}
-                    className={`flex-1 py-2.5 rounded-xl font-bold text-sm border-2 transition-all active:scale-95 ${tipModal.amount === String(val)
-                      ? "border-[#006a5c] bg-[#e8f3f0] text-[#006a5c]"
-                      : "border-gray-200 bg-white text-gray-600 hover:bg-gray-50"
-                      }`}
-                  >
-                    {money(val, { compact: true })}
-                  </button>
-                ))}
-              </div>
-
-              {/* Custom Amount Input */}
-              <div className="w-full relative mb-6">
-                <span className="absolute left-4 top-1/2 -translate-y-1/2 text-gray-400 font-bold text-sm">
-                  {symbol}
-                </span>
-                <input
-                  type="text"
-                  inputMode="numeric"
-                  disabled={tipModal.loading}
-                  value={tipModal.amount}
-                  onChange={(e) => {
-                    const val = e.target.value.replace(/\D/g, "");
-                    setTipModal(prev => ({ ...prev, amount: val }));
-                  }}
-                  placeholder={tr("Enter custom tip amount")}
-                  className="w-full pl-12 pr-4 py-3 text-sm border border-gray-200 rounded-2xl focus:outline-none focus:ring-2 focus:ring-[#006a5c] focus:border-[#006a5c] font-semibold text-gray-800 placeholder:font-normal placeholder:text-gray-400"
-                />
-              </div>
-
-              {/* Pay Button */}
-              <button
-                onClick={submitTip}
-                disabled={tipModal.loading || !tipModal.amount || Number(tipModal.amount) <= 0}
-                className="w-full bg-[#006a5c] text-white py-3 rounded-2xl font-bold text-sm hover:bg-[#00554a] active:scale-[0.98] transition-all flex items-center justify-center gap-2 disabled:opacity-50 disabled:pointer-events-none"
-              >
-                {tipModal.loading && <Loader2 className="w-4 h-4 animate-spin" />}
-                {tipModal.loading ? tr("Processing...") : tr("Send Tip of {{amount}}", { amount: money(tipModal.amount || 0, { compact: true }) })}
-              </button>
-            </div>
-          </div>
-        </div>
-      )}
     </div>
   );
 }

@@ -1,4 +1,5 @@
 import { useState, useEffect } from "react"
+import { formatCurrency as formatMoneyIn } from "@food/utils/currency"
 import { Search, Receipt, Loader2, Package } from "lucide-react"
 import { adminAPI } from "@food/api"
 import { toast } from "sonner"
@@ -8,10 +9,8 @@ const debugWarn = (...args) => {}
 const debugError = (...args) => {}
 
 
-const formatCurrency = (amount) => {
-  if (amount == null) return "\u20B90.00"
-  return `\u20B9${Number(amount).toLocaleString(getCurrentLanguage(), { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
-}
+// Amounts in the platform's currency (the record's own when it has one).
+const formatCurrency = (amount, currency) => formatMoneyIn(amount == null ? 0 : amount, currency)
 
 const formatDate = (d) => {
   if (!d) return "—"

@@ -77,7 +77,7 @@ export default function DeliverymanReviews() {
     si: "Serial Number",
     orderId: "Order ID",
     deliveryman: "Deliveryman",
-    deliverymanId: "Delivery Boy ID",
+    deliverymanId: "Driver ID",
     customer: "Customer",
     review: "Review",
     rating: "Rating",
@@ -273,7 +273,7 @@ export default function DeliverymanReviews() {
                     {visibleColumns.deliverymanId && (
                       <th className="px-6 py-4 text-left text-[10px] font-bold text-slate-700 uppercase tracking-wider">
                         <div className="flex items-center gap-2">
-                          <span>Delivery Boy ID</span>
+                          <span>Driver ID</span>
                           <ArrowUpDown className="w-3 h-3 text-slate-400 cursor-pointer hover:text-slate-600" />
                         </div>
                       </th>
@@ -460,7 +460,7 @@ export default function DeliverymanReviews() {
                   <p className="text-sm font-semibold text-slate-900 font-mono">{selectedReview.orderId || 'N/A'}</p>
                 </div>
                 <div className="bg-slate-50 rounded-lg p-4">
-                  <p className="text-xs text-slate-500 mb-1">Delivery Boy ID</p>
+                  <p className="text-xs text-slate-500 mb-1">Driver ID</p>
                   <p className="text-sm font-semibold text-slate-900 font-mono">
                     {selectedReview.deliverymanId ? (typeof selectedReview.deliverymanId === 'object' ? selectedReview.deliverymanId.toString() : selectedReview.deliverymanId.toString()) : 'N/A'}
                   </p>

@@ -136,5 +136,34 @@ export const generateUpcomingOrders = async (now = new Date()) => {
     const today = localToday(now);
     const out = [];
     for (const date of [today, addDays(today, 1)]) out.push(await generateForDate(date));
+    out.push(await generateLockedAhead(now));
     return out;
+};
+
+/**
+ * Vendor types that lock days ahead (catering: 2 days before at 18:00) must see those deliveries as orders as soon as
+ * they lock — that is when they buy ingredients and plan the cooking. Creates the orders of every later day (up to a
+ * week ahead) whose vendor cutoff has passed.
+ */
+export const generateLockedAhead = async (now = new Date(), { userId = null, subscriptionId = null } = {}) => {
+    const { DMBSubscription } = await import('./subscription.model.js');
+    const { vendorLockReason } = await import('../platform/vendorTypeRules.js');
+    const today = localToday(now);
+    const slotDefs = await listSlots();
+    const filter = { status: 'active', ...(userId ? { userId } : {}), ...(subscriptionId ? { _id: subscriptionId } : {}) };
+    const subs = await DMBSubscription.find(filter).lean();
+    const holidayCache = new Map();
+    let created = 0;
+    for (const sub of subs) {
+        const zoneKey = String(sub.zoneId || '');
+        if (!holidayCache.has(zoneKey)) holidayCache.set(zoneKey, await holidaySetForZone(sub.zoneId));
+        const holidays = holidayCache.get(zoneKey);
+        for (let i = 2; i <= 7; i++) {
+            const date = addDays(today, i);
+            const dvs = deliveriesOn(sub, date, { slotDefs, holidays });
+            if (!dvs.length || !(await vendorLockReason(dvs[0].vendorId, storageDateStr(date), { now }))) continue;
+            created += await materializeDate(sub, date, { slotDefs, holidays });
+        }
+    }
+    return { created, lockedAhead: true };
 };

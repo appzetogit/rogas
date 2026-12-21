@@ -11,7 +11,7 @@ const businessSettingsSchema = new mongoose.Schema(
         address: { type: String, default: '' },
         state: { type: String, default: '' },
         pincode: { type: String, default: '' },
-        region: { type: String, default: 'India' },
+        region: { type: String, default: 'Poland' },
         logo: {
             url: { type: String, default: '' },
             publicId: { type: String, default: '' }

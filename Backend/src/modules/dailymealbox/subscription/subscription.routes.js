@@ -49,7 +49,9 @@ const modificationBlockedReason = async (order, verb) => {
         const deadline = zonedInstant(orderDateStr, slotDef.startTime).getTime() - slotDef.orderCutoffHours * 3600 * 1000;
         if (Date.now() >= deadline) return `Changes to ${slotDef.name} meals close ${slotDef.orderCutoffHours} hour(s) before the slot starts`;
     }
-    return null;
+    // The vendor type's own cutoff (PRD §13.7) — e.g. catering locks 2 days before at 18:00.
+    const { vendorLockReason } = await import('../platform/vendorTypeRules.js');
+    return order.vendorId ? vendorLockReason(order.vendorId, orderDateStr) : null;
 };
 
 /**
@@ -495,7 +497,7 @@ router.delete('/durations/:id', authMiddleware, requireRoles('ADMIN'), async (re
 
 // ─── Rate a Delivered Order (Gap R: meal / delivery / overall) ───────────────────
 // POST /dmb/subscriptions/daily-orders/:orderId/rate
-// Body: { mealQuality?, deliveryExperience?, overall?, comment?, tipAmount? }  (legacy: { rating, comment })
+// Body: { mealQuality?, deliveryExperience?, overall?, comment? }  (legacy: { rating, comment })
 router.post('/daily-orders/:orderId/rate', authMiddleware, requireRoles('USER', 'EMPLOYEE'), async (req, res) => {
     try {
         const { rateOrder } = await import('../ratings/ratings.service.js');
@@ -506,79 +508,10 @@ router.post('/daily-orders/:orderId/rate', authMiddleware, requireRoles('USER', 
     }
 });
 
-// ─── Start a payment for a driver tip ────────────────────────────────────────
-// POST /dmb/subscriptions/daily-orders/:orderId/tip/payment-order
-// Body: { amount, provider?, returnPath?, cancelPath?, language? }
-router.post('/daily-orders/:orderId/tip/payment-order', authMiddleware, requireRoles('USER', 'EMPLOYEE'), async (req, res) => {
-    try {
-        const userId = req.user._id || req.user.userId;
-        const { amount, provider, returnPath, cancelPath, language } = req.body;
-        if (!amount || Number(amount) <= 0) {
-            return res.status(400).json({ success: false, message: 'Invalid tip amount' });
-        }
-
-        const order = await DMBDailyOrder.findOne({ _id: req.params.orderId, userId });
-        if (!order) return res.status(404).json({ success: false, message: 'Order not found' });
-        if (order.status !== 'delivered') {
-            return res.status(400).json({ success: false, message: 'Can only tip after successful delivery' });
-        }
-
-        // Check if delivery partner is assigned
-        const driverId = order.dispatch?.deliveryPartnerId;
-        if (!driverId) {
-            return res.status(400).json({ success: false, message: 'No delivery partner assigned to this order' });
-        }
-
-        const { FoodDeliveryTipTransaction } = await import('./dmb.dailyOrder.model.js');
-        const { DMBSubscription } = await import('./subscription.model.js');
-        const { FoodUser } = await import('../../../core/users/user.model.js');
-        const { startPayment, PaymentsError } = await import('../../payments/payments.service.js');
-        const { resolvePaymentContext } = await import('../../payments/payments.settings.js');
-
-        const [sub, user] = await Promise.all([
-            DMBSubscription.findById(order.subscriptionId).select('zoneId').lean(),
-            FoodUser.findById(userId).select('name email phone countryCode').lean()
-        ]);
-        const ctx = await resolvePaymentContext({ zoneId: sub?.zoneId, dialCode: user?.countryCode });
-
-        // The pending tip record needs a unique provider order id; it is replaced by the real one right after the payment starts.
-        const tipTx = await FoodDeliveryTipTransaction.create({
-            deliveryPartnerId: driverId,
-            orderId: order._id,
-            orderType: 'subscription',
-            amount: Number(amount),
-            razorpayOrderId: `pending_${order._id}_${Date.now()}`,
-            status: 'pending'
-        });
-
-        try {
-            const { payment } = await startPayment({
-                purpose: 'tip',
-                ownerType: 'user',
-                ownerId: userId,
-                amount: Number(amount),
-                currency: ctx.currency,
-                country: ctx.country,
-                provider,
-                description: `Tip for order ${order.orderId}`,
-                customer: { name: user?.name, email: user?.email, phone: user?.phone },
-                language,
-                returnPath: returnPath || '/user/orders',
-                cancelPath: cancelPath || '/user/orders',
-                refs: { tipTransactionId: String(tipTx._id), orderId: String(order._id) }
-            });
-            // razorpayOrderId is the record's historical name for the provider order id; it now holds our transaction id.
-            tipTx.razorpayOrderId = payment.transactionId;
-            await tipTx.save();
-            return res.json({ success: true, payment });
-        } catch (err) {
-            await FoodDeliveryTipTransaction.deleteOne({ _id: tipTx._id, status: 'pending' });
-            if (err instanceof PaymentsError) return res.status(err.statusCode).json({ success: false, message: err.message, code: err.code });
-            throw err;
-        }
-    } catch (err) {
-        res.status(400).json({ success: false, message: err.message });
-    }
+// ─── Driver tips: removed from the platform ──────────────────────────────────
+// Older apps may still call this; tips can no longer be given. Tips paid before the removal stay in the driver's earnings.
+router.post('/daily-orders/:orderId/tip/payment-order', authMiddleware, requireRoles('USER', 'EMPLOYEE'), (req, res) => {
+    res.status(410).json({ success: false, code: 'TIPS_DISABLED', message: 'Tips are no longer available.' });
 });
 
 export default router;

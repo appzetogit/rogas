@@ -4,6 +4,8 @@ import {
   FileText, Image as ImageIcon, ExternalLink, CreditCard, Calendar, Star, Building2, User, Phone, Mail, MapPin, Map, ShieldAlert, Award
 } from "lucide-react"
 import { adminAPI } from "@food/api"
+import { toast } from "sonner"
+import { confirmDialog } from "@/shared/components/confirmDialog"
 
 const debugError = (...args) => console.error("[VendorRequest]", ...args)
 
@@ -32,7 +34,13 @@ const isPdfFile = (url) => {
   return url.toLowerCase().endsWith(".pdf") || url.includes("licence-pdf") || url.includes("/pdf")
 }
 
-export default function VendorRequest() {
+/**
+ * Vendor requests. mode="registration": new vendors of any type waiting for approval. mode="zone_change": approved vendors
+ * asking to move to another zone (separate page, so a zone move is never mistaken for a new registration).
+ */
+export default function VendorRequest({ mode = "registration" }) {
+  const isZoneMode = mode === "zone_change"
+  const ofMode = (r) => (r.requestType === "zone_change") === isZoneMode
   const [activeTab, setActiveTab] = useState("pending")
   const [searchQuery, setSearchQuery] = useState("")
   const [sortConfig, setSortConfig] = useState({ key: "createdAt", direction: "desc" })
@@ -80,9 +88,9 @@ export default function VendorRequest() {
       
       // Filter list based on status
       if (activeTab === "pending") {
-        setPendingRequests(list.filter((r) => r.status === "pending"))
+        setPendingRequests(list.filter((r) => r.status === "pending" && ofMode(r)))
       } else {
-        setRejectedRequests(list.filter((r) => r.status === "rejected"))
+        setRejectedRequests(list.filter((r) => r.status === "rejected" && ofMode(r)))
       }
     } catch (err) {
       debugError("Error fetching vendor requests:", err)
@@ -211,21 +219,31 @@ export default function VendorRequest() {
   const hasActiveFilters = filters.zone || filters.vendorType || filters.dateFrom || filters.dateTo
 
   const handleApprove = async (request) => {
-    if (window.confirm(`Are you sure you want to approve "${request.restaurantName}" vendor request?`)) {
-      try {
-        setProcessing(true)
-        await adminAPI.approveRestaurant(request._id)
-        await fetchRequests()
-        if (showDetailsModal) {
-          closeDetailsModal()
-        }
-        alert(`Successfully approved ${request.restaurantName}'s vendor request!`)
-      } catch (err) {
-        debugError("Error approving vendor request:", err)
-        alert(err.response?.data?.message || "Failed to approve request. Please try again.")
-      } finally {
-        setProcessing(false)
+    const isZoneChange = request.requestType === "zone_change"
+    const outside = Number(request.subscribersOutsideNewZone) || 0
+    const ok = await confirmDialog({
+      title: isZoneChange ? "Approve zone change?" : "Approve vendor?",
+      message: isZoneChange
+        ? `${request.restaurantName} moves from ${request.currentZoneName || "its current zone"} to ${request.requestedZoneName || "the new zone"}.`
+          + (outside > 0 ? ` ${outside} of its ${request.activeSubscribers} active subscriber(s) have addresses outside the new zone and will no longer be inside the vendor's delivery area.` : "")
+        : `Approve "${request.restaurantName}" as a vendor?`,
+      confirmLabel: isZoneChange ? "Approve zone change" : "Approve vendor",
+      danger: outside > 0,
+    })
+    if (!ok) return
+    try {
+      setProcessing(true)
+      await adminAPI.approveRestaurant(request._id)
+      await fetchRequests()
+      if (showDetailsModal) {
+        closeDetailsModal()
       }
+      toast.success(isZoneChange ? `Zone change approved for ${request.restaurantName}` : `${request.restaurantName} approved`)
+    } catch (err) {
+      debugError("Error approving vendor request:", err)
+      toast.error(err.response?.data?.message || "Failed to approve request. Please try again.")
+    } finally {
+      setProcessing(false)
     }
   }
 
@@ -237,7 +255,7 @@ export default function VendorRequest() {
 
   const confirmReject = async () => {
     if (!selectedRequest || !rejectionReason.trim()) {
-      alert("Please provide a rejection reason")
+      toast.error("Please provide a rejection reason")
       return
     }
 
@@ -251,10 +269,10 @@ export default function VendorRequest() {
       if (showDetailsModal) {
         closeDetailsModal()
       }
-      alert(`Successfully rejected ${selectedRequest.restaurantName}'s vendor request!`)
+      toast.success(`${selectedRequest.restaurantName}'s request rejected`)
     } catch (err) {
       debugError("Error rejecting request:", err)
-      alert(err.response?.data?.message || "Failed to reject request. Please try again.")
+      toast.error(err.response?.data?.message || "Failed to reject request. Please try again.")
     } finally {
       setProcessing(false)
     }
@@ -299,7 +317,7 @@ export default function VendorRequest() {
             <div className="w-10 h-10 rounded-lg bg-blue-600 flex items-center justify-center">
               <Award className="w-5 h-5 text-white" />
             </div>
-            <h1 className="text-2xl font-bold text-slate-900">Vendor Register Request</h1>
+            <h1 className="text-2xl font-bold text-slate-900">{isZoneMode ? "Zone Change Requests" : "New Vendor Requests"}</h1>
           </div>
 
           {/* Tabs */}
@@ -478,7 +496,15 @@ export default function VendorRequest() {
                         </span>
                       </td>
                       <td className="px-6 py-4 whitespace-nowrap">
-                        <span className="text-sm text-slate-700">{request.zone || request.city || "—"}</span>
+                        {request.requestType === "zone_change" ? (
+                          <div className="flex flex-col gap-0.5">
+                            <span className="w-fit px-2 py-0.5 rounded-full bg-amber-100 text-amber-800 text-[10px] font-bold uppercase tracking-wider">Zone change</span>
+                            <span className="text-xs text-slate-500">{request.currentZoneName || "—"} →</span>
+                            <span className="text-sm font-semibold text-slate-800">{request.requestedZoneName || request.zone || "—"}</span>
+                          </div>
+                        ) : (
+                          <span className="text-sm text-slate-700">{request.zone || request.city || "—"}</span>
+                        )}
                       </td>
                       <td className="px-6 py-4 whitespace-nowrap">
                         <span className={`px-3 py-1 rounded-full text-[10px] font-bold uppercase tracking-wider ${
@@ -709,7 +735,7 @@ export default function VendorRequest() {
                 <div className="w-10 h-10 rounded-xl bg-blue-50 flex items-center justify-center">
                   <Award className="w-5 h-5 text-blue-600" />
                 </div>
-                <h2 className="text-xl font-bold text-slate-900">Vendor Register Details</h2>
+                <h2 className="text-xl font-bold text-slate-900">{selectedRequest?.requestType === "zone_change" ? "Zone Change Request" : "Vendor Register Details"}</h2>
               </div>
               <button
                 onClick={closeDetailsModal}
@@ -840,8 +866,18 @@ export default function VendorRequest() {
                           <div className="flex items-start gap-3">
                             <Map className="w-5 h-5 text-slate-400 mt-0.5 shrink-0" />
                             <div>
-                              <p className="text-xs text-slate-500">Service Zone</p>
-                              <p className="text-sm font-semibold text-slate-900">{r.zone || "N/A"}</p>
+                              <p className="text-xs text-slate-500">{selectedRequest?.requestType === "zone_change" ? "Requested Service Zone" : "Service Zone"}</p>
+                              <p className="text-sm font-semibold text-slate-900">{selectedRequest?.requestedZoneName || r.zone || "N/A"}</p>
+                              {selectedRequest?.requestType === "zone_change" && (
+                                <>
+                                  <p className="text-xs text-slate-500 mt-1">Current zone: <span className="font-semibold text-slate-700">{selectedRequest.currentZoneName || "—"}</span></p>
+                                  {Number(selectedRequest.subscribersOutsideNewZone) > 0 && (
+                                    <p className="mt-2 text-xs font-semibold text-amber-800 bg-amber-50 border border-amber-200 rounded-lg px-2.5 py-2">
+                                      {selectedRequest.subscribersOutsideNewZone} of {selectedRequest.activeSubscribers} active subscriber(s) have addresses outside the new zone.
+                                    </p>
+                                  )}
+                                </>
+                              )}
                             </div>
                           </div>
                           {r.city && (
@@ -1068,7 +1104,7 @@ export default function VendorRequest() {
                   className="px-4 py-2.5 text-sm font-semibold rounded-xl bg-green-600 hover:bg-green-700 text-white flex items-center gap-1.5 transition-colors disabled:opacity-50 disabled:cursor-not-allowed"
                 >
                   <Check className="w-4 h-4" />
-                  Approve Vendor
+                  {selectedRequest?.requestType === "zone_change" ? "Approve Zone Change" : "Approve Vendor"}
                 </button>
               </div>
             )}

@@ -1,7 +1,7 @@
 import { useState, useEffect } from "react";
 import { getCurrentLanguage } from "@/shared/i18n";
 import useScrollLock from "../../../shared/hooks/useScrollLock";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import { PantryItemsList } from "./PantryItemsList";
 import { dmbCustomerAPI, dmbExtraCustomerAPI } from "@food/api";
 import { API_BASE_URL } from "@food/api/config";
@@ -150,7 +150,9 @@ export function PlansScreen({ onGoBack, onSelectPlan, onGoToProfile, dietaryPref
   const [openPlansFor, setOpenPlansFor] = useState(null);
   const [hasActiveSub, setHasActiveSub] = useState(false);
   const [showActiveSubWarning, setShowActiveSubWarning] = useState(false);
-  const [activeTab, setActiveTab] = useState("vendor_plans");
+  // Deep links (home banners): ?tab=pantry opens the pantry items, ?vendor=<id> opens that vendor's plans.
+  const [searchParams, setSearchParams] = useSearchParams();
+  const [activeTab, setActiveTab] = useState(searchParams.get("tab") === "pantry" ? "pantry_items" : "vendor_plans");
   const [filters, setFilters] = useState({});
   const [available, setAvailable] = useState({});
 
@@ -228,6 +230,16 @@ export function PlansScreen({ onGoBack, onSelectPlan, onGoToProfile, dietaryPref
     }
     setOpenPlansFor(plan);
   };
+
+  const linkedVendor = searchParams.get("vendor");
+  useEffect(() => {
+    if (!linkedVendor || loading) return;
+    const plan = activePlans.find((p) => String(p.id) === String(linkedVendor));
+    if (plan) openPlans(plan);
+    const next = new URLSearchParams(searchParams);
+    next.delete("vendor");
+    setSearchParams(next, { replace: true });
+  }, [linkedVendor, loading]); // eslint-disable-line react-hooks/exhaustive-deps
 
   const handleProceedToCheckout = (checkoutData) => {
     setOpenPlansFor(null);
@@ -321,6 +333,12 @@ export function PlansScreen({ onGoBack, onSelectPlan, onGoToProfile, dietaryPref
                     </FilterChip>
                   ))}
                   {available.rotation && <FilterChip active={filters.rotation} onClick={() => setFilter("rotation", true)}><Shuffle size={13} /> {t("Rotation")}</FilterChip>}
+                  {/* Vendor types active in this city (ACM-191) */}
+                  {(available.vendorTypes || []).length > 1 && available.vendorTypes.map((vt) => (
+                    <FilterChip key={vt.type} active={filters.vendorType === vt.type} onClick={() => setFilter("vendorType", vt.type)}>
+                      {VENDOR_TYPE_LABELS[vt.type] ? t(VENDOR_TYPE_LABELS[vt.type]) : vt.label}
+                    </FilterChip>
+                  ))}
                 </div>
               )}
 
@@ -477,6 +495,17 @@ export function PlansScreen({ onGoBack, onSelectPlan, onGoToProfile, dietaryPref
                         🚚 {plan.deliveryWeekdays.length >= 7
                           ? t("Delivers every day")
                           : t("Delivers on: {{days}}", { days: [...plan.deliveryWeekdays].sort((a, b) => ((a + 6) % 7) - ((b + 6) % 7)).map((d) => new Date(Date.UTC(2024, 0, 7 + Number(d))).toLocaleDateString(getCurrentLanguage(), { weekday: "short", timeZone: "UTC" })).join(", ") })}
+                      </p>
+                    )}
+
+                    {/* Makers that cook in bulk (catering) close orders days ahead — say so before the customer picks a start date */}
+                    {plan.vendorData?.orderCutoff?.daysBefore >= 2 && (
+                      <p className="text-[12px] font-semibold text-amber-700 mb-4">
+                        ⏰ {t("Orders close {{count}} days ahead at {{time}} · first delivery {{date}}", {
+                          count: plan.vendorData.orderCutoff.daysBefore,
+                          time: plan.vendorData.orderCutoff.time,
+                          date: plan.vendorData.earliestDeliveryDate ? new Date(`${plan.vendorData.earliestDeliveryDate}T12:00:00Z`).toLocaleDateString(getCurrentLanguage(), { weekday: "short", day: "numeric", month: "short", timeZone: "UTC" }) : ""
+                        })}
                       </p>
                     )}
 

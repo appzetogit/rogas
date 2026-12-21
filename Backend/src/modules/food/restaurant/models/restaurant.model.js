@@ -300,6 +300,15 @@ const restaurantSchema = new mongoose.Schema(
       default: 'restaurant',
       index: true,
     },
+    /**
+     * ACM-126 (Pantry Box) — how customers order from a pantry shop. Set by the admin per shop; the shop cannot change it.
+     * subscription: one bag on several days/slots in one order. ondemand: one delivery (one day, one slot) per order.
+     */
+    pantryOrderMode: {
+      type: String,
+      enum: ['ondemand', 'subscription'],
+      default: 'subscription',
+    },
     /** Kitchen Partner company (for home cooks without registered company) */
     kitchenPartnerId: {
       type: mongoose.Schema.Types.ObjectId,
@@ -367,6 +376,21 @@ const restaurantSchema = new mongoose.Schema(
     deliveryWeekdays: { type: [Number], default: [1, 2, 3, 4, 5] },
     /** The vendor may be part of customers' Smart Rotations (Gap AK). */
     rotationAvailable: { type: Boolean, default: true },
+    /**
+     * Order cutoff the vendor chose within its vendor type's limits (PRD §13.7, e.g. catering "2 days before, 18:00").
+     * Null fields = the type's default. A change only counts from `effectiveFrom` (24 h later); until then the stricter
+     * of `previous` and the new value applies, so no delivery that was already locked opens again.
+     */
+    orderCutoff: {
+      daysBefore: { type: Number, default: null, min: 0, max: 7 },
+      time: { type: String, default: '' },
+      effectiveFrom: { type: Date, default: null },
+      previous: { daysBefore: { type: Number, default: null }, time: { type: String, default: '' } },
+    },
+    /** Total portions the vendor can cook per day, all meals together (≤ the vendor type's maximum, PRD §13.6). Null = the maximum. */
+    dailyCapacity: { type: Number, default: null, min: 1 },
+    /** Delivery date (YYYY-MM-DD) the last evening digest was sent for — one digest per vendor per day. */
+    eveningDigestSentFor: { type: String, default: '' },
 
     /** Two-track home cook model (Gap AA). 1 = działalność nierejestrowana, 2 = Kitchen Partner / own company. */
     cookTrack: { type: Number, enum: [1, 2, null], default: null, index: true },

@@ -2,13 +2,14 @@ import { useEffect, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 import { Loader2, AlertTriangle, X } from 'lucide-react';
 import { dmbVendorAPI } from '../../../services/api/index';
+import { vendorTerm } from "../vendorTerms";
 
 /**
  * Vendor "Delete account". It first asks the server what still blocks deletion (live subscribers, orders still to be
  * delivered, pantry bags, unpaid balance, pending withdrawals) — real counts, so a brand-new kitchen is never blocked.
  * Only when nothing blocks does it offer the permanent delete.
  */
-export default function DeleteAccountDialog({ onClose, onDeleted }) {
+export default function DeleteAccountDialog({ vendorType, onClose, onDeleted }) {
   const { t } = useTranslation('vendor');
   const [step, setStep] = useState('checking'); // checking | blocked | confirm | deleting | error
   const [blockers, setBlockers] = useState([]);
@@ -83,7 +84,7 @@ export default function DeleteAccountDialog({ onClose, onDeleted }) {
 
         {step === 'confirm' && (
           <>
-            <p className="text-[13px] text-slate-700 mb-4">{t('Nothing is pending, so you can delete your account. Your kitchen, meals and plans will be removed permanently. This cannot be undone.')}</p>
+            <p className="text-[13px] text-slate-700 mb-4">{t(vendorTerm(vendorType, 'deleteNothingPending'))}</p>
             <div className="flex gap-2">
               <button type="button" onClick={onClose} className="flex-1 py-3 rounded-xl border border-slate-300 font-bold text-[13px]">{t('Cancel')}</button>
               <button type="button" onClick={remove} className="flex-1 py-3 rounded-xl bg-error text-white font-bold text-[13px]">{t('Delete my account')}</button>

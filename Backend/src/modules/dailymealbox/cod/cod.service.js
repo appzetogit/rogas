@@ -6,6 +6,7 @@ import { notify } from '../notifications/notify.js';
 import { msg } from '../../i18n/i18n.service.js';
 import { addDays, localToday, storageDateStr } from '../../../utils/platformTime.js';
 import { logger } from '../../../utils/logger.js';
+import { platformCurrencySync } from '../../payments/payments.settings.js';
 
 /**
  * Cash on delivery for subscriptions — "Pay per delivery" (PRD §8.6).
@@ -91,6 +92,25 @@ export const codOffer = async ({ userId, quote }) => {
     return { ...offer, available: true, code: null, message: '' };
 };
 
+/**
+ * Whether this customer may pay a single meal (Select order) of `total` in cash at the door (PRD §8.6:
+ * cod.allowed_for.select). Same rules as for subscriptions: city switch, verified phone, not blocked, no unpaid cash debt,
+ * within the per-delivery cash limit.
+ */
+export const codSelectOffer = async ({ userId, zoneId, total }) => {
+    const no = (code, message) => ({ available: false, code, message });
+    const s = await codSettings({ zoneId });
+    if (!s.enabled || s.select === false) return no('COD_DISABLED', 'Cash on delivery is not available for single meals in your area');
+    const user = userId ? await FoodUser.findById(userId).select('phone isVerified badDebt').lean() : null;
+    if (!user) return no('COD_UNAVAILABLE', 'Log in to pay in cash');
+    if (user.badDebt?.codBlocked) return no('COD_BLOCKED', 'Cash on delivery is not available on your account. Please pay online.');
+    if (!user.isVerified || !user.phone) return no('PHONE_NOT_VERIFIED', 'Verify your phone number to pay in cash at the door');
+    if ((user.badDebt?.codDebt || 0) > 0) return no('UNPAID_DEBT', 'You have an unpaid cash delivery. Please contact Customer Service.');
+    const max = Number(s.maxAmountPerDelivery) || 0;
+    if (max > 0 && Number(total) > max + 0.004) return no('COD_OVER_MAX', `Cash payment is limited to ${max.toFixed(2)} per delivery`);
+    return { available: true, code: null, message: '', amount: r2(total) };
+};
+
 // ─── Orders ─────────────────────────────────────────────────────────────────────────────────────────────
 
 /** Payment fields of a newly generated daily order of `sub` priced at `pricing`. */
@@ -173,7 +193,7 @@ const lockContext = async () => {
 const removeUnlockedOrders = async (sub, ctx) => {
     const { orderLockReason } = await import('../subscription/subscriptionManage.service.js');
     const lc = ctx || await lockContext();
-    const candidates = await DMBDailyOrder.find({ subscriptionId: sub._id, status: 'scheduled', deliveryDate: { $gt: localToday() } }).select('deliveryDate deliverySlot cod').lean();
+    const candidates = await DMBDailyOrder.find({ subscriptionId: sub._id, status: 'scheduled', deliveryDate: { $gt: localToday() } }).select('deliveryDate deliverySlot vendorId cod').lean();
     const ids = [];
     for (const o of candidates) if (!(await orderLockReason(o, lc))) ids.push(o._id);
     if (!ids.length) return 0;
@@ -195,11 +215,19 @@ export const codCancelEnd = async (sub) => {
     const lc = await lockContext();
     await removeUnlockedOrders(sub, lc);
     const today = localToday();
-    const open = await DMBDailyOrder.find({ subscriptionId: sub._id, status: { $in: COD_LIVE }, deliveryDate: { $gte: today } }).select('deliveryDate deliverySlot status').lean();
+    const open = await DMBDailyOrder.find({ subscriptionId: sub._id, status: { $in: COD_LIVE }, deliveryDate: { $gte: today } }).select('deliveryDate deliverySlot vendorId status').lean();
     let last = null;
     for (const o of open) {
         if (o.status !== 'scheduled' || await orderLockReason(o, lc)) {
             if (!last || new Date(o.deliveryDate) > last) last = new Date(o.deliveryDate);
+        }
+    }
+    // Orders are only created a day ahead, but a vendor type that locks earlier (catering: 2 days before) has already
+    // committed to the deliveries after that — they still go out.
+    const { deliveriesOn } = await import('../subscription/schedule.js');
+    for (let d = addDays(today, 2); d <= addDays(today, 7); d = addDays(d, 1)) {
+        for (const dv of deliveriesOn(sub, d, { slotDefs: lc.slots })) {
+            if (await orderLockReason({ deliveryDate: d, deliverySlot: dv.slot, vendorId: dv.vendorId }, lc) && (!last || d > last)) last = new Date(d);
         }
     }
     return last ? addDays(last, 1) : today;
@@ -363,7 +391,7 @@ export const codSwitchPlan = async (sub) => {
         days.push({ date: d, dvs });
         for (const dv of dvs) {
             const o = byKey.get(`${storageDateStr(d)}|${dv.slot}`);
-            if ((o && o.status !== 'scheduled') || await orderLockReason({ deliveryDate: d, deliverySlot: dv.slot }, lc)) lastLocked = d;
+            if ((o && o.status !== 'scheduled') || await orderLockReason({ deliveryDate: d, deliverySlot: dv.slot, vendorId: dv.vendorId }, lc)) lastLocked = d;
         }
     }
     let boundary = addDays(today, 1);
@@ -407,7 +435,7 @@ export const codSwitchPlan = async (sub) => {
         platformFee,
         lines: { food: r2(lines.food), foodVat: r2(lines.foodVat), delivery: r2(lines.delivery), deliveryVat: r2(lines.deliveryVat) },
         cashStill,
-        currency: sub.pricing?.currency || 'PLN'
+        currency: sub.pricing?.currency || platformCurrencySync()
     };
 };
 
@@ -433,7 +461,8 @@ export const startSwitchToOnline = async ({ userId, subscriptionId, expectedAmou
         import('../../payments/payments.service.js'), import('../../payments/payments.settings.js'), import('../../payments/payments.service.js')
     ]);
     const user = await FoodUser.findById(userId).select('name email phone countryCode').lean();
-    const ctx = await resolvePaymentContext({ zoneId: sub.zoneId, dialCode: user?.countryCode });
+    // A shop order is charged in the currency of its zone's city — the same rule its price screen uses, never the phone's country.
+    const ctx = await resolvePaymentContext({ zoneId: sub.zoneId });
     const available = await resolveProviders({ country: ctx.country, currency: ctx.currency });
     if (!available.length) throw new PaymentsError('No payment method is available for your region right now. Please contact support.', 503, 'NO_PROVIDER');
     if (provider && !available.includes(provider)) throw new PaymentsError('That payment method is not available', 400, 'PROVIDER_NOT_AVAILABLE');
@@ -666,7 +695,7 @@ export const remindCashOnTheWay = async (orderIds = []) => {
         await notify({
             to: 'customer', id: o.userId, event: 'cod_on_the_way',
             title: msg('Your meal is on the way'),
-            body: msg('Please have {{amount}} {{currency}} ready in cash for the driver.', { amount: r2(o.cod.amountDue).toFixed(2), currency: o.pricing?.currency || 'PLN' }),
+            body: msg('Please have {{amount}} {{currency}} ready in cash for the driver.', { amount: r2(o.cod.amountDue).toFixed(2), currency: o.pricing?.currency || platformCurrencySync() }),
             link: '/user/home', data: { orderId: String(o._id) }
         }).catch(() => {});
     }
@@ -682,6 +711,6 @@ export const codReceipts = async ({ userId, subscriptionId }) => {
         .sort({ deliveryDate: -1 }).select('orderId deliveryDate deliverySlot cod pricing.currency').lean();
     return orders.map((o) => ({
         _id: o._id, orderId: o.orderId, receiptNumber: `RCPT-${o.orderId}`, date: storageDateStr(o.deliveryDate), slot: o.deliverySlot,
-        amount: r2(o.cod.amountDue), currency: o.pricing?.currency || 'PLN', paidAt: o.cod.collectedAt
+        amount: r2(o.cod.amountDue), currency: o.pricing?.currency || platformCurrencySync(), paidAt: o.cod.collectedAt
     }));
 };

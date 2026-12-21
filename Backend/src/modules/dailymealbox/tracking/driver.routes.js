@@ -20,6 +20,8 @@ import { PICKUP_REASONS, PickupProblemError, reportPickupProblem, openBlockingIs
 const router = express.Router();
 
 /** Meal boxes in one order: every meal counts by its quantity (2 meals = 2 boxes); a pantry bag counts as one. */
+/** Pantry items in one bag (the driver app says "3 items" for a bag, "2 meal boxes" for meals). */
+const pantryItemsOf = (o) => (Array.isArray(o?.items) && o.items.length ? o.items.reduce((acc, i) => acc + (Number(i.quantity) || 1), 0) : 1);
 const mealBoxesOf = (o) => {
     const sum = Array.isArray(o?.meals) && o.meals.length ? o.meals.reduce((acc, m) => acc + (Number(m.quantity) || 1), 0) : 1;
     return o?.isFamilyBox ? Math.max(Number(o?.setCount) || 1, sum) : sum;
@@ -185,18 +187,31 @@ router.get('/slot-route', authMiddleware, requireRoles('DELIVERY_PARTNER'), asyn
         const { FoodDeliveryPartner } = await import('../../food/delivery/models/deliveryPartner.model.js');
         const driver = await FoodDeliveryPartner.findById(req.user.userId || req.user._id).lean();
         
-        // Ensure driver is allowed to work in the active slot
-        if (!driver || !driver.allowedShifts?.includes(targetSlot)) {
+        // Ensure driver is allowed to work in the active slot. A slot can be covered by another slot's driver shift
+        // (DeliverySlot.linkedShiftKey, e.g. "late_dinner" driven by the "dinner" shift).
+        const { shiftKeyOf } = await import('../delivery/driverAssignment.service.js');
+        const slotDef = timingSettings.slots.find((sl) => sl.key === targetSlot);
+        const shiftKey = slotDef ? shiftKeyOf(slotDef) : targetSlot;
+        if (!driver || !driver.allowedShifts?.includes(shiftKey)) {
+            const slotName = timingSettings[targetSlot]?.name || slotDef?.name || targetSlot;
+            const myShifts = (driver?.allowedShifts || []).map((k) => timingSettings.slots.find((sl) => sl.key === k)?.name || k);
+            // The slot that is running is still sent (name and window), so the app can say which slot it is instead of
+            // an empty preview; notOnShift tells it why there are no stops.
             return res.json({
                 success: true,
                 isSlotActive: false,
-                activeSlot: null,
-                slotWindow: null,
+                notOnShift: true,
+                activeSlot: targetSlot,
+                slotLabel: slotName,
+                slotWindow,
+                myShifts,
                 nextSlot: null,
                 nextSlotWindow: null,
                 stops: [],
                 totalOrders: 0,
-                message: `You are not assigned to the ${targetSlot} shift.`
+                message: myShifts.length
+                    ? `${slotName} is running now, but you are not on the ${slotName} shift. Your shifts: ${myShifts.join(', ')}.`
+                    : `${slotName} is running now, but you have no shifts yet. Ask your city manager to add you to a shift.`
             });
         }
 
@@ -251,8 +266,15 @@ router.get('/slot-route', authMiddleware, requireRoles('DELIVERY_PARTNER'), asyn
 
         const effectiveVendors = Array.from(effectiveVendorsSet);
 
-        // If driver has no vendors assigned for this slot, return early
-        if (effectiveVendors.length === 0) {
+        // Deliveries the zone x slot split (or an admin move) placed on THIS driver count too, whatever their vendor —
+        // that is how meals and pantry bags reach drivers in the zone/slot model (unless the driver is off this slot).
+        const placedOnMe = unavailability ? { meals: false, bags: false } : {
+            meals: await DMBDailyOrder.exists({ 'dispatch.deliveryPartnerId': driver._id, deliveryDate: { $gte: today, $lt: tomorrow }, deliverySlot: targetSlot, status: { $nin: ['delivered', 'skipped', 'failed'] } }),
+            bags: await PantryOrder.exists({ status: 'paid', dailyDeliveries: { $elemMatch: { driverId: driver._id, date: { $gte: today, $lt: tomorrow }, slot: targetSlot, status: { $nin: ['delivered', 'failed'] } } } })
+        };
+
+        // If driver has no vendors assigned for this slot and nothing placed on them, return early
+        if (effectiveVendors.length === 0 && !placedOnMe.meals && !placedOnMe.bags) {
             return res.json({
                 success: true,
                 isSlotActive,
@@ -263,13 +285,14 @@ router.get('/slot-route', authMiddleware, requireRoles('DELIVERY_PARTNER'), asyn
                 nextSlotWindow: null,
                 stops: [],
                 totalOrders: 0,
+                noVendors: true,
                 message: `No vendors assigned to you for ${targetSlot} today.`
             });
         }
 
         // ─── 3. Fetch DMBDailyOrders for the target slot ─────────────────────
         const orders = await DMBDailyOrder.find({
-            vendorId: { $in: effectiveVendors },
+            $or: [{ vendorId: { $in: effectiveVendors } }, ...(placedOnMe.meals ? [{ 'dispatch.deliveryPartnerId': driver._id }] : [])],
             deliveryDate: { $gte: today, $lt: tomorrow },
             deliverySlot: targetSlot,
             status: { $nin: ['delivered', 'skipped', 'failed'] }
@@ -283,7 +306,10 @@ router.get('/slot-route', authMiddleware, requireRoles('DELIVERY_PARTNER'), asyn
         const endOfDay = new Date(tomorrow.getTime() - 1);
 
         const pantryOrders = await PantryOrder.find({
-            vendorId: { $in: effectiveVendors },
+            $or: [
+                { vendorId: { $in: effectiveVendors } },
+                ...(placedOnMe.bags ? [{ 'dailyDeliveries.driverId': driver._id }] : [])
+            ],
             dailyDeliveries: {
                 $elemMatch: {
                     date: { $gte: startOfDay, $lte: endOfDay },
@@ -594,6 +620,9 @@ router.get('/my-route', authMiddleware, requireRoles('DELIVERY_PARTNER'), async 
                         deliveryPin: delivery.deliveryPin,
                         bundleId: delivery.bundleId || '',
                         driverId: delivery.driverId || null,
+                        customerNote: po.customerNote || '',
+                        items: po.items || [],
+                        itemCount: pantryItemsOf(po),
                         parentOrderId: po._id
                     });
                 }
@@ -613,6 +642,7 @@ router.get('/my-route', authMiddleware, requireRoles('DELIVERY_PARTNER'), async 
         }
 
         // Today's pickups together; when none is for today (a leftover), the newest one as before.
+        // (Food is only handed over on its delivery day: vendors cannot mark a later day ready, so no later pickup is collected early.)
         const todays = active.filter(a => a.batch.deliveryDate >= today && a.batch.deliveryDate < tomorrow);
         const chosen = (todays.length ? todays : [active[0]]).sort((x, y) => new Date(x.batch.createdAt) - new Date(y.batch.createdAt));
         const batch = chosen[0].batch;
@@ -628,6 +658,22 @@ router.get('/my-route', authMiddleware, requireRoles('DELIVERY_PARTNER'), async 
         };
 
         // Orders of each pickup, with pins and earnings.
+        // Door details (flat, floor, door code). Deliveries made before the order kept them read them from their subscription.
+        const { DMBSubscription: RouteSubs } = await import('../subscription/subscription.model.js');
+        const subIds = [...new Set(chosen.flatMap((e) => e.orders).filter((o) => !o.deliveryAddress?.additionalDetails && o.subscriptionId).map((o) => String(o.subscriptionId)))];
+        const subAddress = new Map((subIds.length ? await RouteSubs.find({ _id: { $in: subIds } }).select('deliveryAddress dayAddresses').lean() : [])
+            .map((sub) => [String(sub._id), sub]));
+        const doorDetailsOf = (order) => {
+            if (order.deliveryAddress?.additionalDetails) return order.deliveryAddress.additionalDetails;
+            const sub = subAddress.get(String(order.subscriptionId || ''));
+            if (!sub) return '';
+            const day = new Date(order.deliveryDate).getUTCDay();
+            const perDay = (sub.dayAddresses || []).map((d) => ({ day: d.day, address: d.address }));
+            const candidates = [perDay.find((d) => d.day === day)?.address, sub.deliveryAddress, ...perDay.map((d) => d.address)].filter(Boolean);
+            const match = candidates.find((a) => a?.street && a.street === order.deliveryAddress?.street) || null;
+            return match?.additionalDetails || '';
+        };
+
         for (const entry of chosen) {
             const batchOtpMap = new Map();
             const batchPin = (await import('../delivery/collectionBatch.model.js')).readCollectionPin(entry.batch);
@@ -640,6 +686,10 @@ router.get('/my-route', authMiddleware, requireRoles('DELIVERY_PARTNER'), async 
                 const orderObj = order.toObject ? order.toObject() : order;
                 orderObj.pin = batchOtpMap.get(orderObj._id.toString()) || '';
                 orderObj.boxCount = mealBoxesOf(orderObj);
+                // A bag: the address's door details, then the customer's own note for the shop and driver.
+                orderObj.deliveryInstructions = orderObj.type === 'pantry'
+                    ? [orderObj.deliveryAddress?.additionalDetails, orderObj.customerNote].map((s) => String(s || '').trim()).filter(Boolean).join(' · ')
+                    : doorDetailsOf(orderObj);
 
                 orderObj.riderEarning = await earningOf(orderObj);
 
@@ -674,7 +724,9 @@ router.get('/my-route', authMiddleware, requireRoles('DELIVERY_PARTNER'), async 
         const { listSlots: _listSlots, getSlotLabel: _getSlotLabel } = await import('../deliverySlot/deliverySlot.service.js');
         const slotType = _getSlotLabel(await _listSlots(), batch.deliverySlot);
         // Meal boxes the driver carries (a 2-meal order is 2 boxes), not the number of orders.
-        const totalMealBoxCount = ordersWithPins.reduce((sum, o) => sum + mealBoxesOf(o), 0);
+        // Meals are counted in boxes, pantry bags in items: two totals, so the driver never reads "meal boxes" for groceries.
+        const totalMealBoxCount = ordersWithPins.filter((o) => o.type !== 'pantry').reduce((sum, o) => sum + mealBoxesOf(o), 0);
+        const totalPantryItemCount = ordersWithPins.filter((o) => o.type === 'pantry').reduce((sum, o) => sum + (Number(o.itemCount) || 1), 0);
         const stopsCount = ordersWithPins.length;
 
         // Delivery timer: 3 hours countdown from the earliest collection (when vendor pickup is verified)
@@ -701,6 +753,8 @@ router.get('/my-route', authMiddleware, requireRoles('DELIVERY_PARTNER'), async 
             vendorId: order.vendorId?._id || order.vendorId,
             slot: order.deliverySlot,
             bundleId: order.bundleId || '',
+            isPantry: order.type === 'pantry',
+            itemCount: order.type === 'pantry' ? (Number(order.itemCount) || 1) : 0,
             ...extra
         });
 
@@ -720,6 +774,8 @@ router.get('/my-route', authMiddleware, requireRoles('DELIVERY_PARTNER'), async 
                 // The pickup is ONE stop for every order in the batch: all customers of this vendor and slot.
                 orderCount: entry.pickupLoad.length,
                 boxCount: entry.pickupLoad.reduce((sum, o) => sum + mealBoxesOf(o), 0),
+                isPantry: entry.pickupLoad.length > 0 && entry.pickupLoad.every((o) => o.type === 'pantry'),
+                itemCount: entry.pickupLoad.filter((o) => o.type === 'pantry').reduce((sum, o) => sum + (Number(o.itemCount) || 1), 0),
                 vendorLat: lat,
                 vendorLng: lng,
                 vendorId: entry.batch.vendorId?._id || entry.batch.vendorId,
@@ -759,6 +815,7 @@ router.get('/my-route', authMiddleware, requireRoles('DELIVERY_PARTNER'), async 
             vendorLocation,
             slotType,
             totalMealBoxCount,
+            totalPantryItemCount,
             stopsCount,
             deliveryDeadline,
             hubTasks

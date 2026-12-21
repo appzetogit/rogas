@@ -28,10 +28,12 @@ const LINE_LABELS = {
 };
 
 const fmtDate = (d) => (d ? new Date(`${d}T12:00:00Z`).toLocaleDateString(getCurrentLanguage(), { day: 'numeric', month: 'short', year: 'numeric' }) : '');
-const todayStr = () => {
-  const now = new Date();
-  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}-${String(now.getDate()).padStart(2, '0')}`;
-};
+const ymd = (d) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
+const todayStr = () => ymd(new Date());
+const plusDays = (n) => { const d = new Date(); d.setDate(d.getDate() + n); return ymd(d); };
+/** The coming Monday (never today). */
+const nextMondayStr = () => { const d = new Date(); d.setDate(d.getDate() + (((8 - d.getDay()) % 7) || 7)); return ymd(d); };
+const fmtLongDate = (d) => (d ? new Date(`${d}T12:00:00Z`).toLocaleDateString(getCurrentLanguage(), { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' }) : '');
 
 export default function VendorsTab({
   vendors,
@@ -551,23 +553,53 @@ export default function VendorsTab({
                       <p className="text-xs text-brand-muted">{t("This vendor does not deliver in any slot right now.")}</p>
                     )}
 
-                    <div className="max-w-xs mx-auto text-left pt-2">
-                      <label className="block text-[10px] font-bold text-brand-muted uppercase tracking-wider mb-1.5">
-                        <CalendarDays className="inline w-3.5 h-3.5 mr-1" />
-                        {t("Start date")}
-                      </label>
-                      <input
-                        type="date"
-                        min={todayStr()}
-                        value={startDate}
-                        onChange={(e) => {
-                          setStartDate(e.target.value);
-                          resetQuote();
-                        }}
-                        className="w-full px-3 py-2 bg-white border border-brand-divider rounded-lg text-sm text-brand-text focus:border-brand-primary outline-none"
-                      />
-                      <p className="text-[10px] text-brand-muted mt-1">{t("Leave empty to start as soon as possible.")}</p>
-                    </div>
+                    {/* Start date: quick choices or a specific day, with the chosen day spelled out. */}
+                    {(() => {
+                      const choices = [
+                        { key: 'asap', label: t("As soon as possible"), value: '' },
+                        { key: 'tomorrow', label: t("Tomorrow"), value: plusDays(1) },
+                        { key: 'monday', label: t("Next Monday"), value: nextMondayStr() },
+                      ];
+                      const picked = choices.find((c) => c.value === startDate);
+                      const pickDate = (value) => { setStartDate(value); resetQuote(); };
+                      return (
+                        <div className="max-w-xl mx-auto mt-8 bg-white border-2 border-brand-divider rounded-xl p-5 text-left">
+                          <div className="flex items-center gap-2 mb-3">
+                            <CalendarDays className="w-4 h-4 text-brand-primary" />
+                            <h4 className="text-sm font-bold text-brand-text">{t("Start date")}</h4>
+                          </div>
+                          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                            {choices.map((c) => (
+                              <button
+                                key={c.key}
+                                type="button"
+                                onClick={() => pickDate(c.value)}
+                                className={`px-3 py-2.5 rounded-lg border-2 text-xs font-bold transition-all ${picked?.key === c.key ? 'border-brand-primary bg-brand-primary-light/10 text-brand-primary' : 'border-brand-divider text-brand-muted hover:border-brand-primary/50'}`}
+                              >
+                                {c.label}
+                              </button>
+                            ))}
+                            <label className={`relative px-3 py-2.5 rounded-lg border-2 text-xs font-bold text-center cursor-pointer transition-all ${startDate && !picked ? 'border-brand-primary bg-brand-primary-light/10 text-brand-primary' : 'border-brand-divider text-brand-muted hover:border-brand-primary/50'}`}>
+                              {t("Pick a date")}
+                              <input
+                                type="date"
+                                min={todayStr()}
+                                value={startDate}
+                                onChange={(e) => pickDate(e.target.value)}
+                                onClick={(e) => e.currentTarget.showPicker?.()}
+                                className="absolute inset-0 opacity-0 cursor-pointer"
+                                aria-label={t("Pick a date")}
+                              />
+                            </label>
+                          </div>
+                          <p className="mt-3 text-xs text-brand-muted">
+                            {startDate
+                              ? t("Plans start on {{date}}, or the first delivery day after it.", { date: fmtLongDate(startDate) })
+                              : t("Plans start on the first day the vendor can deliver.")}
+                          </p>
+                        </div>
+                      );
+                    })()}
                   </div>
                 )}
 

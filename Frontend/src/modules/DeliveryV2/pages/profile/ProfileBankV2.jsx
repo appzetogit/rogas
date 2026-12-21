@@ -32,7 +32,9 @@ const FIELD_CONFIG = {
       typingPattern: /[^a-zA-Z0-9]/g,
       formatRegex: /^[A-Z]{4}0[A-Z0-9]{6}$/,
       errorMsg: "Enter a valid IFSC code (e.g. SBIN0001234)",
-      transform: (v) => v.toUpperCase()
+      transform: (v) => v.toUpperCase(),
+      // Indian bank accounts only: drivers elsewhere (e.g. a Polish IBAN) have none, so it may stay empty.
+      optional: true
    },
    bankName: {
       maxLength: 50,
@@ -60,6 +62,7 @@ const FIELD_CONFIG = {
 const FIELDS = [
    { label: tKey("Account Holder"), key: "accountHolderName" },
    { label: tKey("Account Number"), key: "accountNumber" },
+   { label: tKey("IFSC Code"), key: "ifscCode" },
    { label: tKey("Bank Name"), key: "bankName" }
 ];
 

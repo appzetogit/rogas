@@ -150,7 +150,7 @@ const getRestaurantContext = async (restaurantId) => {
     }
 
     const restaurant = await FoodRestaurant.findById(restaurantId)
-        .select('pureVegRestaurant')
+        .select('pureVegRestaurant vendorType')
         .lean();
     if (!restaurant?._id) {
         throw new ValidationError('Restaurant not found');
@@ -158,7 +158,8 @@ const getRestaurantContext = async (restaurantId) => {
 
     return {
         restaurantId: new mongoose.Types.ObjectId(String(restaurantId)),
-        pureVegRestaurant: restaurant.pureVegRestaurant === true
+        pureVegRestaurant: restaurant.pureVegRestaurant === true,
+        vendorType: restaurant.vendorType || ''
     };
 };
 
@@ -263,6 +264,8 @@ export async function createRestaurantFood(restaurantId, body = {}) {
 
     const description = toStr(body.description);
     const image = await ensureCloudinaryImageUrl(body.image || body.imageUrl || body.photoUrl || body.photo);
+    // Pantry customers choose items from the photo, so a pantry shop's item must have one.
+    if (context.vendorType === 'pantry_shop' && !toStr(image)) throw new ValidationError('A photo of the item is required');
     const isAvailable = body.isAvailable !== false;
     const foodType = normalizeFoodType(body.foodType);
     const preparationTime = toStr(body.preparationTime);
@@ -325,7 +328,10 @@ export async function updateRestaurantFood(restaurantId, foodId, body = {}) {
         update.name = name;
     }
     if (body.description !== undefined) update.description = toStr(body.description);
-    if (body.image !== undefined) update.image = toStr(body.image);
+    if (body.image !== undefined) {
+        update.image = toStr(body.image);
+        if (context.vendorType === 'pantry_shop' && !update.image) throw new ValidationError('A photo of the item is required');
+    }
     if (body.priceOnOtherPlatforms !== undefined) update.priceOnOtherPlatforms = body.priceOnOtherPlatforms ? Number(body.priceOnOtherPlatforms) : null;
     if (body.otherPlatformGst !== undefined) {
         update.otherPlatformGst = body.otherPlatformGst !== null && body.otherPlatformGst !== ''
@@ -423,6 +429,7 @@ export async function bulkCreateFood(restaurantId, items = []) {
 
             const { price: finalPrice, variants: finalVariants } = getCreateFoodPricing(item);
             const imageUrl = await ensureCloudinaryImageUrl(item.image || item.imageUrl || item.photoUrl || item.photo);
+            if (context.vendorType === 'pantry_shop' && !toStr(imageUrl)) throw new Error('A photo of the item is required');
 
             processedItems.push({
                 restaurantId,

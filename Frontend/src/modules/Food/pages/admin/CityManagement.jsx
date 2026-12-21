@@ -28,6 +28,7 @@ import {
 } from "lucide-react";
 import { useNavigate } from "react-router-dom";
 import { adminClient } from "@food/api/axios";
+import { platformCurrency } from "@/shared/payments/money";
 
 const STATUS_CONFIG = {
   active: {
@@ -65,11 +66,10 @@ const CHECKLIST_ITEMS = [
 ];
 
 const VAT_FIELDS = [
-  { key: "foodRestaurant", label: "Restaurant Food (%)", placeholder: "e.g. 5.0" },
+  { key: "foodRestaurant", label: "Meals (%)", placeholder: "e.g. 5.0" },
   { key: "foodBasic",      label: "Basic / Grocery Food (%)", placeholder: "e.g. 0.0" },
   { key: "delivery",       label: "Delivery Fee (%)", placeholder: "e.g. 18.0" },
   { key: "service",        label: "Service / Platform Fee (%)", placeholder: "e.g. 18.0" },
-  { key: "tips",           label: "Driver Tips (%)", placeholder: "e.g. 0.0" },
 ];
 
 const EMPTY_VAT = {
@@ -85,7 +85,7 @@ function CityFormModal({ initial, onSave, onCancel }) {
   const [form, setForm] = useState({
     name: "",
     country: "",
-    currency: "PLN",
+    currency: "", // empty = the country's own currency, chosen by the server
     defaultLanguage: "en",
     status: "planned",
     enabledLanguages: ["en"],
@@ -202,13 +202,22 @@ function CityFormModal({ initial, onSave, onCancel }) {
                     onChange={(e) => set("currency", e.target.value)}
                     className="w-full px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-slate-900 text-sm font-semibold focus:bg-white focus:outline-none focus:ring-2 focus:ring-emerald-500/20 focus:border-[#00604c] transition cursor-pointer"
                   >
+                    <option value="">Automatic — the country's currency</option>
                     <option value="PLN">PLN — Polish Złoty (zł)</option>
                     <option value="EUR">EUR — Euro (€)</option>
                     <option value="USD">USD — US Dollar ($)</option>
                     <option value="GBP">GBP — British Pound (£)</option>
                     <option value="INR">INR — Indian Rupee (₹)</option>
                     <option value="AED">AED — UAE Dirham</option>
+                    <option value="CZK">CZK — Czech Koruna (Kč)</option>
+                    <option value="HUF">HUF — Hungarian Forint (Ft)</option>
+                    <option value="RON">RON — Romanian Leu (lei)</option>
+                    <option value="SEK">SEK — Swedish Krona (kr)</option>
+                    <option value="DKK">DKK — Danish Krone (kr)</option>
+                    <option value="CHF">CHF — Swiss Franc</option>
+                    <option value="UAH">UAH — Ukrainian Hryvnia (₴)</option>
                   </select>
+                  <p className="text-[11px] text-slate-500 mt-1">Every price, fee and payment in this city's zones uses this currency — customer, vendor, driver and admin screens. It is fixed once the city has vendors or orders (amounts are not converted).</p>
                 </div>
 
                 <div>
@@ -454,6 +463,80 @@ function ChecklistModal({ city, checklist, onClose, onRefresh }) {
   );
 }
 
+/**
+ * Zones that belong to no city — leftovers of the old Zone Setup. They count nowhere (no currency, VAT, charges, drivers,
+ * and addresses inside them are not detected), so each one is attached to a city (it must lie inside that city's boundary
+ * and not overlap its sub-zones) or deleted. Hidden when there are none.
+ */
+function UnassignedZonesPanel({ cities, onChanged }) {
+  const [zones, setZones] = useState([]);
+  const [target, setTarget] = useState({});
+  const [busy, setBusy] = useState("");
+  const [error, setError] = useState("");
+
+  const load = useCallback(async () => {
+    try {
+      const res = await adminClient.get("/food/admin/zones", { params: { unassigned: true, limit: 1000 } });
+      setZones(res?.data?.data?.zones || []);
+    } catch {
+      setZones([]);
+    }
+  }, []);
+  useEffect(() => { load(); }, [load]);
+  if (!zones.length) return null;
+
+  const attach = async (zone) => {
+    const city = cities.find((c) => String(c._id) === String(target[zone._id]));
+    if (!city) { setError("Choose the city to add this zone to."); return; }
+    setBusy(zone._id); setError("");
+    try {
+      await adminClient.patch(`/food/admin/cities/${city._id}`, { zoneIds: [...(city.zoneIds || []).map(String), String(zone._id)] });
+      await load();
+      await onChanged();
+    } catch (e) {
+      setError(e?.response?.data?.message || "Could not add the zone to the city.");
+    } finally { setBusy(""); }
+  };
+  const remove = async (zone) => {
+    if (!window.confirm(`Delete the zone "${zone.name}"? Vendors, drivers or addresses still set to it must be moved to a sub-zone.`)) return;
+    setBusy(zone._id); setError("");
+    try {
+      await adminClient.delete(`/food/admin/zones/${zone._id}`);
+      await load();
+    } catch (e) {
+      setError(e?.response?.data?.message || "Could not delete the zone.");
+    } finally { setBusy(""); }
+  };
+
+  return (
+    <div className="bg-amber-50 rounded-3xl border border-amber-300 p-5">
+      <h3 className="text-sm font-black text-amber-900">Zones outside any city ({zones.length})</h3>
+      <p className="text-xs text-amber-800 mt-1 mb-3">
+        These zones were made with the old Zone Setup. A zone that belongs to no city is not used anywhere — no currency, VAT,
+        charges or drivers, and customer and vendor addresses inside it are not detected. Add each one to its city (it must lie
+        inside the city boundary and not overlap other sub-zones), or delete it. New zones are drawn on a city's map.
+      </p>
+      {error && <p className="text-xs font-bold text-red-700 mb-2">{error}</p>}
+      <div className="space-y-2">
+        {zones.map((z) => (
+          <div key={z._id} className="bg-white rounded-2xl border border-amber-200 px-3 py-2 flex flex-wrap items-center gap-3 text-sm">
+            <div className="flex-1 min-w-[180px]">
+              <p className="font-bold text-slate-800">{z.name || z.zoneName}</p>
+              <p className="text-xs text-slate-500">{z.country || "—"} · {(z.coordinates || []).length} corners · {z.isActive === false ? "inactive" : "active"}</p>
+            </div>
+            <select value={target[z._id] || ""} onChange={(e) => setTarget((t) => ({ ...t, [z._id]: e.target.value }))} className="border border-slate-200 rounded-xl px-2 py-1.5 text-xs bg-white">
+              <option value="">Add to city…</option>
+              {cities.map((c) => <option key={c._id} value={c._id}>{c.name}</option>)}
+            </select>
+            <button type="button" disabled={busy === z._id} onClick={() => attach(z)} className="px-3 py-1.5 rounded-xl bg-[#00604c] text-white text-xs font-bold disabled:opacity-50">Add</button>
+            <button type="button" disabled={busy === z._id} onClick={() => remove(z)} className="px-3 py-1.5 rounded-xl border border-red-200 text-red-700 text-xs font-bold disabled:opacity-50">Delete</button>
+          </div>
+        ))}
+      </div>
+    </div>
+  );
+}
+
 export default function CityManagement() {
   const navigate = useNavigate();
   const [cities, setCities] = useState([]);
@@ -562,6 +645,8 @@ export default function CityManagement() {
       )}
 
       <div className="max-w-7xl mx-auto space-y-6">
+        <UnassignedZonesPanel cities={cities} onChanged={load} />
+
         {/* Main Header Card */}
         <div className="bg-white rounded-3xl border border-slate-200/80 p-6 lg:p-7 shadow-xs">
           <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-5">
@@ -636,7 +721,7 @@ export default function CityManagement() {
               </span>
               <div className="flex items-baseline gap-2">
                 <span className="text-2xl font-black text-[#00604c]">
-                  {cities[0]?.currency || "PLN"}
+                  {cities[0]?.currency || platformCurrency()}
                 </span>
                 <span className="text-xs font-bold text-slate-400">Active market</span>
               </div>
@@ -801,7 +886,7 @@ export default function CityManagement() {
                               <Banknote className="w-3 h-3 text-slate-400" /> Currency
                             </span>
                             <span className="font-black text-sm text-slate-900">
-                              {city.currency || "PLN"}
+                              {city.currency || "—"}
                             </span>
                           </div>
 
@@ -957,16 +1042,6 @@ export default function CityManagement() {
                 Related Admin Controls
               </h4>
               <div className="space-y-2">
-                <button
-                  onClick={() => navigate("/admin/food/zone-setup")}
-                  className="w-full p-3 rounded-2xl bg-slate-50 hover:bg-slate-100 border border-slate-100 text-left flex items-center justify-between text-xs font-bold text-slate-700 transition cursor-pointer"
-                >
-                  <span className="flex items-center gap-2">
-                    <Layers className="w-4 h-4 text-[#00604c]" /> All Zone Definitions
-                  </span>
-                  <ChevronRight className="w-4 h-4 text-slate-400" />
-                </button>
-
                 <button
                   onClick={() => navigate("/admin/food/zone-ranking")}
                   className="w-full p-3 rounded-2xl bg-slate-50 hover:bg-slate-100 border border-slate-100 text-left flex items-center justify-between text-xs font-bold text-slate-700 transition cursor-pointer"

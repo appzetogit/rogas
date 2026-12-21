@@ -4,6 +4,7 @@ import { ArrowLeft, Loader2 } from "lucide-react"
 import { publicAPI } from "@food/api"
 import useDeliveryBackNavigation from "../hooks/useDeliveryBackNavigation"
 import { useTranslation } from "react-i18next";
+import { fetchLegalDocument } from "../../../shared/legal/legalDocument"
 
 export default function PrivacyPolicyV2() {
   const { t } = useTranslation("driver");
@@ -15,6 +16,12 @@ export default function PrivacyPolicyV2() {
   useEffect(() => {
     const fetchPrivacy = async () => {
       try {
+        // The published Privacy Policy (the versioned text drivers accept); older page text until it exists.
+        const doc = await fetchLegalDocument("privacy")
+        if (doc) {
+          setContent(doc.html)
+          return
+        }
         let response = await publicAPI.getPrivacy("privacy_delivery")
         // Fallback to general privacy if specific delivery privacy is not set
         if (!response.data.success || !response.data.data?.content) {

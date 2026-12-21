@@ -109,9 +109,9 @@ function RatesTab({ lookups, notify }) {
       <div className="rounded-xl border border-slate-200 bg-slate-50 px-4 py-3 text-sm text-slate-600">
         A delivery pays the most specific active rate: <b>zone + slot</b>, then <b>zone</b>, then <b>slot</b>, then the <b>base</b> rate (no zone, no slot).
         A newer start date replaces an older one from that day.{' '}
-        {data?.feeSettingsRate != null
-          ? <>Where no rate matches, the Fee Settings value ({data.feeSettingsRate}) is used.</>
-          : <b className="text-red-600">No base rate and no Fee Settings value: deliveries cannot be paid until you add a base rate.</b>}
+        {(data?.rates || []).some((r) => !r.cityId && !r.zoneId && !r.slotKey && r.isActive)
+          ? <>The <b>base</b> rate pays every delivery no other rate covers.</>
+          : <b className="text-red-600">There is no active base rate: add one (no city, zone or slot) so every delivery is paid.</b>}
       </div>
       <div className="flex justify-end">
         <button type="button" onClick={() => setEditing({ ratePln: '', hubStopRate: '', effectiveFrom: todayStr(), isActive: true })} className="inline-flex items-center gap-1.5 px-3 py-2 rounded-xl bg-indigo-600 text-white text-sm font-bold"><Plus size={14} /> Add rate</button>

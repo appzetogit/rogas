@@ -5,6 +5,7 @@ import { CheckCheck, Truck, Inbox, Tag, Soup, CheckCircle, Receipt, Microwave, C
 import useDeliverySlots, { pickCurrentSlot } from '../../../shared/hooks/useDeliverySlots';
 import { Trans, useTranslation } from "react-i18next";
 import { tKey } from "../../../shared/i18n";
+import { platformDateStr, platformNowMinutes } from "../../../shared/platform/platformTime";
 
 
 const STATUS_CONFIG = {
@@ -90,9 +91,7 @@ export default function OrdersManager({ orders: legacyOrders, onUpdateOrderStatu
   const loadDailyOrders = async (dateLabel = 'today', { silent = false } = {}) => {
     if (!silent) setLoading(true);
     try {
-      const dateParam = dateLabel === 'tomorrow'
-        ? new Date(Date.now() + 86400000).toISOString().split('T')[0]
-        : new Date().toISOString().split('T')[0];
+      const dateParam = platformDateStr(dateLabel === 'tomorrow' ? 1 : 0);
 
       const res = await dmbVendorAPI.getDailyOrders({ date: dateParam });
       if (res.data?.success) {
@@ -114,7 +113,7 @@ export default function OrdersManager({ orders: legacyOrders, onUpdateOrderStatu
   const [dispatch, setDispatch] = useState({});
   const loadDispatch = async () => {
     try {
-      const dateParam = activeDate === 'tomorrow' ? new Date(Date.now() + 86400000).toISOString().split('T')[0] : new Date().toISOString().split('T')[0];
+      const dateParam = platformDateStr(activeDate === 'tomorrow' ? 1 : 0);
       const res = await dmbVendorAPI.getDispatchStatus(dateParam);
       setDispatch(Object.fromEntries((res.data?.slots || []).map((x) => [x.slot, x])));
     } catch { /* keep the last known state */ }
@@ -129,8 +128,8 @@ export default function OrdersManager({ orders: legacyOrders, onUpdateOrderStatu
     const handleStatusUpdate = (e) => {
       const detail = e?.detail || {};
       // Determine which date label ('today' or 'tomorrow') the changed order belongs to
-      const todayStr = new Date().toISOString().split('T')[0];
-      const tomorrowStr = new Date(Date.now() + 86400000).toISOString().split('T')[0];
+      const todayStr = platformDateStr(0);
+      const tomorrowStr = platformDateStr(1);
       let orderDateLabel = null;
       if (detail.deliveryDate) {
         const orderDate = new Date(detail.deliveryDate).toISOString().split('T')[0];
@@ -161,11 +160,12 @@ export default function OrdersManager({ orders: legacyOrders, onUpdateOrderStatu
     return (start !== null && end !== null) ? { start, end } : null;
   };
 
-  const isWithinPrepWindow = (slot, date = now) => {
+  // Slot windows are wall-clock times in the platform's time zone, not the device's. `now` only re-renders it every minute.
+  const isWithinPrepWindow = (slot) => {
     if (timingConfig?.bypassPrepTimingRestrictions) return true;
     const win = getWindowForSlot(slot);
     if (!win) return true; // no config → always allowed
-    const cur = date.getHours() * 60 + date.getMinutes();
+    const cur = platformNowMinutes();
     return cur >= win.start && cur <= win.end;
   };
 
@@ -211,9 +211,7 @@ export default function OrdersManager({ orders: legacyOrders, onUpdateOrderStatu
     }
     try {
       setMarkingAllReady(true);
-      const dateParam = activeDate === 'tomorrow'
-        ? new Date(Date.now() + 86400000).toISOString().split('T')[0]
-        : new Date().toISOString().split('T')[0];
+      const dateParam = platformDateStr(activeDate === 'tomorrow' ? 1 : 0);
 
       await dmbVendorAPI.markAllDailyOrdersReady(dateParam, activeSlot);
       setDailyOrders(prev =>
@@ -244,9 +242,7 @@ export default function OrdersManager({ orders: legacyOrders, onUpdateOrderStatu
   const handleRequestDeliveryPartner = async () => {
     try {
       setIsRequestingDelivery(true);
-      const dateParam = activeDate === 'tomorrow'
-        ? new Date(Date.now() + 86400000).toISOString().split('T')[0]
-        : new Date().toISOString().split('T')[0];
+      const dateParam = platformDateStr(activeDate === 'tomorrow' ? 1 : 0);
 
       const res = await dmbVendorAPI.resendBatch(dateParam, activeSlot);
       if (res.data?.success) {
@@ -272,6 +268,9 @@ export default function OrdersManager({ orders: legacyOrders, onUpdateOrderStatu
   const preparingCount = filteredOrders.filter(o => o.status === 'preparing').length;
   const readyCount = filteredOrders.filter(o => o.status === 'ready').length;
   const pendingCount = filteredOrders.filter(o => ['scheduled', 'preparing'].includes(o.status)).length;
+  // Food is prepared and handed over on its delivery day only; tomorrow's list is for planning.
+  const isDeliveryDay = activeDate === 'today';
+  const slotPin = dispatch[activeSlot]?.pin || '';
 
   return (
     <div className="flex-grow pt-4 pb-[99px] md:pb-6 font-sans px-4 select-none max-w-7xl mx-auto w-full text-left">
@@ -395,8 +394,15 @@ export default function OrdersManager({ orders: legacyOrders, onUpdateOrderStatu
             </div>
           </div>
 
+          {!isDeliveryDay && filteredOrders.length > 0 && (
+            <div className="flex items-center gap-2 px-3.5 py-2.5 rounded-xl text-[12px] font-semibold border bg-slate-50 border-slate-200 text-slate-600">
+              <Clock className="w-4 h-4 shrink-0" />
+              <span>{t("For planning only: these orders can be prepared and handed over on their delivery day.")}</span>
+            </div>
+          )}
+
           {/* Batch: Mark All Ready */}
-          {pendingCount > 0 && (
+          {isDeliveryDay && pendingCount > 0 && (
             <button
               onClick={handleMarkAllReady}
               disabled={markingAllReady}
@@ -409,14 +415,20 @@ export default function OrdersManager({ orders: legacyOrders, onUpdateOrderStatu
 
           {/* Collection Status */}
           {pendingCount === 0 && readyCount > 0 && (
-            <div className="w-full bg-[#1F7A63]/10 border border-[#1F7A63]/20 text-[#1F7A63] py-3.5 px-4 rounded-2xl font-bold text-[13px] flex items-center justify-center gap-2.5 shadow-sm animate-fadeIn">
-              <Truck className="text-[18px] animate-pulse" />
-              <span>{t("Collection PIN Generated — Waiting for Delivery Partner")}</span>
+            <div className="w-full bg-[#1F7A63]/10 border border-[#1F7A63]/20 text-[#1F7A63] py-3.5 px-4 rounded-2xl font-bold text-[13px] flex flex-col items-center justify-center gap-1.5 shadow-sm animate-fadeIn">
+              {slotPin ? (
+                <>
+                  <span className="text-[11px] uppercase tracking-wider">{t("{{slot}} pickup — show this PIN to the driver", { slot: slotName(activeSlot) })}</span>
+                  <span className="text-[34px] font-black tracking-[0.3em] text-on-surface">{slotPin}</span>
+                </>
+              ) : (
+                <span className="flex items-center gap-2.5"><Truck className="text-[18px] animate-pulse" />{t("Collection PIN Generated — Waiting for Delivery Partner")}</span>
+              )}
             </div>
           )}
 
           {/* Resend: only while no delivery partner has accepted this slot's pickup */}
-          {pendingCount === 0 && (dispatch[activeSlot] ? dispatch[activeSlot].canResend : filteredOrders.some((o) => o.status === 'ready' && !o.dispatch?.deliveryPartner)) && (
+          {isDeliveryDay && pendingCount === 0 && (dispatch[activeSlot] ? dispatch[activeSlot].canResend : filteredOrders.some((o) => o.status === 'ready' && !o.dispatch?.deliveryPartner)) && (
             <button
               onClick={handleRequestDeliveryPartner}
               disabled={isRequestingDelivery}
@@ -449,11 +461,11 @@ export default function OrdersManager({ orders: legacyOrders, onUpdateOrderStatu
             <div className="grid grid-cols-1 md:grid-cols-2 lg:grid-cols-3 gap-4 space-y-0">
               {filteredOrders.map(order => {
                 const sc = STATUS_CONFIG[order.status] || STATUS_CONFIG.scheduled;
-                const mealName = order.meals?.[0]?.mealPlanName || order.meals?.[0]?.name || 'Meal';
+                const mealName = order.meals?.[0]?.mealPlanName || order.meals?.[0]?.name || t('Meal');
                 const extraMeals = (order.meals?.length || 1) - 1;
                 const needsAck = Boolean(order.specialInstructions) && !order.specialInstructionsAckAt;
-                const canPrepare = order.status === 'scheduled' && !needsAck;
-                const canReady = order.status === 'preparing' && !needsAck;
+                const canPrepare = isDeliveryDay && order.status === 'scheduled' && !needsAck;
+                const canReady = isDeliveryDay && order.status === 'preparing' && !needsAck;
 
                 return (
                   <div
@@ -473,6 +485,11 @@ export default function OrdersManager({ orders: legacyOrders, onUpdateOrderStatu
                           </h3>
                           {order.meals?.[0]?.mealPlanName && order.meals?.[0]?.name && order.meals[0].name !== order.meals[0].mealPlanName && (
                             <p className="text-[11px] text-[#1F7A63] font-medium mt-0.5">🍽️ {order.meals[0].name}</p>
+                          )}
+                          {order.meals?.[0] && order.meals[0].dishSet === false && (
+                            <button type="button" onClick={() => navigate('/vendor/menu')} className="text-[11px] text-amber-700 font-semibold mt-0.5 underline underline-offset-2">
+                              {t("Dish of the day not set — open menu")}
+                            </button>
                           )}
                           <p className="text-[12px] text-slate-500 font-medium mt-0.5">
                             👤 {order.customer?.name || ''}

@@ -86,7 +86,7 @@ export default function DeliveryWelcome() {
     {
       icon: "dashboard",
       title: t("Earnings dashboard"),
-      description: t("Real-time tracking of bonuses, tips, and daily goals."),
+      description: t("Real-time tracking of bonuses and daily goals."),
     },
   ];
 
@@ -232,6 +232,16 @@ export default function DeliveryWelcome() {
             onMouseLeave={(e) => (e.currentTarget.style.transform = "scale(1)")}
           >
             {t("Join as Delivery Partner")}
+          </button>
+          {/* Existing partners sign in on the same phone + code page. */}
+          <button
+            onClick={() => navigate("/food/delivery/login")}
+            style={{
+              width: "100%", height: "44px", background: "transparent", color: COLORS.primary, fontSize: "15px",
+              fontWeight: 600, borderRadius: "12px", border: `1px solid ${COLORS.primary}`, cursor: "pointer", fontFamily: "inherit",
+            }}
+          >
+            {t("Already a delivery partner? Log in")}
           </button>
         </section>
 

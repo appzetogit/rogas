@@ -4,6 +4,7 @@ import { ArrowLeft } from "lucide-react";
 import { deliveryAPI } from "@food/api";
 import { toast } from "sonner";
 import { openCamera } from "@food/utils/imageUploadUtils";
+import { getDeviceFcmToken } from "@food/utils/firebaseMessaging";
 import useDeliveryBackNavigation from "../../hooks/useDeliveryBackNavigation";
 import { useTranslation } from "react-i18next";
 import { tKey } from "../../../../shared/i18n";
@@ -594,27 +595,8 @@ export default function SignupStep2() {
     formData.append("vehicleRegistrationUrl", documents.vehicleRegistrationUrl);
     formData.append("vehicleInsuranceUrl", documents.vehicleInsuranceUrl);
 
-    let fcmToken = null;
-    let platform = "web";
-    try {
-      if (typeof window !== "undefined") {
-        if (window.flutter_inappwebview) {
-          platform = "mobile";
-          const handlerNames = ["getFcmToken", "getFCMToken", "getPushToken", "getFirebaseToken"];
-          for (const handlerName of handlerNames) {
-            try {
-              const t = await window.flutter_inappwebview.callHandler(handlerName, { module: "delivery" });
-              if (t && typeof t === "string" && t.length > 20) {
-                fcmToken = t.trim();
-                break;
-              }
-            } catch (e) {}
-          }
-        } else {
-          fcmToken = localStorage.getItem("fcm_web_registered_token_delivery") || null;
-        }
-      }
-    } catch (e) {}
+    // Saved on the new partner so the approval / rejection push reaches this device.
+    const { token: fcmToken, platform } = await getDeviceFcmToken("delivery");
 
     if (fcmToken) {
       formData.append("fcmToken", fcmToken);
@@ -649,7 +631,7 @@ export default function SignupStep2() {
   return (
     <>
       <link href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,100..1000;1,9..40,100..1000&display=swap" rel="stylesheet" />
-      <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&display=swap" rel="stylesheet" />
+      <link href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&display=block" rel="stylesheet" />
 
       <div style={{
         fontFamily: "'DM Sans', sans-serif",

@@ -4,6 +4,7 @@ import { dmbDeliveryAPI, dmbExtraDriverAPI } from '@food/api';
 import { toast } from 'sonner';
 import useDeliveryBackNavigation from '../hooks/useDeliveryBackNavigation';
 import { useTranslation } from 'react-i18next';
+import { confirmDialog } from '../../../shared/components/confirmDialog';
 
 const STATUS_STYLE = {
   scheduled: { dot: 'bg-gray-300', text: 'text-gray-600', bg: 'bg-gray-50' },
@@ -50,7 +51,7 @@ export const ShiftsV2 = () => {
 
   // GAP Z: a confirmed shift can be released until 2 hours before it starts; later the driver must call support.
   const handleUnconfirm = async (shift) => {
-    if (!window.confirm(t('Release this shift? Dispatch will look for another driver.'))) return;
+    if (!(await confirmDialog({ message: t('Release this shift? Dispatch will look for another driver.'), confirmLabel: t('Release shift'), cancelLabel: t('Keep shift'), danger: true }))) return;
     try {
       setConfirmingId(shift._id);
       await dmbExtraDriverAPI.unconfirmShift(shift._id);

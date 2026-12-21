@@ -19,7 +19,7 @@ export default function SupportTickets() {
   }, [tickets])
 
   const getUserLabel = (ticket) => {
-    if (ticket.source === "restaurant") return "Restaurant Panel"
+    if (ticket.source === "restaurant") return "Vendor Panel"
     const user = ticket.user || {}
     const name = user.name || ticket.userName || ""
     const phone = user.phone || ticket.userPhone || ""
@@ -138,7 +138,7 @@ export default function SupportTickets() {
                   <th className="px-4 py-3">Id</th>
                   <th className="px-4 py-3">Source</th>
                   <th className="px-4 py-3">User</th>
-                  <th className="px-4 py-3">Restaurant</th>
+                  <th className="px-4 py-3">Vendor</th>
                   <th className="px-4 py-3">Type/Category</th>
                   <th className="px-4 py-3">Issue</th>
                   <th className="px-4 py-3">Status</th>

@@ -4,6 +4,7 @@ import { useNavigate } from 'react-router-dom';
 import { useTranslation } from 'react-i18next';
 import { toast } from 'sonner';
 import { dmbVendorAPI } from '../../../services/api';
+import { vendorTerm } from "../vendorTerms";
 
 // JS weekdays (0 = Sunday), shown Monday first.
 const WEEK = [1, 2, 3, 4, 5, 6, 0];
@@ -17,7 +18,7 @@ const EMPTY = { name: '', duration: 'week', deliveryDaysList: WEEK, discountPerc
  * Vendor > Profile > My Subscription Plans. The vendor decides which plans (duration, delivery days, discount) customers can
  * buy from this kitchen. VAT and the platform fee are platform terms and are added by the system.
  */
-export default function SubscriptionPlansScreen() {
+export default function SubscriptionPlansScreen({ vendorType }) {
   const { t } = useTranslation('vendor');
   const navigate = useNavigate();
   const [state, setState] = useState({ loading: true, error: '', plans: [] });
@@ -102,7 +103,7 @@ export default function SubscriptionPlansScreen() {
         </button>
       </div>
       <p className="text-[12px] text-slate-500 mb-4">
-        {t('Customers can subscribe to your kitchen only through the plans you create here. The food price comes from your meal prices; VAT and the platform fee are added automatically.')}
+        {t(vendorTerm(vendorType, 'plansIntro'))}
       </p>
 
       {state.loading ? (

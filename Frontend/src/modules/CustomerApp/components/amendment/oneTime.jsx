@@ -1,9 +1,12 @@
 import { useCallback, useEffect, useState } from "react";
 import { useTranslation } from "react-i18next";
+import { useNavigate } from "react-router-dom";
 import { X, Minus, Plus, Clock, ShoppingBag } from "lucide-react";
 import { dmbExtraCustomerAPI } from "@food/api";
 import useMoney from "../../../../shared/payments/money";
 import usePlatformConfig from "../../../../shared/platform/usePlatformConfig";
+import useDeliverySlots from "../../../../shared/hooks/useDeliverySlots";
+import { platformDateStr } from "../../../../shared/platform/platformTime";
 import usePaymentMethods from "../../../../shared/payments/usePaymentMethods";
 import PaymentMethodPicker from "../../../../shared/payments/PaymentMethodPicker";
 import { completePayment, paymentRequestExtras } from "../../../../shared/payments/api";
@@ -11,12 +14,10 @@ import { getCurrentLanguage, tKey } from "@/shared/i18n";
 import { ScreenHeader, Section, Chip, Notice, PrimaryButton, Spinner, TemperatureBadge, errorText, errorCode } from "./ui";
 import { AddressPicker } from "./addresses";
 import { useLoyaltyOffer, RewardPointsToggle } from "./loyalty";
+import { CouponBox } from "./coupon";
 
-const localDateStr = (offset = 0) => {
-  const d = new Date();
-  d.setDate(d.getDate() + offset);
-  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
-};
+// "Today" / "Tomorrow" are platform days (the server's), not the device's.
+const localDateStr = (offset = 0) => platformDateStr(offset);
 const fmtDay = (s) => (s ? new Date(`${String(s).slice(0, 10)}T12:00:00Z`).toLocaleDateString(getCurrentLanguage(), { weekday: "short", day: "numeric", month: "short" }) : "");
 
 /**
@@ -25,6 +26,8 @@ const fmtDay = (s) => (s ? new Date(`${String(s).slice(0, 10)}T12:00:00Z`).toLoc
  */
 export function SelectModeScreen({ onGoBack, onGoToPlans }) {
   const { t } = useTranslation("customer");
+  // Customers see the slot's delivery window (falls back to the prep window when none is set).
+  const { window: slotWindow } = useDeliverySlots();
   const [address, setAddress] = useState(null);
   const zoneId = address?.zoneId ? String(address.zoneId) : "";
   const { get, loading: cfgLoading } = usePlatformConfig(zoneId || undefined);
@@ -39,6 +42,9 @@ export function SelectModeScreen({ onGoBack, onGoToPlans }) {
   const [qty, setQty] = useState(1);
   const [paying, setPaying] = useState(false);
   const [temp, setTemp] = useState("");
+  // Pay online now, or in cash to the driver (PRD §8.6, cod.allowed_for.select). The server checks eligibility again.
+  const [payWith, setPayWith] = useState("online");
+  const navigate = useNavigate();
 
   const load = useCallback(async () => {
     if (!zoneId) return;
@@ -61,24 +67,70 @@ export function SelectModeScreen({ onGoBack, onGoToPlans }) {
   }, [load]);
 
   const enabled = get("selectMode").enabled;
+  const codCfg = get("cashOnDelivery");
+  const codAllowed = Boolean(codCfg.enabled) && codCfg.select !== false;
+  const isCod = codAllowed && payWith === "cod";
   const tempDisplay = get("temperatureLabels").display || "both";
+  // The exact price from the server (VAT, a delivery fee already paid this slot, coupon) — what checkout charges.
+  const [couponCode, setCouponCode] = useState("");
+  const [couponResult, setCouponResult] = useState(null);
+  const [pricing, setPricing] = useState(null);
+  const [pricingBusy, setPricingBusy] = useState(false);
+  useEffect(() => {
+    if (!picked || !address?._id || !slot) { setPricing(null); return; }
+    let alive = true;
+    const base = { mealPlanId: picked.mealPlanId, quantity: qty, date, slot, addressId: address._id };
+    setPricingBusy(true);
+    (async () => {
+      try {
+        const res = await dmbExtraCustomerAPI.quoteSelectOrder({ ...base, couponCode: couponCode || undefined });
+        if (!alive) return;
+        setPricing(res.data?.pricing || null);
+        setCouponResult(couponCode ? { valid: true, code: res.data?.pricing?.couponCode || couponCode, discount: res.data?.pricing?.couponDiscount || 0 } : null);
+      } catch (err) {
+        if (!alive) return;
+        if (couponCode) {
+          // The code cannot be used: say why and price the order without it.
+          setCouponResult({ valid: false, code: couponCode, message: errorText(err, t("This coupon code is not valid")) });
+          try {
+            const res = await dmbExtraCustomerAPI.quoteSelectOrder(base);
+            if (alive) setPricing(res.data?.pricing || null);
+          } catch { if (alive) setPricing(null); }
+        } else {
+          setPricing(null);
+        }
+      } finally {
+        if (alive) setPricingBusy(false);
+      }
+    })();
+    return () => { alive = false; };
+  }, [picked, qty, date, slot, address?._id, couponCode]); // eslint-disable-line react-hooks/exhaustive-deps
+  const appliedCoupon = couponResult?.valid ? couponCode : undefined;
   // Reward points offered on the pre-VAT total; the real total is never lower, so the server applies exactly these points.
-  const estimate = picked ? Math.round((picked.price * qty + (Number(data?.deliveryFee) || 0)) * 100) / 100 : 0;
+  const estimate = pricing ? pricing.totalPrice : picked ? Math.round((picked.price * qty + (Number(data?.deliveryFee) || 0)) * 100) / 100 : 0;
   const loyaltyOffer = useLoyaltyOffer(estimate, { enabled: Boolean(picked) });
   const [usePoints, setUsePoints] = useState(false);
-  const pointsApplied = usePoints && loyaltyOffer?.available ? loyaltyOffer.maxPoints : 0;
+  // Reward points can only be used with online payment.
+  const pointsApplied = !isCod && usePoints && loyaltyOffer?.available ? loyaltyOffer.maxPoints : 0;
 
   const buy = async () => {
     if (!picked || !address) return;
     setPaying(true);
     setError("");
     try {
+      if (isCod) {
+        await dmbExtraCustomerAPI.createSelectOrder({ mealPlanId: picked.mealPlanId, quantity: qty, date, slot, addressId: address._id, couponCode: appliedCoupon, expectedTotal: pricing?.totalPrice, paymentMethod: "cod" });
+        navigate("/user/one-time-orders");
+        return;
+      }
       const res = await dmbExtraCustomerAPI.createSelectOrder({
         mealPlanId: picked.mealPlanId,
         quantity: qty,
         date,
         slot,
         addressId: address._id,
+        couponCode: appliedCoupon,
+        expectedTotal: pricing?.totalPrice,
         redeemPoints: pointsApplied || undefined,
         ...paymentRequestExtras({ provider: methods.selected, zoneId, returnPath: "/user/one-time-orders", cancelPath: "/user/select" }),
       });
@@ -114,7 +166,7 @@ export function SelectModeScreen({ onGoBack, onGoToPlans }) {
                 <div className="flex gap-2 flex-wrap">
                   {data.slots.map((s) => (
                     <Chip key={s.key} active={slot === s.key} onClick={() => { setSlot(s.key); setPicked(null); }}>
-                      {s.icon} {s.name} · {s.startTime}–{s.endTime}
+                      {s.icon} {s.name} · {slotWindow(s.key) || `${s.startTime}–${s.endTime}`}
                     </Chip>
                   ))}
                 </div>
@@ -176,14 +228,52 @@ export function SelectModeScreen({ onGoBack, onGoToPlans }) {
                   </div>
                 </div>
                 <div className="text-[13px] text-[#6e7a74] space-y-1">
-                  <div className="flex justify-between"><span>{t("Meals")}</span><span className="font-bold">{money(picked.price * qty)}</span></div>
-                  <div className="flex justify-between"><span>{t("Delivery (single order)")}</span><span className="font-bold">{money(data?.deliveryFee || 0)}</span></div>
-                  <p className="text-[11px]">{t("Final price incl. VAT is confirmed on the payment page.")}</p>
+                  {pricing ? (
+                    <>
+                      <div className="flex justify-between"><span>{t("Meals")}</span><span className="font-bold">{money(pricing.foodGross ?? pricing.foodCost)}</span></div>
+                      {pricing.couponDiscount > 0 && (
+                        <div className="flex justify-between text-emerald-700"><span>{t("Coupon {{code}}", { code: pricing.couponCode })}</span><span className="font-bold">−{money(pricing.couponDiscount)}</span></div>
+                      )}
+                      <div className="flex justify-between"><span>{t("Food VAT ({{pct}}%)", { pct: pricing.foodVat })}</span><span className="font-bold">{money(pricing.foodVatAmount)}</span></div>
+                      <div className="flex justify-between"><span>{t("Delivery (single order)")}</span><span className="font-bold">{pricing.deliveryFee > 0 ? money(pricing.deliveryFee) : t("Free — you already have a delivery in this slot")}</span></div>
+                      {pricing.deliveryVatAmount > 0 && (
+                        <div className="flex justify-between"><span>{t("Delivery VAT ({{pct}}%)", { pct: pricing.deliveryVat })}</span><span className="font-bold">{money(pricing.deliveryVatAmount)}</span></div>
+                      )}
+                      <div className="flex justify-between border-t border-[#f0eded] pt-1 text-[14px] text-[#1b1c1c]"><span className="font-extrabold">{t("Total")}</span><span className="font-extrabold">{money(pricing.totalPrice)}</span></div>
+                    </>
+                  ) : (
+                    <>
+                      <div className="flex justify-between"><span>{t("Meals")}</span><span className="font-bold">{money(picked.price * qty)}</span></div>
+                      <div className="flex justify-between"><span>{t("Delivery (single order)")}</span><span className="font-bold">{money(data?.deliveryFee || 0)}</span></div>
+                      <p className="text-[11px]">{pricingBusy ? t("Calculating the exact price…") : t("Final price incl. VAT is confirmed on the payment page.")}</p>
+                    </>
+                  )}
                 </div>
-                <RewardPointsToggle offer={loyaltyOffer} checked={pointsApplied > 0} onChange={setUsePoints} money={money} />
-                <PaymentMethodPicker providers={methods.providers} selected={methods.selected} onSelect={methods.setSelected} loading={methods.loading} error={methods.error} />
-                <PrimaryButton busy={paying} disabled={!methods.providers.length} onClick={buy}>
-                  <ShoppingBag size={18} /> {t("Pay and order")}
+                <CouponBox
+                  zoneId={zoneId}
+                  code={couponCode}
+                  result={couponResult}
+                  busy={pricingBusy && Boolean(couponCode)}
+                  money={money}
+                  onApply={(c) => setCouponCode(c)}
+                  onRemove={() => { setCouponCode(""); setCouponResult(null); }}
+                />
+                {codAllowed && (
+                  <div className="flex gap-2">
+                    <Chip active={!isCod} onClick={() => setPayWith("online")}>{t("Pay online now")}</Chip>
+                    <Chip active={isCod} onClick={() => setPayWith("cod")}>{t("Pay at the door in cash")}</Chip>
+                  </div>
+                )}
+                {isCod ? (
+                  <Notice tone="info">{t("Nothing is charged now. Please have the exact amount ready for the driver; the final amount incl. VAT is shown on your order.")}</Notice>
+                ) : (
+                  <>
+                    <RewardPointsToggle offer={loyaltyOffer} checked={pointsApplied > 0} onChange={setUsePoints} money={money} />
+                    <PaymentMethodPicker providers={methods.providers} selected={methods.selected} onSelect={methods.setSelected} loading={methods.loading} error={methods.error} />
+                  </>
+                )}
+                <PrimaryButton busy={paying} disabled={!isCod && !methods.providers.length} onClick={buy}>
+                  <ShoppingBag size={18} /> {isCod ? t("Order · pay at the door") : t("Pay and order")}
                 </PrimaryButton>
               </Section>
             )}
@@ -342,7 +432,10 @@ export function OneTimeOrdersScreen({ onGoBack }) {
                 </div>
                 <div className="text-right shrink-0">
                   <p className="font-extrabold text-primary">{money(o.pricing?.totalPrice || 0, { currency: o.pricing?.currency })}</p>
-                  <p className="text-[11px] font-bold text-[#6e7a74]">{STATUS_LABEL[o.status] ? t(STATUS_LABEL[o.status]) : t("Pending")}</p>
+                  <p className="text-[11px] font-bold text-[#6e7a74]">
+                    {STATUS_LABEL[o.status] ? t(STATUS_LABEL[o.status]) : t("Pending")}
+                    {o.paidWith === "cod" && o.status === "paid" ? ` · ${t("Pay {{amount}} in cash at the door", { amount: money(o.pricing?.totalPrice || 0) })}` : ""}
+                  </p>
                 </div>
               </div>
               {o.type === "pre_order" && o.status === "payment_pending" && (

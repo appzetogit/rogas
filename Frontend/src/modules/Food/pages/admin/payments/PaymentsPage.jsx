@@ -295,7 +295,7 @@ function TransactionsTab({ notify }) {
         </select>
         <select className={inputCls} value={filters.purpose} onChange={(e) => setF('purpose', e.target.value)}>
           <option value="">All types</option>
-          {[['subscription', 'Subscription'], ['pantry', 'Pantry'], ['wallet_topup', 'Wallet top-up'], ['tip', 'Driver tip'], ['office', 'Office'], ['driver_deposit', 'Driver deposit']].map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+          {[['subscription', 'Subscription'], ['pantry', 'Pantry'], ['wallet_topup', 'Wallet top-up'], ['office', 'Office'], ['driver_deposit', 'Driver deposit']].map(([v, l]) => <option key={v} value={v}>{l}</option>)}
         </select>
         <button type="button" onClick={load} className="p-2.5 rounded-xl border border-slate-200 hover:bg-slate-50" aria-label="Refresh"><RefreshCw size={16} className={loading ? 'animate-spin' : ''} /></button>
       </div>

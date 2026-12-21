@@ -121,7 +121,10 @@ export const createVendorPlan = async (vendorId, body = {}) => {
     const fields = readFields(body);
     const count = await VendorSubscriptionPlan.countDocuments({ vendorId });
     if (count >= MAX_PLANS_PER_VENDOR) throw new ValidationError(`You can have at most ${MAX_PLANS_PER_VENDOR} plans. Delete one you no longer need first.`);
-    if (!(await FoodRestaurant.exists({ _id: vendorId }))) throw new ValidationError('Vendor not found');
+    const vendor = await FoodRestaurant.findById(vendorId).select('vendorType').lean();
+    if (!vendor) throw new ValidationError('Vendor not found');
+    // Pantry Box (PB-4): a shop partner has no meal subscription plans; the admin sets its order mode (ACM-126).
+    if (vendor.vendorType === 'pantry_shop') throw new ValidationError('Pantry shops do not have subscription plans. Your order mode is set by the admin.');
     const plan = await VendorSubscriptionPlan.create({
         ...fields,
         vendorId,

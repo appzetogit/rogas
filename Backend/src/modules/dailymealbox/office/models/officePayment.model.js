@@ -1,4 +1,5 @@
 import mongoose from 'mongoose';
+import { platformCurrencySync } from '../../../payments/payments.settings.js';
 
 /**
  * OfficePayment — Records every payment made by an office account
@@ -62,6 +63,13 @@ const officePaymentSchema = new mongoose.Schema(
         provider: { type: String, default: '' },
         /** Set once the employees' assignments have been created. */
         fulfilledAt: { type: Date, default: null },
+        /** Coupon used on this order (ACM-19); `discount` is for the whole order. */
+        coupon: {
+            code: { type: String, default: null },
+            couponId: { type: mongoose.Schema.Types.ObjectId, ref: 'DMBCoupon', default: null },
+            pct: { type: Number, default: 0 },
+            discount: { type: Number, default: 0 }
+        },
         /** Vendor assigned */
         vendorId: {
             type: mongoose.Schema.Types.ObjectId,
@@ -83,7 +91,7 @@ const officePaymentSchema = new mongoose.Schema(
         },
         currency: {
             type: String,
-            default: 'PLN' // fallback only — always set explicitly at creation
+            default: platformCurrencySync // fallback only — always set explicitly at creation
         },
         status: {
             type: String,

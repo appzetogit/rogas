@@ -213,7 +213,8 @@ test('the vendor sees the office orders immediately (no hourly job), labelled wi
     const office = res.body.orders.filter((o) => o.office);
     assert.equal(office.length, 4, '2 employees × lunch + dinner');
     assert.ok(office.every((o) => o.office.companyName === 'ACME Sp. z o.o.'));
-    assert.deepEqual([...new Set(office.map((o) => o.customer.name))].sort(), ['Anna Nowak', 'Ola Existing']);
+    // Short names only (ACM-136 off by default): the kitchen never sees a customer's full name.
+    assert.deepEqual([...new Set(office.map((o) => o.customer.name))].sort(), ['Anna N.', 'Ola E.']);
     // One delivery: meal 20 + 8% VAT, delivery 5 + 23% VAT.
     assert.ok(office.every((o) => o.pricing.totalPrice === 27.75), JSON.stringify(office.map((o) => o.pricing)));
 
@@ -229,9 +230,15 @@ test('delivery: the orders carry the office pin and zone; marking them ready mak
         assert.deepEqual(o.deliveryAddress.location.coordinates, [WARSAW.lng + 0.01, WARSAW.lat + 0.01]);
         assert.equal(String(o.zoneId), String(w.zone._id));
     }
-    const ready = await call('POST', '/v1/dmb/vendor/daily-orders/mark-all-ready', { token: vendorToken, body: { date: time.storageDateStr(tomorrow), slot: 'lunch' } });
+    // Food is only prepared on its delivery day: a later day is refused…
+    const early = await call('POST', '/v1/dmb/vendor/daily-orders/mark-all-ready', { token: vendorToken, body: { date: time.storageDateStr(tomorrow), slot: 'lunch' } });
+    assert.equal(early.status, 400, JSON.stringify(early.body));
+    // …so the delivery day arrives for these orders, then the kitchen marks them ready.
+    const today = time.localToday();
+    await w.DMBDailyOrder.updateMany({ _id: { $in: orders.map((o) => o._id) } }, { $set: { deliveryDate: today } });
+    const ready = await call('POST', '/v1/dmb/vendor/daily-orders/mark-all-ready', { token: vendorToken, body: { date: time.storageDateStr(today), slot: 'lunch' } });
     assert.equal(ready.status, 200, JSON.stringify(ready.body));
-    const batch = await M.CollectionBatch.findOne({ vendorId: w.vendor._id, deliveryDate: tomorrow, deliverySlot: 'lunch' }).lean();
+    const batch = await M.CollectionBatch.findOne({ vendorId: w.vendor._id, deliveryDate: today, deliverySlot: 'lunch' }).lean();
     assert.ok(batch, 'a collection batch (pickup PIN) exists for the drivers');
     assert.equal(batch.boxCount, 2);
 });
@@ -423,7 +430,10 @@ test('delivery partners: the assigned driver gets the office pickup directly; a 
     const driver = await w.FoodDeliveryPartner.create({ name: 'Rider', phone: '+48500111222', status: 'approved', availabilityStatus: 'online', zoneIds: [w.zone._id], allowedShifts: ['dinner'] });
     const outsider = await w.FoodDeliveryPartner.create({ name: 'Outsider', phone: '+48500111333', status: 'approved', availabilityStatus: 'online', zoneIds: [w.zone._id], allowedShifts: ['dinner'] });
     await acceptAssignment(driver, { slotKeys: ['dinner'] });
-    const tomorrow = time.storageDateStr(time.addDays(time.localToday(), 1));
+    // The delivery day of tomorrow's dinners arrives (food is only prepared and handed over on its delivery day).
+    const tomorrowDate = time.addDays(time.localToday(), 1);
+    await w.DMBDailyOrder.updateMany({ vendorId: w.vendor._id, deliveryDate: tomorrowDate, deliverySlot: 'dinner' }, { $set: { deliveryDate: time.localToday() } });
+    const tomorrow = time.storageDateStr(time.localToday()); // the day being delivered (named as before)
     const ready = await call('POST', '/v1/dmb/vendor/daily-orders/mark-all-ready', { token: vendorToken, body: { date: tomorrow, slot: 'dinner' } });
     assert.equal(ready.status, 200, JSON.stringify(ready.body));
 

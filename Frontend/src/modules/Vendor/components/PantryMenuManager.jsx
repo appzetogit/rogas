@@ -107,6 +107,11 @@ export default function PantryMenuManager({ items, setItems }) {
         toast.error(t("Name and either Base Price or Variants are required"));
         return;
     }
+    // Customers buy pantry items from the photo: every item needs one.
+    if (!imageFile && !imagePreview) {
+        toast.error(t("Please add a photo of the item"));
+        return;
+    }
     
     // Upload image if selected
     let imageUrl = imagePreview;
@@ -195,7 +200,7 @@ export default function PantryMenuManager({ items, setItems }) {
   return (
     <div className="flex flex-col h-full bg-slate-50/50 pb-[100px]">
       {/* Header */}
-      <div className="sticky top-0 z-10 bg-slate-50/90 backdrop-blur-xl px-5 pt-16 pb-4">
+      <div className="sticky top-0 z-10 bg-slate-50/90 backdrop-blur-xl px-5 pt-4 pb-4">
         <div className="flex items-center justify-between">
           <h1 className="text-[28px] font-extrabold text-primary tracking-tight">{t("Pantry Menu")}</h1>
           <button
@@ -290,7 +295,8 @@ export default function PantryMenuManager({ items, setItems }) {
                   ) : (
                     <>
                       <Camera className="text-[#bec9c3] text-[32px] mb-2" />
-                      <span className="text-[14px] font-bold text-on-surface-variant">{t("Upload Photo")}</span>
+                      <span className="text-[14px] font-bold text-on-surface-variant">{t("Upload Photo")} <span className="text-red-500">*</span></span>
+                      <span className="text-[11px] text-[#6e7a74] mt-0.5">{t("Required")}</span>
                     </>
                   )}
                   <input type="file" accept="image/*" onChange={handleImageChange} className="hidden" />

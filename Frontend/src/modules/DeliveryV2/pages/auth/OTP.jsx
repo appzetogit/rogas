@@ -2,6 +2,7 @@ import { useState, useEffect, useRef } from "react";
 import { useNavigate } from "react-router-dom";
 import { deliveryAPI } from "@food/api";
 import { setAuthData as storeAuthData } from "@food/utils/auth";
+import { getDeviceFcmToken } from "@food/utils/firebaseMessaging";
 import { splitPhone, formatPhone } from "@/shared/utils/phone";
 import { Trans, useTranslation } from "react-i18next";
 
@@ -192,29 +193,8 @@ export default function DeliveryOTP() {
         return;
       }
 
-      let fcmToken = null;
-      let platform = "web";
-      try {
-        if (typeof window !== "undefined") {
-          if (window.flutter_inappwebview) {
-            platform = "mobile";
-            const handlerNames = ["getFcmToken", "getFCMToken", "getPushToken", "getFirebaseToken"];
-            for (const handlerName of handlerNames) {
-              try {
-                const t = await window.flutter_inappwebview.callHandler(handlerName, { module: "delivery" });
-                if (t && typeof t === "string" && t.length > 20) {
-                  fcmToken = t.trim();
-                  break;
-                }
-              } catch (e) {}
-            }
-          } else {
-            fcmToken = localStorage.getItem("fcm_web_registered_token_delivery") || null;
-          }
-        }
-      } catch (e) {
-        // Suppress FCM token errors
-      }
+      // Sent even when the account is still pending, so the approval / rejection push reaches this device.
+      const { token: fcmToken, platform } = await getDeviceFcmToken("delivery");
 
       setDeviceToken(fcmToken);
       setActivePlatform(platform);
@@ -431,7 +411,7 @@ export default function DeliveryOTP() {
         rel="stylesheet"
       />
       <link
-        href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&display=swap"
+        href="https://fonts.googleapis.com/css2?family=Material+Symbols+Outlined:wght,FILL@100..700,0..1&display=block"
         rel="stylesheet"
       />
 

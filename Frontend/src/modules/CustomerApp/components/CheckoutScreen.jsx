@@ -13,6 +13,7 @@ import { getCurrentLanguage } from "@/shared/i18n";
 import { useQuote, QuoteSummary } from "./amendment/quote";
 import { PaymentModeChooser, CodScheduleSummary } from "./amendment/cod";
 import { RewardPointsToggle } from "./amendment/loyalty";
+import { CouponBox } from "./amendment/coupon";
 import { trackEvent } from "../../../shared/analytics/ga4";
 
 export function CheckoutScreen({
@@ -48,7 +49,12 @@ export function CheckoutScreen({
       startDate: plan.startDate || undefined,
     };
   }, [plan]);
-  const { quote, loading: quoting, error: quoteError, refresh: refreshQuote } = useQuote(quoteInput);
+  // Coupon: the server prices it with the quote (meals only, before VAT); only a valid code is sent with the order.
+  const [couponCode, setCouponCode] = useState("");
+  const pricedInput = useMemo(() => (quoteInput && couponCode ? { ...quoteInput, couponCode } : quoteInput), [quoteInput, couponCode]);
+  const { quote, loading: quoting, error: quoteError, refresh: refreshQuote } = useQuote(pricedInput);
+  const couponResult = couponCode ? quote?.coupon || null : null;
+  const orderInput = couponResult?.valid ? pricedInput : quoteInput;
   useEffect(() => {
     if (plan.vendorId) trackEvent("checkout_began", { vendor_id: plan.vendorId, value: plan.expectedTotal || undefined });
   }, [plan.vendorId]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -128,7 +134,7 @@ export function CheckoutScreen({
         return;
       }
       const orderBody = {
-        ...quoteInput,
+        ...orderInput,
         ...(plan.addressId ? { addressId: plan.addressId } : { deliveryAddress: plan.deliveryAddress }),
         specialInstructions: specialInstructions.trim() || undefined,
         invoiceType: invoicePrefs?.receiptType === "vat" ? "b2b_vat" : "receipt",
@@ -148,7 +154,7 @@ export function CheckoutScreen({
         return;
       }
       const orderRes = await dmbCustomerAPI.createSubscriptionOrder({
-        ...quoteInput,
+        ...orderInput,
         ...(plan.addressId ? { addressId: plan.addressId } : { deliveryAddress: plan.deliveryAddress }),
         expectedTotal: quote.totals.total, // the server refuses a different price (409 PRICE_CHANGED)
         redeemPoints: pointsApplied || undefined,
@@ -291,6 +297,17 @@ export function CheckoutScreen({
             </div>
 
             <QuoteSummary quote={quote} loading={quoting} error={quoteError} />
+            <div className="mt-3">
+              <CouponBox
+                zoneId={plan.zoneId}
+                code={couponCode}
+                result={couponResult}
+                busy={quoting && Boolean(couponCode)}
+                money={money}
+                onApply={(c) => setCouponCode(c)}
+                onRemove={() => setCouponCode("")}
+              />
+            </div>
             {pointsApplied > 0 && (
               <div className="border-t border-[#f0eded] pt-3 space-y-1 text-[13px]">
                 <div className="flex justify-between text-emerald-700">

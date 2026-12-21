@@ -16,9 +16,9 @@ const pantryFeeSchema = new mongoose.Schema(
 export const PantryFeeSettings = mongoose.models.PantryFeeSettings || mongoose.model('PantryFeeSettings', pantryFeeSchema);
 
 /** Pantry delivery fee per bag delivery, from Fee Management (the old settings row above only seeds it). */
-export const getPantryDeliveryFee = async () => {
+export const getPantryDeliveryFee = async ({ zoneId = null } = {}) => {
     const { getFeeSettings } = await import('./fees.service.js');
-    return Math.round((Number((await getFeeSettings()).pantryDeliveryFee) || 0) * 100) / 100;
+    return Math.round((Number((await getFeeSettings({ zoneId })).pantryDeliveryFee) || 0) * 100) / 100;
 };
 
 export const setPantryDeliveryFee = async (value, adminId = null) => {

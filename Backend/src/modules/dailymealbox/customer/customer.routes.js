@@ -204,18 +204,57 @@ router.get('/browse/vendors/:vendorId/meals', send(async (req) => {
     return vendorMeals({ vendorId: req.params.vendorId, zoneId: req.query.zoneId || req.zoneId });
 }));
 
+// ─── Home banners live for the customer's city (none → the app shows no banner area) ─────────────────────────────
+router.get('/banners', send(async (req) => {
+    const { activeBanners } = await import('../marketing/banner.service.js');
+    const { cityIdForZone } = await import('../platform/platformConfig.service.js');
+    const zoneId = req.query.zoneId || null;
+    return { banners: await activeBanners({ cityId: zoneId ? await cityIdForZone(zoneId) : null }) };
+}));
+
+// ─── Coupons the customer can use in their city (listed under the code field at checkout) ─────────────────────
+router.get('/coupons/available', ...customer, send(async (req) => {
+    const { availableCoupons } = await import('../coupons/coupon.service.js');
+    const { cityIdForZone } = await import('../platform/platformConfig.service.js');
+    const { resolvePaymentContext } = await import('../../payments/payments.settings.js');
+    const zoneId = req.query.zoneId || null;
+    const cityId = zoneId ? await cityIdForZone(zoneId) : null;
+    const { currency } = await resolvePaymentContext(zoneId ? { zoneId } : {});
+    return { coupons: await availableCoupons({ kind: 'customer', ownerId: uid(req), cityId, currency }) };
+}));
+
 // ─── Gap AG: Select mode (single meal, no subscription) ───────────────────────────────────────────────
 router.get('/select/meals', send(async (req) => {
     const { browseSelectMeals } = await import('../orders/oneTimeOrder.service.js');
     return browseSelectMeals({ zoneId: req.query.zoneId || req.zoneId, date: req.query.date, slot: req.query.slot, filters: { temperature: req.query.temperature } });
 }));
+// The exact price of a single meal (delivery fee sharing, VAT, coupon) before the customer pays. Nothing is stored.
+router.post('/select/quote', ...customer, send(async (req) => {
+    const svc = await import('../orders/oneTimeOrder.service.js');
+    return svc.createSelectOrder({ userId: uid(req), mealPlanId: req.body?.mealPlanId, quantity: req.body?.quantity, date: req.body?.date, slot: req.body?.slot, addressId: req.body?.addressId, couponCode: req.body?.couponCode, dryRun: true });
+}));
 router.post('/select/orders', ...customer, send(async (req) => {
     const svc = await import('../orders/oneTimeOrder.service.js');
-    const order = await svc.createSelectOrder({ userId: uid(req), mealPlanId: req.body?.mealPlanId, quantity: req.body?.quantity, date: req.body?.date, slot: req.body?.slot, addressId: req.body?.addressId });
-    if (req.body?.expectedTotal !== undefined && Math.abs(Number(req.body.expectedTotal) - order.pricing.totalPrice) > 0.01) {
+    const order = await svc.createSelectOrder({ userId: uid(req), mealPlanId: req.body?.mealPlanId, quantity: req.body?.quantity, date: req.body?.date, slot: req.body?.slot, addressId: req.body?.addressId, couponCode: req.body?.couponCode });
+    const { releaseCoupon } = await import('../coupons/coupon.service.js');
+    const dropOrder = async (note) => {
         const { DMBOneTimeOrder } = await import('../orders/orders.models.js');
-        await DMBOneTimeOrder.deleteOne({ _id: order._id });
+        await releaseCoupon({ refType: 'one_time_order', refId: String(order._id), note }).catch(() => {});
+        await DMBOneTimeOrder.deleteOne({ _id: order._id, status: 'pending_payment' });
+    };
+    if (req.body?.expectedTotal !== undefined && Math.abs(Number(req.body.expectedTotal) - order.pricing.totalPrice) > 0.01) {
+        await dropOrder('Price changed before payment');
         throw Object.assign(new Error('The price has changed. Please review and confirm again.'), { statusCode: 409, code: 'PRICE_CHANGED', details: { pricing: order.pricing } });
+    }
+    // Cash at the door (PRD §8.6): confirmed now, nothing charged; reward points work with online payment only.
+    if (req.body?.paymentMethod === 'cod') {
+        try {
+            const confirmed = await svc.confirmSelectOrderCod({ userId: uid(req), orderId: order._id });
+            return { order: confirmed, cod: { amount: order.pricing.totalPrice, currency: order.pricing.currency } };
+        } catch (err) {
+            await dropOrder('Cash on delivery not possible');
+            throw err;
+        }
     }
     // Reward points: taken from the balance now, given back if this payment fails or expires.
     const loyalty = await import('../loyalty/loyalty.service.js');
@@ -237,8 +276,7 @@ router.post('/select/orders', ...customer, send(async (req) => {
         return { order, payment, loyalty: redemption };
     } catch (err) {
         if (redemption) await loyalty.releaseRedemption({ kind: 'one_time_order', refId: String(order._id), note: 'Payment could not be started' }).catch(() => {});
-        const { DMBOneTimeOrder } = await import('../orders/orders.models.js');
-        await DMBOneTimeOrder.deleteOne({ _id: order._id, status: 'pending_payment' });
+        await dropOrder('Payment could not be started');
         throw err;
     }
 }));

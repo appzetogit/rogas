@@ -3,6 +3,7 @@ import { ArrowLeft, Loader2, Heart, Users, ShieldCheck, Truck, Star, CheckCircle
 import { useNavigate, useLocation } from "react-router-dom";
 import { publicAPI } from "@food/api";
 import { useTranslation } from "react-i18next";
+import { fetchLegalDocument } from "../../../shared/legal/legalDocument";
 
 const ICON_MAP = {
   Heart, Users, ShieldCheck, Truck, Star, CheckCircle
@@ -34,7 +35,12 @@ export function CustomerLegalPage({ pageType }) {
       setError("");
       try {
         let res;
-        if (pageType === "terms") {
+        // The published legal document (the text people accept at checkout); the older page text until it is published.
+        const doc = pageType === "about" ? null : await fetchLegalDocument(pageType === "terms" ? "terms" : "privacy");
+        if (doc) {
+          setTitle(doc.title || (pageType === "terms" ? t("Terms and Conditions") : t("Privacy Policy")));
+          setContent(doc.html);
+        } else if (pageType === "terms") {
           res = await publicAPI.getTerms("terms");
           setTitle(res.data?.data?.title || t("Terms and Conditions"));
           setContent(res.data?.data?.content || "Content not available.");

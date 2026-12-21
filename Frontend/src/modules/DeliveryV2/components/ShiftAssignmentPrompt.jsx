@@ -48,7 +48,11 @@ const ShiftAssignmentPrompt = () => {
     setDismissed(true);
   };
 
-  const removeShift = (id) => setPending((prev) => prev.filter((s) => s._id !== id));
+  // Other screens (the home "My Shifts" card) reload their own count when an assignment is answered here.
+  const removeShift = (id) => {
+    setPending((prev) => prev.filter((s) => s._id !== id));
+    window.dispatchEvent(new Event('dmb:shifts-changed'));
+  };
 
   const handleAccept = async (shift) => {
     try {

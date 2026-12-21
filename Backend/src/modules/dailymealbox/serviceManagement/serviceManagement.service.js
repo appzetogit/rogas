@@ -26,7 +26,7 @@ export async function createDeliveryUnavailableRequest(driverId, data) {
     });
     const saved = await request.save();
     try {
-        const { raiseAdminAlert } = await import('../admin/adminAlerts.service.js');
+        const { raiseAdminAlert } = await import('../platform/platformConfig.service.js');
         await raiseAdminAlert({
             type: 'delivery_unavailable',
             severity: 'warning',
@@ -181,7 +181,7 @@ export async function createVendorUnavailableRequest(vendorId, data) {
     });
     const saved = await request.save();
     try {
-        const { raiseAdminAlert } = await import('../admin/adminAlerts.service.js');
+        const { raiseAdminAlert } = await import('../platform/platformConfig.service.js');
         await raiseAdminAlert({
             type: 'vendor_unavailable',
             severity: 'warning',

@@ -3,6 +3,7 @@ import { GoogleMap, Marker, Polyline, useJsApiLoader, InfoWindow } from '@react-
 import { Loader2, AlertCircle } from 'lucide-react';
 import { useDeliveryStore } from '../store/useDeliveryStore';
 import { useTranslation } from "react-i18next";
+import { toast } from 'sonner';
 
 const LIBRARIES = ['geometry'];
 
@@ -39,7 +40,7 @@ export const RoutesMap = ({ stops = [] }) => {
   const { isLoaded, loadError } = useJsApiLoader({
     id: 'google-map-script',
     googleMapsApiKey: import.meta.env.VITE_GOOGLE_MAPS_API_KEY || "",
-    libraries: ["places", "drawing", "geometry"]
+    libraries: ["places", "geometry"]
   });
 
   const [activeMarker, setActiveMarker] = useState(null);
@@ -82,7 +83,7 @@ export const RoutesMap = ({ stops = [] }) => {
       setIsLiveActive(false);
     } else {
       if (!navigator.geolocation) {
-        alert(t("Location services are not supported by your browser!"));
+        toast.error(t("Location services are not supported by your browser!"));
         return;
       }
       watchIdRef.current = navigator.geolocation.watchPosition(
@@ -94,7 +95,7 @@ export const RoutesMap = ({ stops = [] }) => {
           }
         },
         (err) => {
-          alert(t("Location services are disabled or access is denied. Please enable location access in your browser settings!"));
+          toast.error(t("Location services are disabled or access is denied. Please enable location access in your browser settings!"), { id: "gps-location-denied" });
           setIsLiveActive(false);
         },
         { enableHighAccuracy: true, timeout: 5000, maximumAge: 0 }
@@ -106,7 +107,7 @@ export const RoutesMap = ({ stops = [] }) => {
   const startSimulation = () => {
     if (stopsData.length === 0) return;
     if (currentSimStop >= stopsData.length) {
-      alert(t("All stops on the route have been completed!"));
+      toast.success(t("All stops on the route have been completed!"));
       return;
     }
 

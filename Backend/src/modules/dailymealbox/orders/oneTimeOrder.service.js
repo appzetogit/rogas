@@ -1,6 +1,7 @@
 import mongoose from 'mongoose';
 import { DMBOneTimeOrder } from './orders.models.js';
 import { canSell } from './stock.service.js';
+import { assertCapacity, vendorLockReason, VendorTypeError } from '../platform/vendorTypeRules.js';
 import { getControl, isEnabled, cityIdForZone } from '../platform/platformConfig.service.js';
 import { deliveryFeeFor } from '../platform/zoneFee.js';
 import { getFeeSettings, vatForZone } from '../platform/fees.service.js';
@@ -46,15 +47,31 @@ const vatRates = async (zoneId) => {
 
 /** A single meal's delivery fee: the zone's delivery fee × the single-meal multiplier (Fee Management). */
 const singleMealFee = async (zoneId) => {
-    const [{ fee }, settings] = await Promise.all([deliveryFeeFor({ zoneId }), getFeeSettings()]);
+    const [{ fee }, settings] = await Promise.all([deliveryFeeFor({ zoneId }), getFeeSettings({ zoneId })]);
     return r2(fee * (Number(settings.singleMealDeliveryMultiplier) || 1));
 };
 
-const priceOneTime = async ({ meal, quantity, zoneId, userId, slotKey, dateStr, crossZone = null }) => {
+const priceOneTime = async ({ meal, quantity, zoneId, userId, slotKey, dateStr, crossZone = null, couponCode = '' }) => {
     const [fee, vat] = await Promise.all([singleMealFee(zoneId), vatRates(zoneId)]);
     // One fee per slot: a delivery the customer already has in this zone, day and slot (bought earlier) carries this meal too.
     const covered = await coveredDeliveryKeys({ userId, zoneId, dates: [dateStr] });
-    const foodCost = r2(meal.pricePerDay * quantity);
+    const foodGross = r2(meal.pricePerDay * quantity);
+    const { resolvePaymentContext } = await import('../../payments/payments.settings.js');
+    const { currency } = await resolvePaymentContext({ zoneId });
+    // Coupon (ACM-19): reduces the meal only, before VAT; never the delivery fee. A code that cannot be used stops the order
+    // with the reason, so the customer never pays a price they did not expect.
+    let coupon = null;
+    if (String(couponCode || '').trim()) {
+        const { priceCoupon, CouponError } = await import('../coupons/coupon.service.js');
+        try {
+            coupon = await priceCoupon({ code: couponCode, kind: 'customer', ownerId: userId, cityId: await cityIdForZone(zoneId), currency, base: foodGross });
+        } catch (err) {
+            if (err instanceof CouponError) throw new OneTimeError(err.message, 409, err.code || 'COUPON_INVALID');
+            throw err;
+        }
+    }
+    const couponDiscount = coupon ? r2(coupon.discount) : 0;
+    const foodCost = r2(foodGross - couponDiscount);
     const deliveryFee = covered.has(deliveryKey(dateStr, slotKey)) ? 0 : fee;
     // A cross-zone item pays the flat surcharge once per slot (never discounted); an earlier cross-zone trip that slot covers it.
     let crossZoneSurcharge = 0;
@@ -64,11 +81,10 @@ const priceOneTime = async ({ meal, quantity, zoneId, userId, slotKey, dateStr, 
     }
     const foodVatAmount = r2(foodCost * vat.foodVat / 100);
     const deliveryVatAmount = r2((deliveryFee + crossZoneSurcharge) * vat.deliveryVat / 100);
-    const { resolvePaymentContext } = await import('../../payments/payments.settings.js');
-    const { currency } = await resolvePaymentContext({ zoneId });
     return {
         foodCost, foodVat: vat.foodVat, foodVatAmount, deliveryFee, crossZoneSurcharge, deliveryVat: vat.deliveryVat, deliveryVatAmount, platformFee: 0,
-        totalPrice: r2(foodCost + foodVatAmount + deliveryFee + crossZoneSurcharge + deliveryVatAmount), currency
+        totalPrice: r2(foodCost + foodVatAmount + deliveryFee + crossZoneSurcharge + deliveryVatAmount), currency,
+        ...(coupon ? { foodGross, couponCode: coupon.code, couponDiscount, couponId: coupon.couponId } : {})
     };
 };
 
@@ -98,7 +114,7 @@ export const browseSelectMeals = async ({ zoneId, date, slot, filters = {} }) =>
     const { FoodRestaurant } = await import('../../food/restaurant/models/restaurant.model.js');
     const { DMBMealPlan } = await import('../mealplan/mealPlan.model.js');
     const candidates = await FoodRestaurant.find({ status: 'approved', vacationMode: { $ne: true }, isAcceptingOrders: { $ne: false } })
-        .select('restaurantName profileImage coverImages rating mealRating zoneId deliveryZoneIds deliveryWeekdays ecoPackaging vendorType location').lean();
+        .select('restaurantName profileImage coverImages rating mealRating zoneId deliveryZoneIds deliveryWeekdays ecoPackaging vendorType location orderCutoff dailyCapacity').lean();
     // Vendors of another zone are offered only through a hub, and only if the food can reach it in time for THIS slot.
     const crossZoneOf = new Map();
     if ((await crossZoneSettings(zoneId)).enabled) {
@@ -107,9 +123,12 @@ export const browseSelectMeals = async ({ zoneId, date, slot, filters = {} }) =>
             if (f.ok) crossZoneOf.set(String(v._id), f.surchargePln);
         }
     }
-    const vendors = candidates
+    let vendors = candidates
         .filter((v) => servedZoneIds(v).includes(String(zoneId)) || crossZoneOf.has(String(v._id)))
         .filter((v) => !Array.isArray(v.deliveryWeekdays) || !v.deliveryWeekdays.length || v.deliveryWeekdays.includes(dow));
+    // Makers whose vendor-type cutoff for that day has passed (catering closes days ahead) cannot take a single meal.
+    const locked = await Promise.all(vendors.map((v) => vendorLockReason(v, storageDateStr(day))));
+    vendors = vendors.filter((_, i) => !locked[i]);
     const byId = new Map(vendors.map((v) => [String(v._id), v]));
     const mealFilter = { vendorId: { $in: vendors.map((v) => v._id) }, status: 'active' };
     if (filters.temperature) mealFilter.temperatureType = filters.temperature;
@@ -151,7 +170,7 @@ const resolveAddress = async (userId, addressId, source) => {
 };
 
 /** Creates a Select order and returns it with its price; the caller starts the payment. */
-export const createSelectOrder = async ({ userId, mealPlanId, quantity = 1, date, slot, addressId }) => {
+export const createSelectOrder = async ({ userId, mealPlanId, quantity = 1, date, slot, addressId, couponCode = '', dryRun = false }) => {
     const { address, zoneId, user } = await resolveAddress(userId, addressId, 'select');
     if (user?.badDebt?.subscriptionBlocked) throw new OneTimeError('Ordering is blocked on this account. Please contact customer support.', 403, 'ACCOUNT_BLOCKED');
     if (!(await isEnabled('selectMode', { zoneId }))) throw new OneTimeError('Single-meal ordering is not available in your area', 403, 'FEATURE_DISABLED');
@@ -180,18 +199,47 @@ export const createSelectOrder = async ({ userId, mealPlanId, quantity = 1, date
         crossZone = { surchargePln: f.surchargePln };
     }
     if (!(await vendorHasValidLocation(vendor))) throw new OneTimeError(`${vendor.restaurantName} is not available right now`, 409, 'VENDOR_LOCATION_INVALID');
+    // The maker's vendor-type cutoff (PRD §13.7): catering closes orders days ahead, so it never takes a same-day or
+    // next-day single meal once that cutoff has passed.
+    const vendorLock = await vendorLockReason(meal.vendorId, storageDateStr(day));
+    if (vendorLock) throw new OneTimeError(vendorLock, 400, 'VENDOR_CUTOFF_PASSED');
     const stock = await canSell(meal, day, qty);
     if (!stock.ok) throw new OneTimeError(stock.soldOut ? 'Sold out' : `Only ${stock.remaining} portion(s) left`, 409, 'SOLD_OUT');
+    await assertCapacity(meal.vendorId, new Map([[storageDateStr(day), qty]])).catch((err) => {
+        throw err instanceof VendorTypeError ? new OneTimeError(err.message, 409, err.code) : err;
+    });
 
-    const pricing = await priceOneTime({ meal, quantity: qty, zoneId, userId, slotKey: slotDef.key, dateStr: storageDateStr(day), crossZone });
+    const pricing = await priceOneTime({ meal, quantity: qty, zoneId, userId, slotKey: slotDef.key, dateStr: storageDateStr(day), crossZone, couponCode });
+    // A quote: the exact price (with coupon) before the customer pays; nothing is stored.
+    if (dryRun) return { pricing };
     const order = await DMBOneTimeOrder.create({
         type: 'select', userId, vendorId: meal.vendorId, mealPlanId: meal._id, quantity: qty, deliveryDate: day, deliverySlot: slotDef.key,
         zoneId, deliveryAddress: address, pricing, crossZone: Boolean(crossZone), status: 'pending_payment'
     });
+    // The coupon's use is held while the payment is open (it counts towards its limits), kept when paid, released if not.
+    if (pricing.couponId) {
+        const { reserveCoupon } = await import('../coupons/coupon.service.js');
+        await reserveCoupon({ coupon: { couponId: pricing.couponId, code: pricing.couponCode, discount: pricing.couponDiscount }, kind: 'customer', ownerId: userId, refType: 'one_time_order', refId: String(order._id), currency: pricing.currency });
+    }
     return order.toObject();
 };
 
-/** Turns a paid one-time order into its DMBDailyOrder. Idempotent. */
+/**
+ * Confirms a Select order paid in cash at the door: no payment now; its delivery carries the amount the driver collects
+ * (the same cash flow as a COD subscription delivery). Throws when the customer may not pay this order in cash.
+ */
+export const confirmSelectOrderCod = async ({ userId, orderId }) => {
+    const order = await DMBOneTimeOrder.findOne({ _id: orderId, userId, type: 'select', status: 'pending_payment' }).lean();
+    if (!order) throw new OneTimeError('Order not found', 404, 'NOT_FOUND');
+    const { codSelectOffer } = await import('../cod/cod.service.js');
+    const offer = await codSelectOffer({ userId, zoneId: order.zoneId, total: order.pricing?.totalPrice || 0 });
+    if (!offer.available) throw new OneTimeError(offer.message, 409, offer.code);
+    const { confirmCoupon } = await import('../coupons/coupon.service.js');
+    await confirmCoupon({ refType: 'one_time_order', refId: String(order._id) });
+    return fulfilOneTimeOrder(order._id, { paidWith: 'cod' });
+};
+
+/** Turns a paid (or cash-at-the-door) one-time order into its DMBDailyOrder. Idempotent. */
 export const fulfilOneTimeOrder = async (oneTimeId, { paidWith = 'online', transactionId = '' } = {}) => {
     const order = await DMBOneTimeOrder.findById(oneTimeId);
     if (!order) throw new Error(`One-time order ${oneTimeId} not found`);
@@ -207,7 +255,9 @@ export const fulfilOneTimeOrder = async (oneTimeId, { paidWith = 'online', trans
         hasColdMeal: meal?.temperatureType === 'cold', hasCrossZone: Boolean(order.crossZone),
         deliveryDate: order.deliveryDate, deliverySlot: order.deliverySlot, status: 'scheduled',
         pricing: order.pricing, deliveryAddress: order.deliveryAddress,
-        paymentStatus: 'paid', paymentTransactionId: transactionId || order.paymentTransactionId || ''
+        ...(paidWith === 'cod'
+            ? { paymentStatus: 'pending', paymentMode: 'cod', cod: { amountDue: r2(order.pricing?.totalPrice || 0), platformFee: 0 } }
+            : { paymentStatus: 'paid', paymentTransactionId: transactionId || order.paymentTransactionId || '' })
     });
     order.status = 'paid';
     order.paidWith = paidWith;
@@ -366,7 +416,8 @@ export const startOneTimePayment = async ({ userId, order, provider, returnPath,
     const { resolvePaymentContext, resolveProviders } = await import('../../payments/payments.settings.js');
     const { FoodUser } = await import('../../../core/users/user.model.js');
     const user = await FoodUser.findById(userId).select('name email phone countryCode').lean();
-    const ctx = await resolvePaymentContext({ zoneId: order.zoneId, dialCode: user?.countryCode });
+    // A shop order is charged in the currency of its zone's city — the same rule its price screen uses, never the phone's country.
+    const ctx = await resolvePaymentContext({ zoneId: order.zoneId });
     const available = await resolveProviders({ country: ctx.country, currency: ctx.currency });
     if (!available.length) throw new OneTimeError('No payment method is available for your region right now', 503, 'NO_PROVIDER');
     const chosen = provider && available.includes(provider) ? provider : available[0];
@@ -385,6 +436,8 @@ export const oneTimePurpose = {
     async onPaid(tx) {
         const { confirmRedemption } = await import('../loyalty/loyalty.service.js');
         const points = await confirmRedemption({ kind: 'one_time_order', refId: tx.refs?.oneTimeOrderId });
+        const { confirmCoupon } = await import('../coupons/coupon.service.js');
+        await confirmCoupon({ refType: 'one_time_order', refId: String(tx.refs?.oneTimeOrderId) });
         const res = await fulfilOneTimeOrder(tx.refs?.oneTimeOrderId, { paidWith: 'online', transactionId: tx.publicId });
         if (res?.attention) return { attention: res.attention };
         return points;
@@ -392,6 +445,8 @@ export const oneTimePurpose = {
     async onFailed(tx) {
         const { releaseRedemption } = await import('../loyalty/loyalty.service.js');
         await releaseRedemption({ kind: 'one_time_order', refId: tx.refs?.oneTimeOrderId, note: 'Payment failed or expired' });
+        const { releaseCoupon } = await import('../coupons/coupon.service.js');
+        await releaseCoupon({ refType: 'one_time_order', refId: String(tx.refs?.oneTimeOrderId), note: 'Payment failed or expired' });
         const order = await DMBOneTimeOrder.findById(tx.refs?.oneTimeOrderId);
         if (order?.type === 'select' && order.status === 'pending_payment') {
             order.status = 'failed';

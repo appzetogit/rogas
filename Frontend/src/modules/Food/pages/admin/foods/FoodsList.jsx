@@ -1,4 +1,5 @@
 import { useState, useMemo, useEffect, useCallback } from "react"
+import { formatMoney, platformCurrency } from "@/shared/payments/money"
 import { useSearchParams } from "react-router-dom"
 import { Search, Trash2, Loader2, Eye, Pencil, Plus, Save, ChevronDown, ChevronLeft, ChevronRight } from "lucide-react"
 import { adminAPI, uploadAPI } from "@food/api"
@@ -105,7 +106,7 @@ export default function FoodsList() {
         restaurants
           .map((restaurant) => ({
             id: String(restaurant?._id || restaurant?.id || ""),
-            name: restaurant?.name || restaurant?.restaurantName || "Unknown Restaurant",
+            name: restaurant?.name || restaurant?.restaurantName || "Unknown Vendor",
           }))
           .filter((restaurant) => restaurant.id)
           .sort((a, b) => a.name.localeCompare(b.name))
@@ -130,7 +131,7 @@ export default function FoodsList() {
               image: f.image || "https://via.placeholder.com/40",
               status: f.isAvailable !== false && String(f.approvalStatus || "").toLowerCase() !== "rejected",
               restaurantId: String(f.restaurantId || ""),
-              restaurantName: f.restaurantName || "Unknown Restaurant",
+              restaurantName: f.restaurantName || "Unknown Vendor",
               categoryId: String(f.categoryId || ""),
               categoryName: f.categoryName || "",
               price: getFoodDisplayPrice(f),
@@ -344,7 +345,7 @@ export default function FoodsList() {
 
   const handleFoodFormSubmit = async () => {
     if (!foodForm.restaurantId) {
-      toast.error("Please select a restaurant")
+      toast.error("Please select a vendor")
       return
     }
     if (!String(foodForm.categoryName || "").trim()) {
@@ -563,7 +564,7 @@ export default function FoodsList() {
               onChange={(e) => setSelectedRestaurant(e.target.value)}
               className="px-4 py-2.5 min-w-[220px] text-sm rounded-lg border border-slate-300 bg-white focus:outline-none focus:ring-2 focus:ring-slate-400 focus:border-slate-400"
             >
-              <option value="all">All Restaurants</option>
+              <option value="all">All Vendors</option>
               {restaurantOptions.map((restaurant) => (
                 <option key={restaurant.id} value={restaurant.id}>
                   {restaurant.name}
@@ -623,7 +624,7 @@ export default function FoodsList() {
                   <td colSpan={7} className="px-6 py-20 text-center">
                     <div className="flex flex-col items-center justify-center">
                       <p className="text-lg font-semibold text-slate-700 mb-1">No Data Found</p>
-                      <p className="text-sm text-slate-500">No food items match your search or restaurant filter</p>
+                      <p className="text-sm text-slate-500">No food items match your search or vendor filter</p>
                     </div>
                   </td>
                 </tr>
@@ -784,8 +785,8 @@ export default function FoodsList() {
                 </div>
               </div>
               <div className="grid grid-cols-2 gap-4 text-sm bg-slate-50 border border-slate-200 rounded-lg p-4">
-                <p><span className="font-semibold text-slate-700">Restaurant:</span> <span className="text-slate-900">{selectedFood.restaurantName || "-"}</span></p>
-                <p><span className="font-semibold text-slate-700">Price:</span> <span className="text-slate-900">{selectedFood.variants?.length ? `Starting from \u20B9${selectedFood.price}` : `\u20B9${selectedFood.price}`}</span></p>
+                <p><span className="font-semibold text-slate-700">Vendor:</span> <span className="text-slate-900">{selectedFood.restaurantName || "-"}</span></p>
+                <p><span className="font-semibold text-slate-700">Price:</span> <span className="text-slate-900">{selectedFood.variants?.length ? `Starting from ${formatMoney(Number(selectedFood.price) || 0, platformCurrency())}` : formatMoney(Number(selectedFood.price) || 0, platformCurrency())}</span></p>
                 <p><span className="font-semibold text-slate-700">Category:</span> <span className="text-slate-900">{selectedFood.categoryName || "-"}</span></p>
                 <p><span className="font-semibold text-slate-700">Food Type:</span> <span className="text-slate-900">{selectedFood.foodType || "-"}</span></p>
                 <p><span className="font-semibold text-slate-700">Approval:</span> <span className="text-slate-900 capitalize">{selectedFood.approvalStatus || "-"}</span></p>
@@ -797,7 +798,7 @@ export default function FoodsList() {
                     {selectedFood.variants.map((variant) => (
                       <div key={variant.id || variant._id} className="flex items-center justify-between text-sm text-slate-700">
                         <span>{variant.name}</span>
-                        <span className="font-semibold text-slate-900">{"\u20B9"}{variant.price}</span>
+                        <span className="font-semibold text-slate-900">{formatMoney(Number(variant.price) || 0, platformCurrency())}</span>
                       </div>
                     ))}
                   </div>
@@ -837,14 +838,14 @@ export default function FoodsList() {
           <div className="p-6 space-y-4 max-h-[80vh] overflow-y-auto">
             <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
               <div>
-                <label className="block text-sm font-medium text-slate-700 mb-1">Restaurant</label>
+                <label className="block text-sm font-medium text-slate-700 mb-1">Vendor</label>
                 <select
                   value={foodForm.restaurantId}
                   onChange={(e) => setFoodForm((prev) => ({ ...prev, restaurantId: e.target.value, categoryId: "", categoryName: "" }))}
                   disabled={foodFormMode === "edit"}
                   className="w-full px-3 py-2.5 border border-slate-300 rounded-lg text-sm bg-white disabled:bg-slate-100"
                 >
-                  <option value="">Select restaurant</option>
+                  <option value="">Select vendor</option>
                   {restaurantOptions.map((restaurant) => (
                     <option key={restaurant.id} value={restaurant.id}>
                       {restaurant.name}

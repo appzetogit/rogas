@@ -1,4 +1,5 @@
 import { useState, useMemo, useEffect } from "react"
+import { formatMoney, platformCurrency } from "@/shared/payments/money"
 import { Search, Download, ChevronDown, Eye, Settings, Building, ArrowUpDown, FileText, FileSpreadsheet, Code, Check, Columns, CheckCircle, XCircle, Loader2 } from "lucide-react"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@food/components/ui/dropdown-menu"
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@food/components/ui/dialog"
@@ -164,13 +165,7 @@ export default function RestaurantWithdraws() {
     }
   }
 
-  const formatCurrency = (amount) => {
-    if (!amount) return '\u20B90.00'
-    return `\u20B9${parseFloat(amount).toLocaleString(getCurrentLanguage(), {
-      minimumFractionDigits: 2,
-      maximumFractionDigits: 2
-    })}`
-  }
+  const formatCurrency = (n) => formatMoney(Number(n) || 0, platformCurrency())
 
   const getSafeQrUrl = (value) => {
     if (!value) return ''

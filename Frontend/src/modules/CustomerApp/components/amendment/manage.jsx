@@ -22,10 +22,21 @@ const CHANGE_NOTICE = {
   add_slot: tKey("The new slot is a separate subscription, billed on its own."),
 };
 
+/** The day before a YYYY-MM-DD date (a subscription's end date is the day after its last delivery). */
+const dayBefore = (s) => {
+  if (!s) return null;
+  const d = new Date(`${String(s).slice(0, 10)}T12:00:00Z`);
+  d.setUTCDate(d.getUTCDate() - 1);
+  return d.toISOString().slice(0, 10);
+};
+/** Changes that keep the current plan running to its end and add the new one after it (Gap S: next billing cycle). */
+const AFTER_CURRENT = ["upgrade", "change_plan", "renew"];
 const fmtDay = (s, opts = { weekday: "short", day: "numeric", month: "short" }) => (s ? new Date(`${String(s).slice(0, 10)}T12:00:00Z`).toLocaleDateString(getCurrentLanguage(), opts) : "");
 
 /** Gap A — a delivery slot the customer uses is being discontinued: pick a replacement before the grace period ends. */
 export function SlotChangeBanner({ onShowToast }) {
+  // Customers see the slot's delivery window (falls back to the prep window when none is set).
+  const { window: slotWindow } = useDeliverySlots();
   const { t } = useTranslation("customer");
   const [data, setData] = useState(null);
   const [choice, setChoice] = useState({});
@@ -74,7 +85,7 @@ export function SlotChangeBanner({ onShowToast }) {
             <div className="flex flex-wrap gap-1.5">
               {data.options.map((o) => (
                 <Chip key={o.key} active={(choice[`${sub._id}|${from.key}`] || from.fallbackSlotKey) === o.key} onClick={() => setChoice((c) => ({ ...c, [`${sub._id}|${from.key}`]: o.key }))}>
-                  {o.icon} {o.name} · {o.startTime}–{o.endTime}
+                  {o.icon} {o.name} · {slotWindow(o.key) || `${o.startTime}–${o.endTime}`}
                 </Chip>
               ))}
             </div>
@@ -180,7 +191,7 @@ export function UpcomingDeliveries({ subscriptionId, onShowToast, compact = fals
                   ))}
                   {s.addressOverridden && <p className="text-[11px] text-sky-800 flex items-center gap-1"><MapPin size={12} /> {t("Delivering to: {{address}}", { address: s.address?.street || "" })}</p>}
                   {s.locked ? (
-                    <p className="text-[10.5px] text-[#6e7a74] flex items-center gap-1"><Lock size={11} /> {t("Changes closed for this delivery")}</p>
+                    <p className="text-[10.5px] text-[#6e7a74] flex items-center gap-1"><Lock size={11} /> {s.lockReason ? t("Changes closed — this kitchen cooks in advance and has closed orders for this day") : t("Changes closed for this delivery")}</p>
                   ) : s.orderId ? (
                     <div className="flex flex-wrap gap-1.5 pt-1">
                       {s.status === "skipped" ? (
@@ -509,6 +520,49 @@ export function ChangeSubscriptionScreen({ subscriptionId, initialType, onGoBack
                 {preview.credit?.amount > 0 && ` ${t("{{amount}} for {{n}} unused deliveries goes to your wallet.", { amount: money(preview.credit.amount), n: preview.credit.deliveries })}`}
               </Notice>
             )}
+            {/* What happens to the current plan and when the new one starts, plus the price difference (Gap S). */}
+            {preview && preview.changeType !== "add_slot" && (() => {
+              const lastCurrent = dayBefore(preview.effectiveDate);
+              const newTotal = quote?.totals?.total;
+              const currentTotal = detail?.pricing?.totalPrice;
+              const currentCycle = detail?.quote?.cycle || detail?.billingCycle || detail?.duration || null;
+              const sameLength = quote?.cycle && currentCycle && quote.cycle === currentCycle;
+              const diff = sameLength && Number.isFinite(Number(newTotal)) && Number.isFinite(Number(currentTotal)) ? Number(newTotal) - Number(currentTotal) : null;
+              const dayOpts = { weekday: "short", day: "numeric", month: "long" };
+              return (
+                <div className="bg-white rounded-2xl border border-[#e4e2e1] p-4 space-y-2 text-[13px]">
+                  <div className="flex justify-between gap-3">
+                    <span className="text-[#6e7a74]">{t("Current plan — last delivery")}</span>
+                    <span className="font-bold text-right">{fmtDay(lastCurrent, dayOpts)}</span>
+                  </div>
+                  <div className="flex justify-between gap-3">
+                    <span className="text-[#6e7a74]">{t("New plan — first delivery")}</span>
+                    <span className="font-extrabold text-primary text-right">{fmtDay(preview.effectiveDate, dayOpts)}</span>
+                  </div>
+                  {Number.isFinite(Number(newTotal)) && (
+                    <div className="flex justify-between gap-3 border-t border-[#f0f0f0] pt-2">
+                      <span className="text-[#6e7a74]">{t("New plan price")}</span>
+                      <span className="font-bold">{money(newTotal)}</span>
+                    </div>
+                  )}
+                  {Number.isFinite(Number(currentTotal)) && (
+                    <div className="flex justify-between gap-3">
+                      <span className="text-[#6e7a74]">{t("Current plan price")}</span>
+                      <span className="font-bold">{money(currentTotal)}</span>
+                    </div>
+                  )}
+                  {diff !== null && (
+                    <div className="flex justify-between gap-3">
+                      <span className="text-[#6e7a74]">{t("Difference per period")}</span>
+                      <span className={`font-extrabold ${diff > 0 ? "text-amber-700" : "text-primary"}`}>{diff > 0 ? "+" : diff < 0 ? "−" : ""}{money(Math.abs(diff))}</span>
+                    </div>
+                  )}
+                  {AFTER_CURRENT.includes(preview.changeType) && (
+                    <p className="text-[11px] text-[#6e7a74] pt-1">{t("Your current plan is not cut short: the new plan starts after it. You pay for the new plan now.")}</p>
+                  )}
+                </div>
+              );
+            })()}
             {change && <QuoteSummary quote={quote} loading={loading} error={quoteError} />}
             {quote && (
               <>

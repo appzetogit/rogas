@@ -307,6 +307,31 @@ export const registerRestaurant = async (payload, files) => {
         throw new ValidationError('Owner phone is required to register a restaurant');
     }
 
+    // PRD §21.1: a vendor type can be switched off in a city (ACM-191) or have new applications paused (ACM-192).
+    {
+        const { registrationStatus } = await import('../../../dailymealbox/platform/vendorTypeRules.js');
+        const { REGISTRABLE_VENDOR_TYPES } = await import('../../../dailymealbox/platform/acm.registry.js');
+        const type = vendorType || 'restaurant';
+        if (!REGISTRABLE_VENDOR_TYPES.includes(type)) throw new ValidationError('Choose a valid vendor type');
+        const status = await registrationStatus(type, mongoose.Types.ObjectId.isValid(String(zoneId || '')) ? { zoneId } : {});
+        if (!status.ok) throw new ValidationError(status.message);
+    }
+
+    // VAT number and payout account, checked by the country of the vendor's delivery zone (PL: NIP checksum, IBAN mod-97).
+    let vatNumberClean;
+    let accountNumberClean;
+    {
+        const { validateVatNumber, validateBankAccount } = await import('../../../../utils/taxBankValidation.js');
+        const zoneDoc = mongoose.Types.ObjectId.isValid(String(zoneId || '')) ? await FoodZone.findById(zoneId).select('country').lean() : null;
+        const country = zoneDoc?.country || '';
+        const vat = validateVatNumber(vatNumber, country);
+        if (!vat.ok) throw new ValidationError(vat.message);
+        const bank = validateBankAccount(accountNumber, country);
+        if (!bank.ok) throw new ValidationError(bank.message);
+        vatNumberClean = vat.value;
+        accountNumberClean = bank.value;
+    }
+
     await checkPhoneConflict(ownerPhone, "RESTAURANT");
 
     const { digits: ownerPhoneDigits, last10: ownerPhoneLast10 } = normalizePhone(ownerPhone);
@@ -473,7 +498,7 @@ export const registerRestaurant = async (payload, files) => {
             gstAddress,
             fssaiNumber,
             fssaiExpiry,
-            accountNumber,
+            accountNumber: accountNumberClean,
             ifscCode,
             accountHolderName,
             accountType,
@@ -481,7 +506,7 @@ export const registerRestaurant = async (payload, files) => {
             menuPdf,
             vendorType: vendorType || 'restaurant',
             kitchenPartnerId: kitchenPartnerId || null,
-            vatNumber: vatNumber || '',
+            vatNumber: vatNumberClean,
             mealSlots: Array.isArray(mealSlots) ? mealSlots : (typeof mealSlots === 'string' ? mealSlots.split(',').map(s=>s.trim()).filter(Boolean) : []),
             foodLicenceUrl: foodLicenceUrl || '',
             foodLicenceStatus: foodLicenceUrl ? 'valid' : 'not_uploaded',
@@ -492,16 +517,26 @@ export const registerRestaurant = async (payload, files) => {
         try {
             const { notifyAdminsSafely } = await import('../../../../core/notifications/firebase.service.js');
             void notifyAdminsSafely({
-                title: 'New Restaurant Registration 🏪',
-                body: `A new restaurant "${restaurant.restaurantName}" has registered and is pending approval.`,
+                title: 'New Vendor Registration 🏪',
+                body: `A new ${({ home_cook: 'home cook', cloud_kitchen: 'cloud kitchen', catering: 'catering', pantry_shop: 'pantry shop' })[restaurant.vendorType] || 'restaurant'} "${restaurant.restaurantName}" has registered and is pending approval.`,
                 data: {
                     type: 'new_registration',
                     subType: 'restaurant',
-                    id: String(restaurant._id)
+                    id: String(restaurant._id),
+                    link: '/admin/food/vendor-request'
                 }
             });
         } catch (e) {
             console.error('Failed to notify admins of new restaurant registration:', e);
+        }
+        // Open admin panels refresh the bell and the "Vendor Request" badge at once (push needs notification permission).
+        try {
+            const { getIO } = await import('../../../../config/socket.js');
+            getIO()?.to('admin').emit('new_vendor_registration', {
+                _id: String(restaurant._id), restaurantName: restaurant.restaurantName || '', vendorType: restaurant.vendorType || '', createdAt: restaurant.createdAt
+            });
+        } catch (e) {
+            console.error('Failed to emit new vendor registration to admins:', e);
         }
 
         return restaurant.toObject();
@@ -631,7 +666,7 @@ export const updateRestaurantProfile = async (restaurantId, body = {}) => {
     }
 
     const currentRestaurant = await FoodRestaurant.findById(restaurantId)
-        .select('restaurantName restaurantNameNormalized ownerPhone ownerPhoneDigits ownerPhoneLast10 primaryContactNumber status location zoneId')
+        .select('restaurantName restaurantNameNormalized ownerPhone ownerPhoneDigits ownerPhoneLast10 primaryContactNumber status location zoneId accountNumber ifscCode accountHolderName accountType upiId upiQrImage')
         .lean();
 
     if (!currentRestaurant) {
@@ -735,7 +770,18 @@ export const updateRestaurantProfile = async (restaurantId, body = {}) => {
         update.accountHolderName = String(body.accountHolderName || '').trim();
     }
     if (body.accountNumber !== undefined) {
-        update.accountNumber = String(body.accountNumber || '').replace(/\s|-/g, '').trim();
+        const raw = String(body.accountNumber || '').replace(/\s|-/g, '').trim();
+        if (raw) {
+            // Same rule (and stored form) as registration, by the country of the vendor's zone: in Poland an IBAN or the
+            // 26-digit NRB (stored as PL + 26), checked with its mod-97 check digits.
+            const { validateBankAccount } = await import('../../../../utils/taxBankValidation.js');
+            const zoneDoc = currentRestaurant.zoneId ? await FoodZone.findById(currentRestaurant.zoneId).select('country').lean() : null;
+            const bank = validateBankAccount(raw, zoneDoc?.country || '');
+            if (!bank.ok) throw new ValidationError(bank.message);
+            update.accountNumber = bank.value;
+        } else {
+            update.accountNumber = '';
+        }
     }
     if (body.ifscCode !== undefined) {
         update.ifscCode = String(body.ifscCode || '').trim().toUpperCase();
@@ -971,6 +1017,11 @@ export const updateRestaurantProfile = async (restaurantId, body = {}) => {
         delete update.state;
         delete update.pincode;
         delete update.landmark;
+    }
+
+    // Payout details saved again unchanged are not a change: they must not send an approved vendor back to review.
+    for (const f of ['accountNumber', 'ifscCode', 'accountHolderName', 'accountType', 'upiId', 'upiQrImage']) {
+        if (update[f] !== undefined && String(update[f] || '') === String(currentRestaurant[f] || '')) delete update[f];
     }
 
     if (!Object.keys(update).length) {

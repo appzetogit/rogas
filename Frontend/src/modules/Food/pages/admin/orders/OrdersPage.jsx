@@ -1,4 +1,5 @@
 import { useState, useEffect, useRef, useCallback, useMemo } from "react"
+import { formatMoney, platformCurrency } from "@/shared/payments/money"
 import { useSearchParams } from "react-router-dom"
 import io from "socket.io-client"
 import { FileText, Calendar, Package } from "lucide-react"
@@ -33,7 +34,7 @@ const statusConfig = {
   "food-on-the-way": { title: "Food On The Way Orders", color: "amber", icon: Package },
   "delivered": { title: "Delivered Orders", color: "emerald", icon: Package },
   "canceled": { title: "Canceled Orders", color: "rose", icon: Package },
-  "restaurant-cancelled": { title: "Restaurant Cancelled Orders", color: "red", icon: Package },
+  "restaurant-cancelled": { title: "Vendor Cancelled Orders", color: "red", icon: Package },
   "payment-failed": { title: "Payment Failed Orders", color: "red", icon: Package },
   "refunded": { title: "Refunded Orders", color: "sky", icon: Package },
   "offline-payments": { title: "Offline Payments", color: "slate", icon: Package },
@@ -390,20 +391,25 @@ export default function OrdersPage({ statusKey = "all" }) {
         createdAtCandidate && !Number.isNaN(createdAtCandidate.getTime())
           ? createdAtCandidate
           : null
+      // A DailyMealBox delivery has a delivery day (stored as UTC midnight) and a slot, not a clock time: show the day in
+      // UTC (so it never moves to the day before) and the slot name in place of the time.
       const date = createdAt
         ? createdAt.toLocaleDateString("en-GB", {
             day: "2-digit",
             month: "short",
             year: "numeric",
+            ...(order.isDmb ? { timeZone: "UTC" } : {}),
           }).toUpperCase()
         : ""
-      const time = createdAt
-        ? createdAt.toLocaleTimeString("en-US", {
-            hour: "2-digit",
-            minute: "2-digit",
-            hour12: true,
-          }).toUpperCase()
-        : ""
+      const time = order.isDmb
+        ? String(order.deliverySlot || "").replace(/_/g, " ").replace(/^./, (c) => c.toUpperCase())
+        : createdAt
+          ? createdAt.toLocaleTimeString("en-US", {
+              hour: "2-digit",
+              minute: "2-digit",
+              hour12: true,
+            }).toUpperCase()
+          : ""
 
       const pricing = order.pricing || {}
       const subtotal = Number(pricing.subtotal || 0)
@@ -462,12 +468,15 @@ export default function OrdersPage({ statusKey = "all" }) {
       } else if (backendStatus === "delivered") {
         displayStatus = "Delivered"
       } else if (backendStatus === "cancelled_by_restaurant") {
-        displayStatus = "Cancelled by Restaurant"
+        displayStatus = "Cancelled by Vendor"
       } else if (backendStatus === "cancelled_by_user") {
         displayStatus = "Cancelled by User"
       } else if (backendStatus === "cancelled_by_admin") {
         displayStatus = "Canceled"
       }
+      // DailyMealBox delivery statuses
+      const DMB_STATUS = { scheduled: "Scheduled", preparing: "Preparing", ready: "Ready for pickup", out_for_delivery: "On the way", skipped: "Skipped", failed: "Failed delivery" }
+      if (order.isDmb && DMB_STATUS[backendStatus]) displayStatus = DMB_STATUS[backendStatus]
 
       const dp = order.dispatch?.deliveryPartnerId
       const deliveryPartnerName =
@@ -824,7 +833,7 @@ export default function OrdersPage({ statusKey = "all" }) {
       if (response.data?.success) {
         const isWalletPayment = order.paymentType === "Wallet" || order.payment?.method === "wallet";
         toast.success(response.data?.message || (isWalletPayment 
-          ? `Wallet refund of \u20B9${refundAmount || order.totalAmount} processed successfully for order ${order.orderId}`
+          ? `Wallet refund of ${formatMoney(Number(refundAmount || order.totalAmount) || 0, order.currency || platformCurrency())} processed successfully for order ${order.orderId}`
           : `Refund initiated successfully for order ${order.orderId}`))
         // Update the order in the local state immediately to show "Refunded" status
         setOrders(prevOrders => 

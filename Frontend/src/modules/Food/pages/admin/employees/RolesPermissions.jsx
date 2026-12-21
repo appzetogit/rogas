@@ -213,7 +213,7 @@ export default function RolesPermissions() {
                         <div className="mt-8 flex justify-end">
                             <button 
                                 type="submit"
-                                className="bg-[#f57224] text-white px-6 py-2 rounded-md hover:bg-[#e06117] transition-colors shadow-sm"
+                                className="bg-[#1F7A63] text-white px-6 py-2 rounded-md hover:bg-[#186350] transition-colors shadow-sm"
                             >
                                 {editingRole ? 'Update Role' : 'Save Role'}
                             </button>
@@ -231,7 +231,7 @@ export default function RolesPermissions() {
                 <Can module="rolesEmployees" action="create">
                     <button 
                         onClick={openCreateForm}
-                        className="bg-[#f57224] text-white px-4 py-2 rounded shadow-sm hover:bg-[#e06117] transition-colors"
+                        className="bg-[#1F7A63] text-white px-4 py-2 rounded shadow-sm hover:bg-[#186350] transition-colors"
                     >
                         + Add New Role
                     </button>

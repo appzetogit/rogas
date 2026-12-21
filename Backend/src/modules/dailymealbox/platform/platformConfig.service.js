@@ -1,7 +1,7 @@
 import mongoose from 'mongoose';
 import crypto from 'crypto';
 import { DMBPlatformControl, DMBAdminAlert } from './platform.models.js';
-import { ACM_CONTROLS, ACM_BY_KEY, ACM_GROUPS, EU_LOCKED_VISIBILITY, coerceValue, defaultValueOf } from './acm.registry.js';
+import { ACM_CONTROLS, ACM_BY_KEY, ACM_GROUPS, ACM_HELP, EU_LOCKED_VISIBILITY, coerceValue, defaultValueOf } from './acm.registry.js';
 import { platformTimeZone } from '../../../utils/platformTime.js';
 import { logger } from '../../../utils/logger.js';
 
@@ -36,6 +36,10 @@ const loadZoneCities = async () => {
 
 export const invalidateZoneCityCache = () => {
     zoneCityCache = { at: 0, map: new Map(), cityZones: new Map() };
+    // The payment currency is read from the same cities: a city or zone change applies to the next payment at once.
+    import('../../payments/payments.settings.js').then((m) => m.invalidateCityCache()).catch(() => {});
+    // Address detection only counts zones of a city: adding/removing a zone from a city applies at once too.
+    import('../zones/zoneGeo.service.js').then((m) => m.invalidateZoneCache()).catch(() => {});
 };
 
 /** The AdminCity a delivery zone belongs to (or null when the zone is not attached to any city). */
@@ -110,6 +114,7 @@ export const listControlsForAdmin = async ({ cityId } = {}) => {
         const platformValue = { ...defaultValueOf(control), ...(platformDoc?.value || {}) };
         return {
             ...control,
+            help: ACM_HELP[control.key] || '',
             defaultValue: defaultValueOf(control),
             platformValue,
             cityOverride: cityDoc?.value || null,

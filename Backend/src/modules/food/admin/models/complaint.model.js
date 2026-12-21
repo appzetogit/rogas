@@ -1,4 +1,5 @@
 import mongoose from 'mongoose';
+import { platformCurrencySync } from '../../../payments/payments.settings.js';
 
 const statusTrailSchema = new mongoose.Schema({
     status: { type: String, enum: ['open', 'in_review', 'resolved', 'escalated', 'closed'], required: true },
@@ -14,7 +15,7 @@ const refundSplitSchema = new mongoose.Schema({
     commissionReturn: { type: Number, default: 0 },
     vatAmount: { type: Number, default: 0 },
     totalRefund: { type: Number, default: 0 },
-    currency: { type: String, default: 'PLN' },
+    currency: { type: String, default: platformCurrencySync },
     processedAt: { type: Date, default: null }
 }, { _id: false });
 

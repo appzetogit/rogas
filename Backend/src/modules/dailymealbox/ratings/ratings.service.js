@@ -133,7 +133,6 @@ export const rateOrder = async ({ userId, orderId, body = {} }) => {
     order.ratings = { mealQuality, deliveryExperience, overall };
     order.deliveryRating = deliveryExperience ?? overall;
     order.ratingFeedback = comment;
-    order.driverTip = Math.max(0, Number(body.tipAmount) || 0);
     order.isRated = true;
     order.ratedAt = new Date();
     await order.save();

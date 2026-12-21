@@ -4,6 +4,7 @@ import { GoogleMap, useJsApiLoader, Marker } from "@react-google-maps/api";
 import { useDeliveryStore } from "../store/useDeliveryStore";
 import { dmbDeliveryAPI } from "../../../services/api";
 import { useTranslation } from "react-i18next";
+import { currentGps } from "../utils/currentGps";
 
 const mapContainerStyle = {
   width: "100%",
@@ -24,7 +25,7 @@ const PickupVerification = ({
   const { isLoaded, loadError } = useJsApiLoader({
     id: 'google-map-script',
     googleMapsApiKey: import.meta.env.VITE_GOOGLE_MAPS_API_KEY || "",
-    libraries: ["places", "drawing", "geometry"]
+    libraries: ["places", "geometry"]
   });
 
   const riderLat = riderLocation?.lat || riderLocation?.latitude;
@@ -37,8 +38,9 @@ const PickupVerification = ({
     ? { lat: Number(riderLat), lng: Number(riderLng) }
     : { lat: Number(vendorLat), lng: Number(vendorLng) };
 
-  let distanceStr = "1.2 miles away";
-  let etaStr = "ETA 4 mins";
+  // Unknown until the phone reports its position (no made-up figures). Metric units: the platform runs in the EU.
+  let distanceStr = "";
+  let etaStr = "";
 
   if (riderLat && riderLng && order?.vendorLat && order?.vendorLng) {
     const getHaversineDistance = (lat1, lon1, lat2, lon2) => {
@@ -57,10 +59,10 @@ const PickupVerification = ({
     };
 
     const meters = getHaversineDistance(riderLat, riderLng, order?.vendorLat, order?.vendorLng);
-    const miles = (meters / 1609.34).toFixed(1);
-    const durationMins = Math.max(1, Math.round(miles / 0.3));
-    distanceStr = `${miles} miles away`;
-    etaStr = `ETA ${durationMins} mins`;
+    const distance = meters < 1000 ? `${Math.round(meters)} m` : `${(meters / 1000).toFixed(1)} km`;
+    const durationMins = Math.max(1, Math.round(meters / 400)); // ~24 km/h in city traffic
+    distanceStr = t("{{distance}} away", { distance });
+    etaStr = t("ETA {{count}} min", { count: durationMins });
   }
 
   const handleNavigate = () => {
@@ -73,8 +75,9 @@ const PickupVerification = ({
     if (batchOrders.length) {
       return batchOrders.map((o) => ({
         id: o.id,
-        name: [o.orderNumber, o.customerName].filter(Boolean).join(" · ") || t("Meal Boxes"),
-        quantity: o.boxCount || 1,
+        name: [o.orderNumber, o.customerName].filter(Boolean).join(" · ") || (o.type === "pantry" ? t("Pantry items") : t("Meal Boxes")),
+        quantity: o.type === "pantry" ? (o.itemCount || 1) : (o.boxCount || 1),
+        isPantry: o.type === "pantry",
         checked: false
       }));
     }
@@ -135,7 +138,7 @@ const PickupVerification = ({
         // Pass vendorId and slot for the new direct-to-vendor flow
         const vendorId = order?.vendorId || null;
         const slot = order?.slot || order?.deliverySlot || null;
-        const res = await dmbDeliveryAPI.verifyCollectionPin(finalPin, null, vendorId, slot);
+        const res = await dmbDeliveryAPI.verifyCollectionPin(finalPin, await currentGps(), vendorId, slot);
         if (res.data?.success) {
           setSuccess(true);
           setTimeout(() => {
@@ -238,6 +241,7 @@ const PickupVerification = ({
         </div>
       )}
 
+      {distanceStr && (
       <div className="absolute bottom-3 left-3 right-3 flex justify-between items-center bg-white/95 backdrop-blur-sm p-3 rounded-xl border border-[#bec9c3] shadow-sm z-10">
         <div className="flex items-center gap-2">
           <span className="w-2.5 h-2.5 bg-[#00604c] rounded-full inline-block" />
@@ -247,6 +251,7 @@ const PickupVerification = ({
           <span>{etaStr}</span>
         </div>
       </div>
+      )}
     </div>
 
     {
@@ -308,7 +313,7 @@ const PickupVerification = ({
           </div>
           <div className="flex-1">
             <p className="text-xs font-bold text-gray-900 leading-snug">{item.name}</p>
-            <p className="text-[10px] text-[#5d5f5b] mt-0.5">{t("Quantity: {{quantity}}x packs", { quantity: item.quantity })}</p>
+            <p className="text-[10px] text-[#5d5f5b] mt-0.5">{item.isPantry ? t("Quantity: {{quantity}} pantry item(s)", { quantity: item.quantity }) : t("Quantity: {{quantity}}x packs", { quantity: item.quantity })}</p>
           </div>
         </div>)}
       </div>

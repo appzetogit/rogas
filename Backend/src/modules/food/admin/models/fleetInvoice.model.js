@@ -1,4 +1,5 @@
 import mongoose from 'mongoose';
+import { platformCurrencySync } from '../../../payments/payments.settings.js';
 
 const invoiceLineSchema = new mongoose.Schema({
     driverId: { type: mongoose.Schema.Types.ObjectId, ref: 'FoodDeliveryPartner', required: true },
@@ -21,7 +22,7 @@ const fleetInvoiceSchema = new mongoose.Schema({
     vatRate: { type: Number, required: true, min: 0, max: 1 }, // fraction, from the city delivery VAT
     vatAmount: { type: Number, default: 0 },
     totalAmount: { type: Number, default: 0 }, // gross + VAT
-    currency: { type: String, default: 'PLN' },
+    currency: { type: String, default: platformCurrencySync },
     status: {
         type: String,
         enum: ['draft', 'submitted', 'approved', 'paid', 'rejected'],

@@ -12,6 +12,9 @@ import { useTranslation } from "react-i18next";
 import { getCurrentLanguage } from "../../../shared/i18n";
 import useMoney from "@/shared/payments/money";
 import ScrollStickyBar from "../../../shared/components/ScrollStickyBar";
+import { useNavigate } from 'react-router-dom';
+import VendorAvatar, { getProfileImageUrl } from "./VendorAvatar";
+import { platformDateStr, platformZoneCityIfDifferent } from "../../../shared/platform/platformTime";
 
 export default function HomeDashboard({
   profile,
@@ -35,6 +38,15 @@ export default function HomeDashboard({
 
   const [timingConfig, setTimingConfig] = useState(null);
   const { slots: slotList } = useDeliverySlots();
+  const navigate = useNavigate();
+
+  // Order cutoff of this vendor's type (PRD §13.7): e.g. catering locks 2 days before at 18:00.
+  const [typeSettings, setTypeSettings] = useState(null);
+  useEffect(() => {
+    if (profile?.vendorType === 'pantry_shop') return;
+    dmbVendorAPI.getTypeSettings().then((res) => setTypeSettings(res.data?.data || null)).catch(() => {});
+  }, [profile?.vendorType]);
+  const cutoffDayText = (n) => (n === 0 ? t("On the delivery day") : n === 1 ? t("The day before") : t("{{count}} days before", { count: n }));
 
   // Today's earnings: the vendor's share (food + food VAT - commission) of today's DELIVERED orders, from the server.
   const { money } = useMoney();
@@ -67,11 +79,6 @@ export default function HomeDashboard({
     return Number.isFinite(h) && Number.isFinite(m) ? h * 60 + m : null;
   };
 
-  const getArrivalTime = (slotKey) => {
-    const def = slotList.find((sl) => sl.key === (slotKey || getCurrentSlot()));
-    return def?.startTime || '';
-  };
-
 
   const getCurrentSlot = (config = timingConfig) => pickCurrentSlot(config, slotList);
 
@@ -79,7 +86,7 @@ export default function HomeDashboard({
   useEffect(() => {
     const checkActiveBatch = async () => {
       try {
-        const todayStr = new Date().toISOString().split('T')[0];
+        const todayStr = platformDateStr(0);
         const res = await dmbVendorAPI.getAssignedDriver(todayStr, getCurrentSlot());
         if (res.data?.success && res.data.batchId) {
           // Normalize to match what socket event expects
@@ -93,7 +100,8 @@ export default function HomeDashboard({
             otp: res.data.otp,
             status: res.data.batchStatus || null,
             deliveryDate: res.data.deliveryDate || null,
-            slot: res.data.slot || getCurrentSlot()
+            slot: res.data.slot || getCurrentSlot(),
+            etaMinutes: res.data.etaMinutes ?? null
           });
         } else {
           setLocalBatch(null);
@@ -108,14 +116,14 @@ export default function HomeDashboard({
   const displayBatch = acceptedBatch || localBatch;
   // A pickup of a later day (e.g. tomorrow's orders marked ready early in Testing Mode) shows its date next to the PIN.
   const batchDay = displayBatch?.deliveryDate ? String(displayBatch.deliveryDate).slice(0, 10) : null;
-  const laterDay = batchDay && batchDay > new Date().toISOString().split('T')[0]
+  const laterDay = batchDay && batchDay > platformDateStr(0)
     ? new Date(`${batchDay}T12:00:00Z`).toLocaleDateString(undefined, { day: 'numeric', month: 'short' })
     : null;
 
   const handleResendBatch = async () => {
     try {
       setIsResending(true);
-      const todayStr = new Date().toISOString().split('T')[0];
+      const todayStr = platformDateStr(0);
       const res = await dmbVendorAPI.resendBatch(todayStr, getCurrentSlot());
       if (res.data?.success) {
         alert(t("Request resent to delivery boys successfully!"));
@@ -160,7 +168,7 @@ export default function HomeDashboard({
   const handleTrackDriver = async () => {
     try {
       setIsTrackingDriver(true);
-      const todayStr = new Date().toISOString().split('T')[0];
+      const todayStr = platformDateStr(0);
       const res = await dmbVendorAPI.getAssignedDriver(todayStr, getCurrentSlot());
       if (res.data?.success && res.data.driver) {
         const { lastLat, lastLng, name } = res.data.driver;
@@ -179,11 +187,7 @@ export default function HomeDashboard({
 
   // Today's and tomorrow's real work: meal orders plus, for a pantry shop, pantry bag deliveries (each date + slot).
   const isPantryShop = profile?.vendorType === 'pantry_shop';
-  const localDate = (offset) => {
-    const d = new Date();
-    d.setDate(d.getDate() + offset);
-    return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}-${String(d.getDate()).padStart(2, '0')}`;
-  };
+  const localDate = (offset) => platformDateStr(offset); // delivery days are platform days, not the device's
   const [dayStats, setDayStats] = useState(null);
   useEffect(() => {
     let alive = true;
@@ -257,11 +261,7 @@ export default function HomeDashboard({
                 className="w-10 h-10 md:w-11 md:h-11 rounded-full bg-white/20 hover:bg-white/30 backdrop-blur-md border border-white/30 text-white flex items-center justify-center font-bold text-sm overflow-hidden shrink-0 cursor-pointer shadow-md transition-all active:scale-95"
                 title={t("Go to Profile")}
               >
-                {profile?.profileImage?.url || (typeof profile?.profileImage === 'string' && profile?.profileImage) ? (
-                  <img src={profile?.profileImage?.url || profile?.profileImage} alt={t("Profile")} className="w-full h-full object-cover" />
-                ) : (
-                  profile.avatarInitials || t("VP")
-                )}
+                <VendorAvatar src={getProfileImageUrl(profile)} initials={profile?.avatarInitials} alt={t("Profile")} iconSize={18} />
               </div>
             </div>
           </div>
@@ -272,14 +272,30 @@ export default function HomeDashboard({
               <p className="text-2xl md:text-3xl font-extrabold text-white">{totalOrders || 0}</p>
               <p className="text-[10px] uppercase tracking-wider text-white/70 font-bold mt-0.5">{t("Today")}</p>
             </div>
-            <div className="border-r border-white/10">
-              <p className="text-2xl md:text-3xl font-extrabold text-white">{subscriberCount ?? subsCount}</p>
-              <p className="text-[10px] uppercase tracking-wider text-white/70 font-bold mt-0.5">{t("Subscribers")}</p>
-            </div>
-            <div>
-              <p className="text-2xl md:text-3xl font-extrabold text-white">{oneTimeCount || 0}</p>
-              <p className="text-[10px] uppercase tracking-wider text-white/70 font-bold mt-0.5">{t("One-time")}</p>
-            </div>
+            {isPantryShop ? (
+              <>
+                {/* A pantry shop has no meal subscribers: tomorrow's bags, and its order mode (ACM-126, admin-set, read-only). */}
+                <div className="border-r border-white/10">
+                  <p className="text-2xl md:text-3xl font-extrabold text-white">{tomorrowCount ?? 0}</p>
+                  <p className="text-[10px] uppercase tracking-wider text-white/70 font-bold mt-0.5">{t("Tomorrow")}</p>
+                </div>
+                <div className="flex flex-col items-center justify-center">
+                  <p className="text-[13px] md:text-sm font-extrabold text-white leading-8">{profile?.pantryOrderMode === 'ondemand' ? t("On-Demand") : t("Subscription")}</p>
+                  <p className="text-[10px] uppercase tracking-wider text-white/70 font-bold mt-0.5">{t("Order mode")}</p>
+                </div>
+              </>
+            ) : (
+              <>
+                <div className="border-r border-white/10">
+                  <p className="text-2xl md:text-3xl font-extrabold text-white">{subscriberCount ?? subsCount}</p>
+                  <p className="text-[10px] uppercase tracking-wider text-white/70 font-bold mt-0.5">{t("Subscribers")}</p>
+                </div>
+                <div>
+                  <p className="text-2xl md:text-3xl font-extrabold text-white">{oneTimeCount || 0}</p>
+                  <p className="text-[10px] uppercase tracking-wider text-white/70 font-bold mt-0.5">{t("One-time")}</p>
+                </div>
+              </>
+            )}
           </div>
         </div>
       </div>
@@ -326,7 +342,9 @@ export default function HomeDashboard({
                     ? (displayBatch.status === 'collected'
                       ? t("Collected by {{driverName}}", { driverName: displayBatch.driverName || 'Driver' })
                       : (displayBatch.driverName 
-                        ? t("Driver {{driverName}} arrives at ~{{getArrivalTime}}", { driverName: displayBatch.driverName, getArrivalTime: getArrivalTime(displayBatch.slot) })
+                        ? (displayBatch.etaMinutes
+                          ? t("Driver {{driverName}} is about {{count}} min away", { driverName: displayBatch.driverName, count: displayBatch.etaMinutes })
+                          : t("Driver {{driverName}} is assigned", { driverName: displayBatch.driverName }))
                         : t("No driver assigned yet")))
                     : t("No driver assigned yet")}
                 </p>
@@ -343,7 +361,7 @@ export default function HomeDashboard({
                     className="text-[12px] text-primary font-bold flex items-center gap-1 mt-1 hover:underline"
                   >
                     <Phone className="w-3.5 h-3.5" />
-                    {displayBatch.driverPhone}
+                    {t("Call driver")}
                   </a>
                 )}
               </div>
@@ -426,6 +444,20 @@ export default function HomeDashboard({
               {todayEarnings.loading ? '…' : todayEarnings.data ? money(todayEarnings.data.delivered.net, { compact: true }) : '—'}
             </p>
           </div>
+
+          {/* Order cutoff card (vendor type rules) */}
+          {typeSettings?.rules && (
+            <button
+              onClick={() => navigate('/vendor/profile?view=cutoffs')}
+              className="w-full bg-white rounded-2xl p-4 shadow-xs border border-slate-100 text-left hover:shadow-md transition-all duration-300 space-y-1 cursor-pointer"
+            >
+              <p className="text-[11px] text-slate-400 font-extrabold uppercase tracking-widest flex items-center gap-1.5"><Clock className="w-3.5 h-3.5" />{t("Order cutoff")}</p>
+              <p className="text-[14px] font-black text-primary">{cutoffDayText(typeSettings.cutoffInForce.daysBefore)}, {typeSettings.cutoffInForce.time}{platformZoneCityIfDifferent() ? ` ${t("({{city}} time)", { city: platformZoneCityIfDifferent() })}` : ""}</p>
+              <p className="text-[11px] text-slate-500 font-medium">
+                {t("First day customers can still book: {{date}}. Capacity {{n}} portions/day.", { date: typeSettings.earliestOpenDate, n: typeSettings.effectiveCapacity })}
+              </p>
+            </button>
+          )}
 
           {/* Tomorrow forecast card */}
           <div className="bg-white rounded-2xl p-5 shadow-xs border border-slate-100 space-y-4 text-left hover:shadow-md transition-all duration-300">

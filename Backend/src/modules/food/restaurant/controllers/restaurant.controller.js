@@ -191,7 +191,9 @@ export const getRestaurantComplaintsController = async (req, res, next) => {
 export const listZonesController = async (req, res, next) => {
     try {
         const { FoodZone } = await import('../../admin/models/zone.model.js');
-        const zones = await FoodZone.find({ isActive: true }).select('name zoneName country').lean();
+        const { liveZoneFilter } = await import('../../../dailymealbox/zones/zoneGeo.service.js');
+        // Only sub-zones of a city can be chosen (vendor registration and profile).
+        const zones = await FoodZone.find(await liveZoneFilter()).select('name zoneName country').lean();
         return sendResponse(res, 200, 'Zones fetched successfully', { zones });
     } catch (error) {
         next(error);

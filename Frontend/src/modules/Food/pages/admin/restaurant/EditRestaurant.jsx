@@ -87,6 +87,7 @@ const normalizeDetailsFormFromRestaurant = (restaurant) => {
     closingTime: restaurant?.closingTime || restaurant?.deliveryTimings?.closingTime || "",
     isActive: restaurant?.isActive !== false,
     vendorType: restaurant?.vendorType || "",
+    pantryOrderMode: restaurant?.pantryOrderMode || "subscription",
     kitchenPartnerId: restaurant?.kitchenPartnerId?._id || restaurant?.kitchenPartnerId || "",
   }
 }
@@ -123,6 +124,73 @@ async function loadGooglePlaces() {
   })
 
   return !!window.google?.maps?.places?.Autocomplete
+}
+
+/**
+ * "Zones served" (PRD §13): the zones this vendor delivers to besides its own. Same city only (the server checks).
+ * Saved on its own, so it never touches the location form.
+ */
+function ZonesServedSection({ restaurant, zones, onSaved }) {
+  const ownZone = normalizeZoneId(restaurant?.zoneId)
+  const initial = useMemo(() => (restaurant?.deliveryZoneIds || []).map(normalizeZoneId).filter((z) => z && z !== ownZone), [restaurant, ownZone])
+  const [picked, setPicked] = useState(initial)
+  const [saving, setSaving] = useState(false)
+  const [message, setMessage] = useState("")
+  useEffect(() => setPicked(initial), [initial])
+
+  const toggle = (zid) => setPicked((p) => (p.includes(zid) ? p.filter((z) => z !== zid) : [...p, zid]))
+  const save = async () => {
+    try {
+      setSaving(true)
+      setMessage("")
+      const res = await adminAPI.updateRestaurant(restaurant._id || restaurant.id, { deliveryZoneIds: picked.length ? [ownZone, ...picked] : [] })
+      onSaved?.(res?.data?.data?.restaurant || res?.data?.data || null)
+      setMessage("Zones served saved.")
+    } catch (e) {
+      setMessage(e?.response?.data?.message || "Could not save the zones served.")
+    } finally {
+      setSaving(false)
+    }
+  }
+  // Only zones of the vendor's own city (the server refuses others). Without city data, every other zone is listed.
+  const sameCity = Array.isArray(restaurant?.cityZoneIds) && restaurant.cityZoneIds.length ? new Set(restaurant.cityZoneIds.map(String)) : null
+  const others = zones.filter((z) => {
+    const zid = normalizeZoneId(z?._id || z?.id)
+    return zid !== ownZone && (!sameCity || sameCity.has(zid))
+  })
+
+  return (
+    <section className="bg-white rounded-xl border border-slate-200 p-5 space-y-3">
+      <div className="flex items-center justify-between gap-3">
+        <div>
+          <h3 className="text-base font-bold text-slate-900">Zones served</h3>
+          <p className="text-xs text-slate-500">The vendor always delivers in its own zone. Tick other zones of the same city it also delivers to.</p>
+        </div>
+        <Button onClick={save} disabled={saving || !ownZone}>
+          {saving ? <Loader2 className="w-4 h-4 animate-spin" /> : <Save className="w-4 h-4" />}
+          <span className="ml-1">Save zones</span>
+        </Button>
+      </div>
+      {!ownZone ? (
+        <p className="text-sm text-amber-700">Set the vendor's service zone first.</p>
+      ) : others.length === 0 ? (
+        <p className="text-sm text-slate-500">There are no other zones.</p>
+      ) : (
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
+          {others.map((z) => {
+            const zid = normalizeZoneId(z?._id || z?.id)
+            return (
+              <label key={zid} className="flex items-center gap-2 text-sm text-slate-700 cursor-pointer">
+                <input type="checkbox" checked={picked.includes(zid)} onChange={() => toggle(zid)} />
+                {z?.name || z?.zoneName || zid}
+              </label>
+            )
+          })}
+        </div>
+      )}
+      {message && <p className="text-xs font-semibold text-slate-600">{message}</p>}
+    </section>
+  )
 }
 
 export default function EditRestaurant() {
@@ -164,7 +232,7 @@ export default function EditRestaurant() {
         const data = res?.data?.data || null
         if (!mounted) return
         if (!res?.data?.success || !data) {
-          setError(res?.data?.message || "Failed to load restaurant")
+          setError(res?.data?.message || "Failed to load vendor")
           setRestaurant(null)
           return
         }
@@ -175,7 +243,7 @@ export default function EditRestaurant() {
       } catch (e) {
         debugError(e)
         if (!mounted) return
-        setError(e?.response?.data?.message || "Failed to load restaurant")
+        setError(e?.response?.data?.message || "Failed to load vendor")
       } finally {
         if (mounted) setLoading(false)
       }
@@ -335,6 +403,7 @@ export default function EditRestaurant() {
         closingTime: detailsForm.closingTime,
         isActive: detailsForm.isActive !== false,
         vendorType: detailsForm.vendorType || undefined,
+        pantryOrderMode: detailsForm.vendorType === 'pantry_shop' ? detailsForm.pantryOrderMode : undefined,
         kitchenPartnerId: detailsForm.kitchenPartnerId || undefined,
       }
 
@@ -345,7 +414,7 @@ export default function EditRestaurant() {
       }
       alert("Restaurant details updated successfully")
     } catch (e) {
-      alert(e?.response?.data?.message || "Failed to update restaurant details")
+      alert(e?.response?.data?.message || "Failed to update vendor details")
     } finally {
       setSavingDetails(false)
     }
@@ -393,7 +462,7 @@ export default function EditRestaurant() {
       }
       alert("Restaurant location updated successfully")
     } catch (e) {
-      alert(e?.response?.data?.message || "Failed to update restaurant location")
+      alert(e?.response?.data?.message || "Failed to update vendor location")
     } finally {
       setSavingLocation(false)
     }
@@ -492,6 +561,20 @@ export default function EditRestaurant() {
                     <option value="pantry_shop">Pantry Shop</option>
                   </select>
                 </div>
+                {detailsForm.vendorType === 'pantry_shop' && (
+                  <div>
+                    <Label>Pantry Order Mode</Label>
+                    <select
+                      className="flex h-9 w-full rounded-md border border-slate-200 bg-transparent px-3 py-1 text-sm shadow-sm transition-colors focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-slate-950 mt-2"
+                      value={detailsForm.pantryOrderMode}
+                      onChange={(e) => setDetailsForm((p) => ({ ...p, pantryOrderMode: e.target.value }))}
+                    >
+                      <option value="subscription">Subscription (repeat days in one order)</option>
+                      <option value="ondemand">On-Demand (one delivery per order)</option>
+                    </select>
+                    <p className="text-xs text-slate-500 mt-1">ACM-126: set by admin per shop. The shop cannot change it.</p>
+                  </div>
+                )}
                 {detailsForm.vendorType === 'home_cook' && (
                   <div>
                     <Label>Kitchen Partner</Label>
@@ -627,7 +710,7 @@ export default function EditRestaurant() {
                   <Label>Search location</Label>
                   <Input
                     ref={locationSearchInputRef}
-                    placeholder="Start typing your restaurant address..."
+                    placeholder="Start typing your vendor address..."
                     className="mt-1 bg-white text-sm text-black! dark:text-white! placeholder:text-gray-500 dark:placeholder:text-gray-400 caret-black dark:caret-white"
                     style={{ color: "#000", WebkitTextFillColor: "#000" }}
                   />
@@ -666,6 +749,11 @@ export default function EditRestaurant() {
                 </div>
               </div>
             </section>
+            <ZonesServedSection
+              restaurant={restaurant}
+              zones={zones}
+              onSaved={(updated) => updated && setRestaurant((prev) => ({ ...(prev || {}), ...updated }))}
+            />
           </div>
             )}
 

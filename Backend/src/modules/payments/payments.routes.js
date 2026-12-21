@@ -25,7 +25,7 @@ const ownsTransaction = (req, tx) => {
 export const paymentsRouter = express.Router();
 
 /**
- * GET /api/v1/payments/methods?zoneId=|vendorId=|country=|dialCode=
+ * GET /api/v1/payments/methods?zoneId=|vendorId=|cityId=|country=|dialCode=
  * What the checkout screen may offer this customer. Public: it reveals nothing but provider names and the currency.
  */
 paymentsRouter.get('/methods', async (req, res) => {
@@ -35,7 +35,7 @@ paymentsRouter.get('/methods', async (req, res) => {
             const { FoodRestaurant } = await import('../food/restaurant/models/restaurant.model.js');
             zoneId = (await FoodRestaurant.findById(req.query.vendorId).select('zoneId').lean())?.zoneId;
         }
-        const ctx = await resolvePaymentContext({ zoneId, country: req.query.country, dialCode: req.query.dialCode });
+        const ctx = await resolvePaymentContext({ zoneId, cityId: req.query.cityId, country: req.query.country, dialCode: req.query.dialCode });
         const ids = await resolveProviders(ctx);
         res.json({
             success: true,

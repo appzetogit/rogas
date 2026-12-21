@@ -112,7 +112,22 @@ after(async () => {
     await disconnect();
 });
 
-const checkout = (body, token = tok.user) => call('POST', '/v1/dmb/pantry-orders/checkout', { token, body: { vendorId: String(shop._id), deliveryAddress: w.address, provider: 'mock', ...body } });
+// Booking closes an hour before a slot starts, while the shop and driver steps below need the slots running "now" (they
+// start at midnight). So each booking is made as if earlier in the day: for the request the slots start at 23:59.
+const withBookingOpen = async (request) => {
+    const { listSlots } = await import('../src/modules/dailymealbox/deliverySlot/deliverySlot.service.js');
+    const keys = [SLOT, 'dinner'];
+    const saved = await M.DeliverySlot.find({ key: { $in: keys } }).select('key startTime').lean();
+    await M.DeliverySlot.updateMany({ key: { $in: keys } }, { $set: { startTime: '23:59' } });
+    await listSlots();
+    try {
+        return await request();
+    } finally {
+        for (const s of saved) await M.DeliverySlot.updateOne({ key: s.key }, { $set: { startTime: s.startTime } });
+        await listSlots();
+    }
+};
+const checkout = (body, token = tok.user) => withBookingOpen(() => call('POST', '/v1/dmb/pantry-orders/checkout', { token, body: { vendorId: String(shop._id), deliveryAddress: w.address, provider: 'mock', ...body } }));
 const pay = (created, token = tok.user) => call('POST', `/v1/payments/${created.body.payment.transactionId}/mock-confirm`, { token });
 
 test('1. customer buys a meal subscription (kitchen A); a meal order exists for today', async () => {
@@ -231,10 +246,11 @@ test('2d. delivery fee (admin "Pantry Delivery Fee") and per-item slots: lunch 5
 
     await setPantryDeliveryFee(3);
     res = await checkout(cart);
-    // two deliveries (lunch + dinner) x 3 = 6 on top: 250 + 20 + 6 + 2 = 278
-    assert.equal((await M.Tx.findOne({ publicId: res.body.payment.transactionId }).lean()).amountMinor, 27800);
+    // two deliveries (lunch + dinner) x 3 = 6, plus the city's 23 % delivery VAT on it (1.38): 250 + 20 + 6 + 1.38 + 2 = 279.38
+    assert.equal((await M.Tx.findOne({ publicId: res.body.payment.transactionId }).lean()).amountMinor, 27938);
     assert.equal(res.body.orders.reduce((n, o) => n + o.pricing.deliveryFee, 0), 6);
-    assert.equal(Math.round(res.body.orders.reduce((n, o) => n + o.pricing.total, 0) * 100), 27800, 'the orders add up to the payment');
+    assert.equal(Math.round(res.body.orders.reduce((n, o) => n + o.pricing.deliveryVatAmount, 0) * 100), 138, 'delivery VAT of the two orders');
+    assert.equal(Math.round(res.body.orders.reduce((n, o) => n + o.pricing.total, 0) * 100), 27938, 'the orders add up to the payment');
     await M.PantryOrder.deleteMany({ status: 'pending_payment' });
 
     // The same day + slot in two groups is one driver visit: charged once.
@@ -252,6 +268,53 @@ test('2d. delivery fee (admin "Pantry Delivery Fee") and per-item slots: lunch 5
     await setPantryDeliveryFee(0);
     await w.DMBSubscription.updateMany({ status: 'paused' }, { $set: { status: 'active' } });
     await restoreBags();
+});
+
+test('2g. pantry delivery fee set by admin (platform, then a city of its own) is what the customer is quoted and pays, with delivery VAT', async () => {
+    const { updateFeeSettings, setCityFees } = await import('../src/modules/dailymealbox/platform/fees.service.js');
+    await w.DMBSubscription.updateMany({ status: 'active' }, { $set: { status: 'paused' } }); // no meal trip to share
+    const restoreBags = await isolatePaidBags();
+    const snack = await M.FoodItem.create({ restaurantId: shop._id, name: 'Fee snack', price: 50 });
+    const cart = { groups: [{ items: [{ pantryItemId: String(snack._id), quantity: 1 }], deliveryDates: [todayStr], deliverySlots: [SLOT] }] };
+    const quote = async () => (await withBookingOpen(() => call('POST', '/v1/dmb/pantry-orders/quote', { token: tok.user, body: { vendorId: String(shop._id), deliveryAddress: w.address, ...cart } }))).body.quote;
+    try {
+        // Fee Management, platform: 3 per pantry delivery.
+        await updateFeeSettings({ pantryDeliveryFee: 3 });
+        let q = await quote();
+        assert.equal(q.deliveryFeePerDelivery, 3);
+        assert.equal(q.deliveryFee, 3);
+        assert.equal(q.deliveryVatAmount, 0.69, '23 % delivery VAT on 3');
+        // 50 + 8 % (4) + 3 + 0.69 + platform fee 2
+        assert.equal(q.total, 59.69);
+
+        // Fee Management, the city's own amount wins over the platform one.
+        await setCityFees(w.city._id, { pantryDeliveryFee: 4 });
+        q = await quote();
+        assert.equal(q.deliveryFee, 4);
+        assert.equal(q.deliveryVatAmount, 0.92);
+        assert.equal(q.total, 60.92);
+        // ...and checkout charges exactly what was quoted.
+        const res = await checkout(cart);
+        assert.equal(res.status, 200, JSON.stringify(res.body));
+        assert.equal((await M.Tx.findOne({ publicId: res.body.payment.transactionId }).lean()).amountMinor, 6092);
+        assert.equal(res.body.orders[0].pricing.deliveryFee, 4);
+        assert.equal(res.body.orders[0].pricing.deliveryVatAmount, 0.92);
+        await M.PantryOrder.deleteMany({ status: 'pending_payment' });
+
+        // Clearing the city's amount falls back to the platform fee; 0 everywhere = free delivery.
+        await setCityFees(w.city._id, { pantryDeliveryFee: null });
+        assert.equal((await quote()).deliveryFee, 3);
+        await updateFeeSettings({ pantryDeliveryFee: 0 });
+        q = await quote();
+        assert.equal(q.deliveryFee, 0);
+        assert.equal(q.deliveryVatAmount, 0);
+    } finally {
+        await setCityFees(w.city._id, { pantryDeliveryFee: null });
+        await updateFeeSettings({ pantryDeliveryFee: 0 });
+        await M.PantryOrder.deleteMany({ status: 'pending_payment' });
+        await w.DMBSubscription.updateMany({ status: 'paused' }, { $set: { status: 'active' } });
+        await restoreBags();
+    }
 });
 
 test('2e. size variants: the app sends "<itemId>-<variant>"; priced at the variant price, bad ids are a 400 not a 500', async () => {
@@ -515,7 +578,11 @@ test('11. the same customer: a kitchen meal and a pantry bag in the SAME slot, o
     assert.equal(drops.length, 2, 'the meal and the bag are both drops for the same customer');
     assert.ok(drops.every((d) => d.slot === SLOT), 'the bag stop carries its slot');
     assert.equal(route.body.vendorName, 'Maria Kitchen + Corner Pantry'.split(' + ').sort((a, b) => route.body.vendorName.indexOf(a) - route.body.vendorName.indexOf(b)).join(' + '));
-    assert.equal(route.body.totalMealBoxCount, 2);
+    // Meals are counted in boxes, the bag in items (1 milk): the driver never reads "meal boxes" for groceries.
+    assert.equal(route.body.totalMealBoxCount, 1);
+    assert.equal(route.body.totalPantryItemCount, 1);
+    const pantryDrop = drops.find((d) => d.isPantry);
+    assert.ok(pantryDrop && pantryDrop.itemCount === 1, 'the bag stop is marked pantry with its item count');
     // The shop is not on the driver's usual list, yet its stop shows on the today-route once its pickup is accepted.
     const slotRoute = await call('GET', '/v1/dmb/driver/slot-route', { token: tok.driver });
     assert.ok(slotRoute.body.stops.some((s) => s.type === 'pickup' && s.name === 'Corner Pantry'), 'accepted vendor shows even if not on the usual list');

@@ -26,10 +26,21 @@ export const DMBZoneValidationAttempt = mongoose.model('DMBZoneValidationAttempt
 let zoneCache = { at: 0, zones: [] };
 export const invalidateZoneCache = () => { zoneCache = { at: 0, zones: [] }; };
 
+/**
+ * The zones the platform runs on: active sub-zones of a city (Admin › City & Sub-Zones). A zone that belongs to no city
+ * has no currency, VAT, charges, hub or driver planning, so it never counts — for address detection, vendor/driver
+ * zone lists or anything else. Such leftovers are listed for the admin under City & Sub-Zones to attach or delete.
+ */
+export const liveZoneFilter = async () => {
+    const { AdminCity } = await import('../../food/admin/models/adminCity.model.js');
+    const cities = await AdminCity.find({}).select('zoneIds').lean();
+    return { isActive: true, _id: { $in: cities.flatMap((c) => c.zoneIds || []) } };
+};
+
 const activeZones = async () => {
     if (Date.now() - zoneCache.at < 60_000) return zoneCache.zones;
     const { FoodZone } = await import('../../food/admin/models/zone.model.js');
-    const zones = await FoodZone.find({ isActive: true }).select('name zoneName serviceLocation country coordinates').lean();
+    const zones = await FoodZone.find(await liveZoneFilter()).select('name zoneName serviceLocation country coordinates').lean();
     zoneCache = { at: Date.now(), zones };
     return zones;
 };
@@ -143,10 +154,10 @@ export const vendorPoint = (vendor) => {
  */
 export const vendorLocationProblem = async ({ lat, lng, zoneId }) => {
     if (lat === null || lat === undefined || lng === null || lng === undefined || !Number.isFinite(Number(lat)) || !Number.isFinite(Number(lng))) {
-        return { code: 'NO_COORDINATES', message: 'Set the kitchen location pin on the map so we can place it in a delivery zone.' };
+        return { code: 'NO_COORDINATES', message: 'Set your location pin on the map so we can place it in a delivery zone.' };
     }
     if (Number(lat) === 0 && Number(lng) === 0) {
-        return { code: 'NO_COORDINATES', message: 'Set the kitchen location pin on the map so we can place it in a delivery zone.' };
+        return { code: 'NO_COORDINATES', message: 'Set your location pin on the map so we can place it in a delivery zone.' };
     }
     const found = await detectZone(Number(lat), Number(lng));
     if (!found) {

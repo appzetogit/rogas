@@ -45,7 +45,8 @@ export const assertPriceFloor = async ({ subscriptionPlanId, slots, pricing, mea
 /** Starts the provider payment for a pending subscription and shapes the response the checkout screen reads. */
 export const startSubscriptionPayment = async ({ userId, subscription, amount, zoneId, provider, returnPath, cancelPath, language, description }) => {
     const user = await FoodUser.findById(userId).select('name email phone countryCode').lean();
-    const ctx = await resolvePaymentContext({ zoneId, dialCode: user?.countryCode });
+    // A shop order is charged in the currency of its zone's city — the same rule its price screen uses, never the phone's country.
+    const ctx = await resolvePaymentContext({ zoneId });
     const available = await resolveProviders({ country: ctx.country, currency: ctx.currency });
     if (!available.length) throw new PaymentsError('No payment method is available for your region right now. Please contact support.', 503, 'NO_PROVIDER');
     if (provider && !available.includes(provider)) throw new PaymentsError('That payment method is not available', 400, 'PROVIDER_NOT_AVAILABLE');
@@ -86,7 +87,8 @@ const quoteInputFrom = (b) => ({
     deliveryDaysList: b.deliveryDaysList,
     daySlots: b.daySlots,
     familyBox: b.familyBox,
-    rotation: b.rotation
+    rotation: b.rotation,
+    couponCode: b.couponCode ? String(b.couponCode).slice(0, 40) : undefined
 });
 
 /** A cash-on-delivery subscription needs no payment: activate it now (vendor told, today's/tomorrow's orders created). */
@@ -143,6 +145,7 @@ router.post('/quote', authMiddleware, requireRoles('USER', 'EMPLOYEE'), async (r
 router.post('/create-order', authMiddleware, requireRoles('USER', 'EMPLOYEE'), async (req, res) => {
     let subscription = null;
     let heldPointsRef = null;
+    let heldCouponRef = null;
     const userId = req.user?.userId || req.user?._id;
     try {
         const b = req.body || {};
@@ -165,9 +168,17 @@ router.post('/create-order', authMiddleware, requireRoles('USER', 'EMPLOYEE'), a
         });
         subscription = created.subscription;
 
+        // Coupon (ACM-19): one use is held for this order now, kept when it is paid, given back if the payment fails.
+        const coupons = await import('../coupons/coupon.service.js');
+        if (created.quote.coupon?.valid) {
+            await coupons.reserveCoupon({ coupon: created.quote.coupon, kind: 'customer', ownerId: userId, refType: 'subscription', refId: subscription.subscriptionId, currency: created.quote.currency });
+            heldCouponRef = subscription.subscriptionId;
+        }
+
         // Pay per delivery: nothing to charge now — the subscription is active at once (PRD §8.6).
         if (paymentMode === 'cod') {
             const active = await activateCod(subscription);
+            if (heldCouponRef) await coupons.confirmCoupon({ refType: 'subscription', refId: heldCouponRef }).catch(() => {});
             subscription = null; // activated: never delete it below
             logger.info(`DMB cash-on-delivery subscription ${active.subscriptionId} created, ${created.cod.deliveryCount} deliveries, ${created.cod.total} in cash`);
             return res.status(201).json({ success: true, cod: true, subscription: { subscriptionId: active.subscriptionId, _id: active._id, status: active.status }, quote: created.quote });
@@ -196,7 +207,11 @@ router.post('/create-order', authMiddleware, requireRoles('USER', 'EMPLOYEE'), a
         body.loyalty = redemption;
         return res.status(201).json(body);
     } catch (err) {
-        // Nothing was paid, so do not leave a half-made subscription (or points taken for it) behind.
+        // Nothing was paid, so do not leave a half-made subscription (or points / a coupon use taken for it) behind.
+        if (heldCouponRef && subscription) {
+            const { releaseCoupon } = await import('../coupons/coupon.service.js');
+            await releaseCoupon({ refType: 'subscription', refId: heldCouponRef, note: 'Payment could not be started' }).catch(() => {});
+        }
         if (heldPointsRef) {
             const { releaseRedemption } = await import('../loyalty/loyalty.service.js');
             await releaseRedemption({ kind: 'subscription', refId: heldPointsRef, note: 'Payment could not be started' }).catch(() => {});

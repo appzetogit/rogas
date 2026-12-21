@@ -148,7 +148,7 @@ export default function VendorSubscribers({ vendorId }) {
                   <th className="py-3 px-4 font-semibold">Subscription ID</th>
                   <th className="py-3 px-4 font-semibold">Plan</th>
                   <th className="py-3 px-4 font-semibold">Meals</th>
-                  <th className="py-3 px-4 font-semibold">Days Left</th>
+                  <th className="py-3 px-4 font-semibold">Deliveries Left</th>
                   <th className="py-3 px-4 font-semibold">Status</th>
                   <th className="py-3 px-4 font-semibold">Revenue</th>
                   <th className="py-3 px-4 font-semibold text-center">Action</th>
@@ -177,7 +177,7 @@ export default function VendorSubscribers({ vendorId }) {
                     </td>
                     <td className="py-3 px-4">
                       {sub.status === "active" ? (
-                        <span className="font-medium text-slate-800">{sub.remainingDays} days</span>
+                        <span className="font-medium text-slate-800">{sub.deliveriesLeft ?? sub.remainingDays} <span className="text-slate-400 font-normal">of {sub.totalDeliveries ?? "-"}</span></span>
                       ) : (
                         <span className="text-slate-400">-</span>
                       )}

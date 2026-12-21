@@ -11,9 +11,13 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 import { Award, Camera, Edit2, LogOut, CheckCircle2, AlertCircle, Info, FileText, Download, Check, Save, Upload, MapPin, Search, ArrowLeft, ArrowRight, ShieldCheck, HelpCircle, X, Shield, History, Landmark, Wallet, Receipt, AlertTriangle, Locate, UserCheck, Store, ChevronRight, ClipboardCheck, Truck, Hourglass, Users, Headset, Clock, PlusCircle, Plus, Inbox, Ticket, ImagePlus, Send, CheckCircle, Loader2, Star } from 'lucide-react';
 import { Trans, useTranslation } from "react-i18next";
 import LanguageSwitcher from "../../../shared/i18n/LanguageSwitcher";
+import { validateBankAccount } from "../../../shared/utils/taxBankValidation";
 import DeleteAccountDialog from "./DeleteAccountDialog";
+import CutoffCapacitySettings from "./CutoffCapacitySettings";
+import VendorAvatar, { getProfileImageUrl } from "./VendorAvatar";
 import useMoney from "@/shared/payments/money";
 import { getCurrentLanguage } from "@/shared/i18n";
+import { vendorTerm } from "../vendorTerms";
 
 const mapContainerStyle = {
   width: '100%',
@@ -23,7 +27,9 @@ const mapContainerStyle = {
 function LocationZoneSettings({ profile, onBack, onSave, triggerToast }) {
   const { t: tr } = useTranslation("vendor");
   const [zones, setZones] = useState([]);
-  const [selectedZone, setSelectedZone] = useState(profile?.zoneId || '');
+  // zoneId may arrive populated ({ _id, name }) or as an id string.
+  const zoneIdOf = (z) => (z && typeof z === 'object' ? String(z._id || z.id || '') : String(z || ''));
+  const [selectedZone, setSelectedZone] = useState(zoneIdOf(profile?.zoneId));
   const [address, setAddress] = useState(profile?.location?.formattedAddress || profile?.location?.address || profile?.address || '');
   // No hidden default location: a kitchen without a real pin must set one (a default put kitchens in Warsaw).
   const [lat, setLat] = useState(profile?.location?.latitude || profile?.location?.coordinates?.[1] || null);
@@ -32,7 +38,7 @@ function LocationZoneSettings({ profile, onBack, onSave, triggerToast }) {
   const [showConfirmModal, setShowConfirmModal] = useState(false);
   // The zone that really covers the pin (checked with the server). Starts as the saved zone when the saved pin is already set.
   const [pinZoneId, setPinZoneId] = useState(
-    (profile?.location?.latitude || profile?.location?.coordinates?.[1]) ? (profile?.zoneId || '') : ''
+    (profile?.location?.latitude || profile?.location?.coordinates?.[1]) ? zoneIdOf(profile?.zoneId) : ''
   );
   const [addressDetails, setAddressDetails] = useState({
     city: profile?.location?.city || profile?.city || '',
@@ -45,6 +51,26 @@ function LocationZoneSettings({ profile, onBack, onSave, triggerToast }) {
   const hasSavedLocation = profile?.zoneId || profile?.location?.address || profile?.address;
   const [isEditing, setIsEditing] = useState(!hasSavedLocation);
 
+  // Show the vendor's CURRENT zone and address. The profile can load after this screen opens, so copy it in when it
+  // arrives, unless the vendor already started changing something.
+  const touchedRef = useRef(false);
+  useEffect(() => {
+    if (touchedRef.current || !profile) return;
+    const loc = profile.location || {};
+    setSelectedZone(zoneIdOf(profile.zoneId));
+    setAddress(loc.formattedAddress || loc.address || profile.address || '');
+    setLat(loc.latitude || loc.coordinates?.[1] || null);
+    setLng(loc.longitude || loc.coordinates?.[0] || null);
+    setPinZoneId((loc.latitude || loc.coordinates?.[1]) ? zoneIdOf(profile.zoneId) : '');
+    setAddressDetails({
+      city: loc.city || profile.city || '',
+      area: loc.area || profile.area || '',
+      state: loc.state || profile.state || '',
+      pincode: loc.pincode || profile.pincode || '',
+      addressLine1: loc.addressLine1 || profile.addressLine1 || ''
+    });
+  }, [profile]); // eslint-disable-line react-hooks/exhaustive-deps
+
   useEffect(() => {
     restaurantAPI.getZones().then(res => {
       setZones(res.data?.data?.zones || res.data?.zones || []);
@@ -56,10 +82,11 @@ function LocationZoneSettings({ profile, onBack, onSave, triggerToast }) {
   const { isLoaded } = useJsApiLoader({
     id: 'google-map-script',
     googleMapsApiKey: import.meta.env.VITE_GOOGLE_MAPS_API_KEY || "",
-    libraries: ["places", "drawing", "geometry"]
+    libraries: ["places", "geometry"]
   });
 
   const fetchAddressFromCoordinates = (latitude, longitude) => {
+    touchedRef.current = true; // the vendor moved the pin: keep their choice over a late profile load
     if (window.google && window.google.maps) {
       const geocoder = new window.google.maps.Geocoder();
       geocoder.geocode({ location: { lat: latitude, lng: longitude } }, (results, status) => {
@@ -209,7 +236,7 @@ function LocationZoneSettings({ profile, onBack, onSave, triggerToast }) {
 
   const handleSaveClick = () => {
     if (lat === null || lng === null) {
-      triggerToast(tr("Please set your kitchen location pin on the map (or use Live Location)."));
+      triggerToast(tr(vendorTerm(profile?.vendorType, 'locationPinRequired')));
       return;
     }
     if (!pinZoneId) {
@@ -220,7 +247,7 @@ function LocationZoneSettings({ profile, onBack, onSave, triggerToast }) {
       triggerToast(tr("The service zone must match your location pin."));
       return;
     }
-    const activeZone = profile?.zoneId || '';
+    const activeZone = zoneIdOf(profile?.zoneId);
     const activeAddress = profile?.location?.formattedAddress || profile?.location?.address || profile?.address || '';
     const activeLat = Number(profile?.location?.latitude || profile?.location?.coordinates?.[1] || NaN);
     const activeLng = Number(profile?.location?.longitude || profile?.location?.coordinates?.[0] || NaN);
@@ -312,6 +339,7 @@ function LocationZoneSettings({ profile, onBack, onSave, triggerToast }) {
                       triggerToast(tr("Your pin is in a different zone. The zone is chosen from your pin; move the pin to change it."));
                       return;
                     }
+                    touchedRef.current = true;
                     setSelectedZone(e.target.value);
                   }}
                   className="w-full bg-white border border-outline-variant rounded-lg px-3 py-2 text-[13px] text-on-surface"
@@ -329,7 +357,7 @@ function LocationZoneSettings({ profile, onBack, onSave, triggerToast }) {
               <div className="bg-white rounded-xl p-4 border border-outline-variant/20 shadow-xs space-y-4">
                 <textarea
                   value={address}
-                  onChange={(e) => setAddress(e.target.value)}
+                  onChange={(e) => { touchedRef.current = true; setAddress(e.target.value); }}
                   className="w-full bg-white border border-outline-variant rounded-lg px-3 py-2 text-[13px] resize-none"
                   placeholder={tr("Enter full address")}
                   rows={3}
@@ -425,7 +453,7 @@ function KitchenNameContactSettings({ profile, onBack, onSave, triggerToast }) {
   }, [profile?.primaryContactNumber, profile?.ownerPhone, profile?.phone]);
   
   const [profileImageFile, setProfileImageFile] = useState(null);
-  const [profileImagePreview, setProfileImagePreview] = useState(profile?.profileImage?.url || profile?.profileImage || '');
+  const [profileImagePreview, setProfileImagePreview] = useState(getProfileImageUrl(profile));
 
   const [coverImageFile, setCoverImageFile] = useState(null);
   const [coverImagePreview, setCoverImagePreview] = useState(profile?.coverImages?.[0]?.url || profile?.coverImages?.[0] || '');
@@ -447,7 +475,7 @@ function KitchenNameContactSettings({ profile, onBack, onSave, triggerToast }) {
 
   const handleSave = async () => {
     if (!name.trim()) {
-      triggerToast(tr("Kitchen Name is required"));
+      triggerToast(tr(vendorTerm(profile?.vendorType, 'nameRequired')));
       return;
     }
     if (!phone.trim()) {
@@ -482,10 +510,10 @@ function KitchenNameContactSettings({ profile, onBack, onSave, triggerToast }) {
         onSave(updateData);
       }
       
-      triggerToast(tr("Kitchen Details updated successfully!"));
+      triggerToast(tr(vendorTerm(profile?.vendorType, 'detailsUpdated')));
       onBack();
     } catch (err) {
-      triggerToast(tr("Failed to update kitchen info"));
+      triggerToast(tr(vendorTerm(profile?.vendorType, 'updateFailed')));
     } finally {
       setLoading(false);
     }
@@ -497,19 +525,19 @@ function KitchenNameContactSettings({ profile, onBack, onSave, triggerToast }) {
         <button onClick={onBack} className="flex items-center active:scale-95 transition-transform">
           <ArrowLeft />
         </button>
-        <h2 className="text-[16px] font-semibold">{tr("Kitchen Name & Contact")}</h2>
+        <h2 className="text-[16px] font-semibold">{tr(vendorTerm(profile?.vendorType, 'nameAndContact'))}</h2>
         <div className="w-6"></div>
       </div>
 
       <div className="pt-6 space-y-5">
         <section className="space-y-4">
           <div className="space-y-2">
-            <label className="text-[11px] font-bold text-outline uppercase tracking-wider">{tr("Kitchen Name")}</label>
+            <label className="text-[11px] font-bold text-outline uppercase tracking-wider">{tr(vendorTerm(profile?.vendorType, 'name'))}</label>
             <input
               type="text"
               value={name}
               onChange={(e) => setName(e.target.value)}
-              placeholder={tr("Enter kitchen name")}
+              placeholder={tr(vendorTerm(profile?.vendorType, 'namePlaceholder'))}
               className="w-full h-12 bg-surface-container-lowest border border-outline-variant/30 rounded-xl px-4 text-[14px] text-on-surface focus:border-primary focus:ring-1 focus:ring-primary outline-none transition-all"
             />
           </div>
@@ -530,7 +558,7 @@ function KitchenNameContactSettings({ profile, onBack, onSave, triggerToast }) {
               <label className="text-[11px] font-bold text-outline uppercase tracking-wider">{tr("Profile Image")}</label>
               <div className="flex items-center gap-4">
                 {profileImagePreview ? (
-                  <img src={profileImagePreview} alt={tr("Profile")} className="w-16 h-16 rounded-full object-cover border border-outline-variant/30" />
+                  <img src={profileImagePreview} alt={tr("Profile")} onError={() => setProfileImagePreview('')} className="w-16 h-16 rounded-full object-cover border border-outline-variant/30" />
                 ) : (
                   <div className="w-16 h-16 rounded-full bg-surface-container-highest flex items-center justify-center text-outline">
                     <ImagePlus size={24} />
@@ -549,7 +577,7 @@ function KitchenNameContactSettings({ profile, onBack, onSave, triggerToast }) {
               <label className="text-[11px] font-bold text-outline uppercase tracking-wider">{tr("Banner / Cover Image")}</label>
               <div className="flex flex-col gap-3">
                 {coverImagePreview ? (
-                  <img src={coverImagePreview} alt={tr("Cover")} className="w-full h-48 rounded-xl object-cover border border-outline-variant/30" />
+                  <img src={coverImagePreview} alt={tr("Cover")} onError={() => setCoverImagePreview('')} className="w-full h-48 rounded-xl object-cover border border-outline-variant/30" />
                 ) : (
                   <div className="w-full h-48 rounded-xl bg-surface-container-highest flex items-center justify-center text-outline">
                     <ImagePlus size={32} />
@@ -591,7 +619,8 @@ export default function ProfileSettings({
   onUpdateProfile,
   onUpdateVacation,
   onUpdateCutoff,
-  onSignOut
+  onSignOut,
+  onRequestSignOut
 }) {
   const { t: tr } = useTranslation("vendor");
   const { money, symbol } = useMoney();
@@ -682,33 +711,37 @@ export default function ProfileSettings({
   const handleSaveBankDetails = async (e) => {
     e.preventDefault();
     const nextErrors = {};
+    const cleanAccount = (v) => String(v || "").replace(/[\s.\-_/]/g, "").toUpperCase();
     const accountHolderName = String(bankForm.accountHolderName || "").trim();
-    const accountNumber = String(bankForm.accountNumber || "").replace(/\s|-/g, "").toUpperCase();
-    const confirmAccountNumber = String(bankForm.confirmAccountNumber || "").replace(/\s|-/g, "");
+    const accountNumber = cleanAccount(bankForm.accountNumber);
+    const confirmAccountNumber = cleanAccount(bankForm.confirmAccountNumber);
     const ifscCode = String(bankForm.ifscCode || "").trim().toUpperCase();
     const upiId = String(bankForm.upiId || "").trim();
 
     const anyBankField = Boolean(accountHolderName || accountNumber || ifscCode);
 
     if (anyBankField) {
-      if (!accountHolderName) nextErrors.accountHolderName = "Account holder name is required";
+      if (!accountHolderName) nextErrors.accountHolderName = tr("Account holder name is required");
+      // Same check as registration (IBAN with check digits; in Poland the 26-digit NRB too). The server checks it again
+      // against the country of the vendor's zone.
+      const bank = accountNumber ? validateBankAccount(accountNumber, "") : { ok: false };
       if (!accountNumber) {
-        nextErrors.accountNumber = "Account number is required";
-      } else if (!/^([A-Z]{2}\d{2}[A-Z0-9]{11,30}|\d{9,18})$/.test(accountNumber)) {
-        nextErrors.accountNumber = "Enter a valid IBAN or account number";
+        nextErrors.accountNumber = tr("Account number is required");
+      } else if (!bank.ok) {
+        nextErrors.accountNumber = tr("Enter a valid bank account number or IBAN");
       }
       if (!confirmAccountNumber) {
-        nextErrors.confirmAccountNumber = "Please confirm account number";
+        nextErrors.confirmAccountNumber = tr("Please confirm account number");
       } else if (confirmAccountNumber !== accountNumber) {
-        nextErrors.confirmAccountNumber = "Account numbers do not match";
+        nextErrors.confirmAccountNumber = tr("Account numbers do not match");
       }
       if (ifscCode && !IFSC_REGEX.test(ifscCode)) {
-        nextErrors.ifscCode = "Invalid IFSC format (e.g. SBIN0018764)";
+        nextErrors.ifscCode = tr("Invalid IFSC format (e.g. SBIN0018764)");
       }
     }
 
     if (upiId && !UPI_REGEX.test(upiId)) {
-      nextErrors.upiId = "Invalid UPI ID format (e.g. name@bank)";
+      nextErrors.upiId = tr("Invalid UPI ID format (e.g. name@bank)");
     }
 
     if (Object.keys(nextErrors).length > 0) {
@@ -727,10 +760,24 @@ export default function ProfileSettings({
 
     try {
       setSavingBank(true);
-      await restaurantAPI.updateProfile(payload);
-      onUpdateProfile(payload);
+      const res = await restaurantAPI.updateProfile(payload);
+      const saved = res?.data?.data?.restaurant || res?.data?.restaurant || null;
+      // Show what the server stored (e.g. a Polish NRB is kept as PL + 26 digits).
+      const stored = saved ? {
+        accountHolderName: saved.accountHolderName ?? payload.accountHolderName,
+        accountNumber: saved.accountNumber ?? payload.accountNumber,
+        ifscCode: saved.ifscCode ?? payload.ifscCode,
+        accountType: saved.accountType ?? payload.accountType,
+        upiId: saved.upiId ?? payload.upiId,
+        upiQrImage: saved.upiQrImage ?? payload.upiQrImage
+      } : payload;
+      onUpdateProfile(stored);
+      setBankForm((p) => ({ ...p, ...stored, confirmAccountNumber: stored.accountNumber }));
       setBankErrors({});
-      triggerToast(tr("Bank details updated successfully"));
+      // Changed payout details send the account back to admin review (fraud protection), so say so.
+      triggerToast(saved?.status === 'pending'
+        ? tr("Bank details saved and sent to the admin for approval. Your account is under review until they approve it.")
+        : tr("Bank details updated successfully"));
       setSubView('profile');
     } catch (error) {
       triggerToast(error?.response?.data?.message || tr("Failed to update bank details"));
@@ -983,7 +1030,7 @@ export default function ProfileSettings({
       fromDate: isNowOpen ? '' : vacStart,
       toDate: isNowOpen ? '' : vacEnd
     });
-    triggerToast(isNowOpen ? tr("Kitchen successfully opened! 🍳") : tr("Vacation mode activated. Kitchen is now closed 🌴"));
+    triggerToast(isNowOpen ? tr(vendorTerm(profile?.vendorType, 'openedSuccess')) : tr(vendorTerm(profile?.vendorType, 'vacationClosed')));
     setSubView('profile');
   };
 
@@ -1024,11 +1071,7 @@ export default function ProfileSettings({
             {/* Profile overview card logo stats */}
             <section className="flex flex-col items-center justify-center bg-white p-5 rounded-2xl shadow-xs border border-outline-variant/15 text-center min-h-[160px]">
               <div className="w-16 h-16 rounded-full bg-primary flex items-center justify-center text-white font-extrabold text-[20px] mb-3 shadow overflow-hidden">
-                {profile?.profileImage?.url || typeof profile?.profileImage === 'string' ? (
-                  <img src={profile?.profileImage?.url || profile?.profileImage} alt={tr("Profile")} className="w-full h-full object-cover" />
-                ) : (
-                  profile.avatarInitials
-                )}
+                <VendorAvatar src={getProfileImageUrl(profile)} initials={profile?.avatarInitials} alt={tr("Profile")} iconSize={28} />
               </div>
               <h2 className="text-[16px] font-bold text-on-surface">{profile.name}</h2>
               <p className="text-on-surface-variant text-[12px]">{profile.type} · {profile.primaryContactNumber || profile.ownerPhone || profile.phone || (typeof localStorage !== 'undefined' && localStorage.getItem('restaurant_register_phone')) || tr("No Number")} · ★ {profile.rating}</p>
@@ -1037,7 +1080,8 @@ export default function ProfileSettings({
               </div>
             </section>
 
-            {/* Kitchen Partner verified banner */}
+            {/* Kitchen Partner verified banner (only home cooks are attached to a Kitchen Partner) */}
+            {profile?.vendorType === 'home_cook' && (
             <div className="p-4 bg-primary/10 border border-primary/25 rounded-2xl flex items-center gap-3 justify-center text-left">
               <UserCheck className="text-primary text-[28px] shrink-0" />
               <div>
@@ -1045,6 +1089,7 @@ export default function ProfileSettings({
                 <p className="font-bold text-on-surface text-[13px] leading-snug">{profile.partner}</p>
               </div>
             </div>
+            )}
           </div>
 
           <div className="space-y-5">
@@ -1060,7 +1105,7 @@ export default function ProfileSettings({
             </div>
             {/* Kitchen Management Links Lists block */}
             <div>
-            <h3 className="text-[11px] font-bold uppercase tracking-wider text-outline px-1 mb-2">{tr("Kitchen")}</h3>
+            <h3 className="text-[11px] font-bold uppercase tracking-wider text-outline px-1 mb-2">{tr(vendorTerm(profile?.vendorType, 'section'))}</h3>
             <div className="bg-surface-container-lowest rounded-xl shadow-xs border border-outline-variant/15 overflow-hidden divide-y divide-outline-variant/10 text-left">
               
               <button
@@ -1069,10 +1114,22 @@ export default function ProfileSettings({
               
                 <div className="flex items-center gap-3">
                   <Store className="text-outline" />
-                  <span className="font-bold text-[13px]">{tr("Kitchen Name & Contact")}</span>
+                  <span className="font-bold text-[13px]">{tr(vendorTerm(profile?.vendorType, 'nameAndContact'))}</span>
                 </div>
                 <ChevronRight className="text-outline group-active:translate-x-0.5 transition-transform text-[18px]" />
               </button>
+
+              {profile?.vendorType !== 'pantry_shop' && (
+              <button
+              onClick={() => setSubView('cutoffs')}
+              className="w-full flex items-center justify-between p-4 bg-white hover:bg-surface-container/5 transition-colors group text-on-surface">
+                <div className="flex items-center gap-3">
+                  <Clock className="text-outline" />
+                  <span className="font-bold text-[13px]">{tr("Cutoffs & Capacity")}</span>
+                </div>
+                <ChevronRight className="text-outline group-active:translate-x-0.5 transition-transform text-[18px]" />
+              </button>
+              )}
 
               <button
               onClick={() => setSubView('location')}
@@ -1129,7 +1186,9 @@ export default function ProfileSettings({
             </div>
           </div>
 
-          {/* Customer & Subscribers section block */}
+          {/* Customer & Subscribers section block. A pantry shop has no subscription plans or subscribers (PB-4):
+              its order mode is set by the admin (ACM-126) and shown read-only on its dashboard. */}
+          {profile?.vendorType !== 'pantry_shop' && (
           <div>
             <h3 className="text-[11px] font-bold uppercase tracking-wider text-outline px-1 mb-2">{tr("Customers & Orders")}</h3>
             <div className="bg-surface-container-lowest rounded-xl shadow-xs border border-outline-variant/15 overflow-hidden divide-y divide-outline-variant/10 text-left mb-5">
@@ -1155,6 +1214,7 @@ export default function ProfileSettings({
               </button>
             </div>
           </div>
+          )}
 
           {/* Financial details section block */}
           <div>
@@ -1217,7 +1277,7 @@ export default function ProfileSettings({
           {/* Account deletion/sign-out actions */}
           <div className="pt-4 flex flex-col gap-2 justify-center items-center">
             <button
-            onClick={onSignOut}
+            onClick={onRequestSignOut || onSignOut}
             className="text-primary font-bold text-[13px] uppercase tracking-wider hover:underline">
             
               {tr("Sign out / Exit Partner Account")}
@@ -1233,7 +1293,7 @@ export default function ProfileSettings({
       </div>
       }
 
-      {showDelete && <DeleteAccountDialog onClose={() => setShowDelete(false)} onDeleted={() => { setShowDelete(false); onSignOut(); }} />}
+      {showDelete && <DeleteAccountDialog vendorType={profile?.vendorType} onClose={() => setShowDelete(false)} onDeleted={() => { setShowDelete(false); onSignOut(); }} />}
 
       {subView === 'location' && (
         <LocationZoneSettings
@@ -1242,6 +1302,10 @@ export default function ProfileSettings({
           onSave={onUpdateProfile}
           triggerToast={triggerToast}
         />
+      )}
+
+      {subView === 'cutoffs' && (
+        <CutoffCapacitySettings onBack={() => setSubView('profile')} triggerToast={triggerToast} />
       )}
 
       {subView === 'kitchen-details' && (

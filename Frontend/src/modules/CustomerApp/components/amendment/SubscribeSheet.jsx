@@ -116,14 +116,12 @@ export function SubscribeSheet({ vendor, onClose, onProceedToCheckout, dietaryPr
   }, [customOn, perDayOn, familyCfg.enabled, customDays, perDay, family]);
   useEffect(() => {
     if (!offeredSlots.length) return;
-    setSlots((prev) => {
-      const valid = prev.filter((k) => offeredSlots.some((s) => s.key === k)).slice(0, maxSlots);
-      return valid.length ? valid : [offeredSlots[0].key];
-    });
+    // Nothing is pre-selected: the customer picks the slot(s) they want (a default slot was easy to keep by mistake).
+    setSlots((prev) => prev.filter((k) => offeredSlots.some((s) => s.key === k)).slice(0, maxSlots));
   }, [offeredSlots, maxSlots]);
   useEffect(() => {
     if (family && members.length < 2 && activeMeals.length) {
-      const base = { meals: [{ mealPlanId: activeMeals[0]._id, quantity: 1 }], slots: offeredSlots[0] ? [offeredSlots[0].key] : [] };
+      const base = { meals: [{ mealPlanId: activeMeals[0]._id, quantity: 1 }], slots: [] };
       setMembers([{ label: t("Person {{n}}", { n: 1 }), ...base }, { label: t("Person {{n}}", { n: 2 }), ...base }]);
     }
   }, [family, members.length, activeMeals, offeredSlots, t]);
@@ -131,7 +129,7 @@ export function SubscribeSheet({ vendor, onClose, onProceedToCheckout, dietaryPr
   const toggleSlot = (key) => {
     trackEvent("slot_selected", { slot: key, vendor_id: vendor.id });
     setSlots((prev) => {
-      if (prev.includes(key)) return prev.length === 1 ? prev : prev.filter((k) => k !== key);
+      if (prev.includes(key)) return prev.filter((k) => k !== key);
       if (prev.length >= maxSlots) return maxSlots === 1 ? [key] : prev;
       return [...prev, key];
     });
@@ -161,7 +159,7 @@ export function SubscribeSheet({ vendor, onClose, onProceedToCheckout, dietaryPr
     };
     if (!effectiveDays.length) return null;
     if (family) {
-      if (members.length < 2) return null;
+      if (members.length < 2 || members.some((m) => !m.slots?.length)) return null; // each person picks a slot
       return { ...base, meals: members[0].meals, familyBox: { enabled: true, members }, deliverySlots: [...new Set(members.flatMap((m) => m.slots))] };
     }
     if (!mealId) return null;
@@ -171,6 +169,7 @@ export function SubscribeSheet({ vendor, onClose, onProceedToCheckout, dietaryPr
       for (const d of effectiveDays) ds[String(d)] = daySlots[d] || [];
       return { ...base, meals, daySlots: ds, deliverySlots: [...new Set(Object.values(ds).flat())] };
     }
+    if (!slots.length) return null; // no slot chosen yet → no quote, no checkout
     return { ...base, meals, deliverySlots: slots };
   }, [plan, address, vendor.id, startDate, customDays, customOn, days, family, members, mealId, perDay, perDayOn, effectiveDays, daySlots, slots]);
 
@@ -333,6 +332,7 @@ export function SubscribeSheet({ vendor, onClose, onProceedToCheckout, dietaryPr
                     <Toggle checked={perDay} onChange={setPerDay} label={t("Different slot on different days")} hint={t("e.g. lunch on Mon/Wed, dinner on Tue/Thu")} />
                   )}
                   {offeredSlots.length === 0 && <Notice tone="warn">{t("No delivery slots are available right now.")}</Notice>}
+                  {offeredSlots.length > 0 && !(perDay && perDayOn) && slots.length === 0 && <Notice tone="info">{t("Choose at least one delivery slot.")}</Notice>}
                   {perDay && perDayOn ? (
                     <div className="space-y-2">
                       {effectiveDays.map((d) => (
@@ -464,7 +464,7 @@ function FamilyEditor({ members, setMembers, meals, slots, max, discountPct, slo
       {members.length < max && (
         <button
           type="button"
-          onClick={() => setMembers((list) => [...list, { label: t("Person {{n}}", { n: list.length + 1 }), meals: [{ mealPlanId: meals[0]?._id, quantity: 1 }], slots: slots[0] ? [slots[0].key] : [] }])}
+          onClick={() => setMembers((list) => [...list, { label: t("Person {{n}}", { n: list.length + 1 }), meals: [{ mealPlanId: meals[0]?._id, quantity: 1 }], slots: [] }])}
           className="w-full py-2.5 rounded-xl border border-dashed border-primary text-primary font-bold text-[12px] flex items-center justify-center gap-1.5"
         >
           <Plus size={16} /> {t("Add a person")}

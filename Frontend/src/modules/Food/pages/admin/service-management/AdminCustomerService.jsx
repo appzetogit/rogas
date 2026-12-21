@@ -2,7 +2,7 @@ import { formatCurrency } from "@food/utils/currency"
 import React, { useState, useEffect } from 'react';
 import { serviceManagementAPI } from '@food/api';
 import { toast } from 'sonner';
-import { Users, Check, X, Filter, Loader2, AlertTriangle, RefreshCw, Calendar, Clock, Wallet, IndianRupee, Eye } from 'lucide-react';
+import { Users, Check, X, Filter, Loader2, AlertTriangle, RefreshCw, Calendar, Clock, Wallet, Banknote, Eye } from 'lucide-react';
 import { getCurrentLanguage } from "@/shared/i18n";
 
 const STATUS_COLORS = {
@@ -142,7 +142,7 @@ export default function AdminCustomerService() {
                   <td className="px-4 py-3 text-gray-600 max-w-[200px] truncate text-xs">{req.reason}</td>
                   <td className="px-4 py-3 text-right">
                     <span className="font-bold text-gray-900 flex items-center justify-end gap-0.5">
-                      <IndianRupee className="w-3.5 h-3.5" />
+                      <Banknote className="w-3.5 h-3.5" />
                       {(req.refundAmount || 0).toFixed(2)}
                     </span>
                   </td>

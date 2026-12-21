@@ -780,7 +780,8 @@ export default function CustomerAppMain() {
           {/* Pantry Item Details */}
           <Route path="pantry-item/:id" element={<PantryItemDetails />} />
 
-          <Route path="*" element={<Navigate to={isLoggedIn ? "home" : "welcome"} replace />} />
+          {/* Absolute: a relative "home" under the catch-all kept appending /home to an unknown address (/user/cart/home/home/...). */}
+          <Route path="*" element={<Navigate to={isLoggedIn ? "/user/home" : "/user/welcome"} replace />} />
         </Routes>
       </div>
 

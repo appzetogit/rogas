@@ -1,4 +1,5 @@
 import { useState, useEffect, useMemo } from "react"
+import { formatMoney, platformCurrency } from "@/shared/payments/money"
 import { Search, Wallet, Eye, CheckCircle, XCircle, Loader2, Package, QrCode } from "lucide-react"
 import { adminAPI } from "@food/api"
 import { toast } from "sonner"
@@ -154,10 +155,7 @@ export default function DeliveryWithdrawal() {
     }
   }
 
-  const formatCurrency = (amount) => {
-    if (amount == null) return "\u20B90.00"
-    return `\u20B9${Number(amount).toLocaleString(getCurrentLanguage(), { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
-  }
+  const formatCurrency = (n) => formatMoney(Number(n) || 0, platformCurrency())
 
   return (
     <div className="p-4 lg:p-6 bg-slate-50 min-h-screen">
@@ -222,7 +220,7 @@ export default function DeliveryWithdrawal() {
                   <tr>
                     <th className="px-6 py-4 text-left text-[10px] font-bold text-slate-700 uppercase tracking-wider">#</th>
                     <th className="px-6 py-4 text-left text-[10px] font-bold text-slate-700 uppercase tracking-wider">Amount</th>
-                    <th className="px-6 py-4 text-left text-[10px] font-bold text-slate-700 uppercase tracking-wider">Delivery Boy</th>
+                    <th className="px-6 py-4 text-left text-[10px] font-bold text-slate-700 uppercase tracking-wider">Driver</th>
                     <th className="px-6 py-4 text-left text-[10px] font-bold text-slate-700 uppercase tracking-wider">ID</th>
                     <th className="px-6 py-4 text-left text-[10px] font-bold text-slate-700 uppercase tracking-wider">Request Time</th>
                     <th className="px-6 py-4 text-left text-[10px] font-bold text-slate-700 uppercase tracking-wider">Status</th>
@@ -318,7 +316,7 @@ export default function DeliveryWithdrawal() {
                   <p className="text-sm font-medium text-slate-900 mt-1">{formatCurrency(selectedRequest.amount)}</p>
                 </div>
                 <div>
-                  <label className="text-xs font-semibold text-slate-500 uppercase">Delivery boy</label>
+                  <label className="text-xs font-semibold text-slate-500 uppercase">Driver</label>
                   <p className="text-sm font-medium text-slate-900 mt-1">{selectedRequest.deliveryName || "N/A"}</p>
                 </div>
                 <div>

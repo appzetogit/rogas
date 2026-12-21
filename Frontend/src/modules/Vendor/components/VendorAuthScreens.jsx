@@ -7,6 +7,13 @@ import { GoogleMap, useJsApiLoader, Marker } from '@react-google-maps/api';
 import { ArrowLeft, ShieldCheck, MoreVertical, Store, Phone, MapPin, Locate, Check, CheckCircle, Upload, Image, IdCard, Clock, ArrowRight, XCircle, FilePenLine, Hourglass, RefreshCcw } from 'lucide-react';
 import { Trans, useTranslation } from "react-i18next";
 import { toast } from 'sonner';
+import usePlatformConfig from '../../../shared/platform/usePlatformConfig';
+import { readAuthPhone, writeAuthPhone, displayPhone } from '../authPhoneStore';
+import { validateVatNumber, validateBankAccount, countryCodeOf, VAT_EXAMPLE, IBAN_EXAMPLE } from '../../../shared/utils/taxBankValidation';
+import { vendorTerm } from "../vendorTerms";
+
+/** Register-page type buttons → backend vendorType (ACM-191 hides a type per city, ACM-192 pauses its applications). */
+const TYPE_KEYS = { 'Home Cook': 'home_cook', 'Cloud Kitchen': 'cloud_kitchen', 'Restaurant': 'restaurant', 'Catering': 'catering', 'Pantry Shop': 'pantry_shop' };
 
 const mapContainerStyle = {
   width: '100%',
@@ -18,18 +25,25 @@ const mapContainerStyle = {
 export function PhoneScreen({ mode, onBack, onSendOtp }) {
   const { t: tr } = useTranslation("vendor");
   const location = useLocation();
+  // Country and digits come from the number in progress (coming back from the OTP screen shows exactly what was used);
+  // Poland only when nothing was entered yet in this tab.
   const [selectedCountry, setSelectedCountry] = useState(() => {
-    const savedCode = sessionStorage.getItem('vendor_auth_country');
-    return SUPPORTED_COUNTRIES.find(c => c.code === savedCode) || SUPPORTED_COUNTRIES.find(c => c.code === "+48") || SUPPORTED_COUNTRIES[0];
+    const saved = readAuthPhone();
+    return (saved && (SUPPORTED_COUNTRIES.find((c) => c.code === saved.dialCode && c.name === saved.countryName)
+      || SUPPORTED_COUNTRIES.find((c) => c.code === saved.dialCode)))
+      || SUPPORTED_COUNTRIES.find((c) => c.code === "+48") || SUPPORTED_COUNTRIES[0];
   });
-  const [phone, setPhone] = useState(() => sessionStorage.getItem('vendor_auth_phone') || '');
+  const [phone, setPhone] = useState(() => {
+    const saved = readAuthPhone();
+    return saved && saved.dialCode === selectedCountry.code ? String(saved.local || '').slice(0, selectedCountry.phoneLength) : '';
+  });
 
   const handleSubmit = (e) => {
     e.preventDefault();
     const cleanDigits = phone.replace(/\D/g, "");
     if (cleanDigits.length === selectedCountry.phoneLength) {
       const fullPhone = `${selectedCountry.code}${cleanDigits}`;
-      onSendOtp(fullPhone);
+      onSendOtp(fullPhone, { dialCode: selectedCountry.code, countryName: selectedCountry.name, local: cleanDigits });
     } else {
       alert(tr("Please enter a valid {{phoneLength}}-digit phone number", { phoneLength: selectedCountry.phoneLength }));
     }
@@ -70,8 +84,7 @@ export function PhoneScreen({ mode, onBack, onSendOtp }) {
                 onSelect={(country) => {
                   setSelectedCountry(country);
                   setPhone("");
-                  sessionStorage.setItem('vendor_auth_country', country.code);
-                  sessionStorage.removeItem('vendor_auth_phone');
+                  writeAuthPhone({ dialCode: country.code, countryName: country.name, local: "" });
                 }}
                 className="shrink-0"
                 buttonClassName="flex items-center justify-between gap-1 px-4 h-14 border-r border-outline-variant bg-white dark:bg-white text-slate-800 dark:text-slate-800 text-sm font-bold min-w-[95px] cursor-pointer"
@@ -82,7 +95,7 @@ export function PhoneScreen({ mode, onBack, onSendOtp }) {
                 onChange={(e) => {
                   const val = e.target.value.replace(/\D/g, "").slice(0, selectedCountry.phoneLength);
                   setPhone(val);
-                  sessionStorage.setItem('vendor_auth_phone', val);
+                  writeAuthPhone({ dialCode: selectedCountry.code, countryName: selectedCountry.name, local: val });
                 }}
                 placeholder={tr("Enter {{n}}-digit number", { n: selectedCountry.phoneLength })}
                 className="flex-1 px-4 text-[14px] font-semibold text-on-surface focus:outline-none bg-white"
@@ -200,7 +213,7 @@ export function OtpScreen({ phone, onVerify, onBack, onResend }) {
           {tr("Verify OTP")}
         </h1>
         <p className="text-[13px] text-outline text-center px-4 mb-8 leading-relaxed">
-          <Trans t={tr} i18nKey={"Enter the 6-digit code sent to <0>{{phone}}</0>"} defaults={"Enter the 6-digit code sent to <0>{{phone}}</0>"} values={{ phone: phone || '000 000 000' }} components={[<span className="text-primary font-semibold" />]} />
+          <Trans t={tr} i18nKey={"Enter the 6-digit code sent to <0>{{phone}}</0>"} defaults={"Enter the 6-digit code sent to <0>{{phone}}</0>"} values={{ phone: displayPhone(phone) || '000 000 000' }} components={[<span className="text-primary font-semibold" />]} />
         </p>
 
         <div className="flex gap-2 mb-6">
@@ -297,6 +310,7 @@ export function RegisterFormScreen({ phone: initialPhone, onContinue, onBack }) 
     if (initialPhone) setPhone(initialPhone);
   }, [initialPhone]);
   const [type, setType] = useState('Home Cook');
+  const typeLabels = { 'Home Cook': tr("Home Cook"), 'Cloud Kitchen': tr("Cloud Kitchen"), 'Restaurant': tr("Restaurant"), 'Catering': tr("Catering"), 'Pantry Shop': tr("Pantry Shop") };
   const [licenceFile, setLicenceFile] = useState(null);
   const [licenceFileName, setLicenceFileName] = useState('');
   const [bannerFile, setBannerFile] = useState(null);
@@ -304,6 +318,7 @@ export function RegisterFormScreen({ phone: initialPhone, onContinue, onBack }) 
   
   const [vatNumber, setVatNumber] = useState('');
   const [accountNumber, setAccountNumber] = useState('');
+  const [financeTouched, setFinanceTouched] = useState({ vat: false, bank: false });
   const [ownerIdFile, setOwnerIdFile] = useState(null);
   const [ownerIdFileName, setOwnerIdFileName] = useState('');
   // Vendors cook for every enabled slot, so onboarding does not ask; all enabled slots are sent with the signup.
@@ -314,6 +329,40 @@ export function RegisterFormScreen({ phone: initialPhone, onContinue, onBack }) 
   const [zones, setZones] = useState([]);
   const [selectedZoneId, setSelectedZoneId] = useState('');
   const [selectedZoneName, setSelectedZoneName] = useState('');
+  // Which vendor types this city accepts (ACM-191) and which have applications paused (ACM-192).
+  const { get: getControl, config: platformConfig } = usePlatformConfig(selectedZoneId || undefined);
+  const enabledTypes = getControl('vendorTypesEnabled').types;
+  const pausedTypes = getControl('vendorRegistrationPaused').types || [];
+  const visibleTypes = Object.keys(TYPE_KEYS).filter((t) => !Array.isArray(enabledTypes) || enabledTypes.includes(TYPE_KEYS[t]));
+  const typeOpen = (t) => visibleTypes.includes(t) && !pausedTypes.includes(TYPE_KEYS[t]);
+  const cateringRules = getControl('vendorTypeCatering');
+
+  // VAT number + payout account are checked by the country of the chosen zone (Poland: NIP checksum, IBAN check digits).
+  const zoneCountry = zones.find((z) => z._id === selectedZoneId)?.country || '';
+  const countryCode = countryCodeOf(zoneCountry);
+  const financeMessage = (res) => {
+    if (res.ok) return '';
+    switch (res.code) {
+      case 'VAT_REQUIRED': return tr("VAT number is required");
+      case 'GSTIN_FORMAT': return tr("Enter a valid GSTIN (15 characters, e.g. {{example}})", res.params);
+      case 'VAT_FORMAT': return res.params?.example ? tr("Enter a valid {{country}} VAT number (e.g. {{example}})", res.params) : tr("Enter a valid {{country}} VAT number", res.params);
+      case 'NIP_CHECKSUM': return tr("This NIP is not valid — please check the digits (e.g. {{example}})", res.params);
+      case 'TAX_FORMAT': return tr("Enter a valid VAT / tax number (4–20 letters or digits)");
+      case 'BANK_REQUIRED': return tr("Bank account number is required");
+      case 'BANK_DIGITS': return tr("Enter a valid bank account number (9–18 digits)");
+      case 'IBAN_INVALID': return tr("Enter a valid IBAN — the length or check digits do not match (e.g. {{example}})", res.params);
+      default: return tr("Enter a valid bank account number or IBAN");
+    }
+  };
+  const vatCheck = validateVatNumber(vatNumber, zoneCountry);
+  const bankCheck = validateBankAccount(accountNumber, zoneCountry);
+  const vatError = financeTouched.vat ? financeMessage(vatCheck) : '';
+  const bankError = financeTouched.bank ? financeMessage(bankCheck) : '';
+  useEffect(() => {
+    if (!platformConfig || typeOpen(type)) return;
+    const first = visibleTypes.find(typeOpen);
+    if (first) setType(first);
+  }, [platformConfig, selectedZoneId]);
   const [zoneSearch, setZoneSearch] = useState('');
   const [isZoneDropdownOpen, setIsZoneDropdownOpen] = useState(false);
   const zoneDropdownRef = useRef(null);
@@ -341,7 +390,7 @@ export function RegisterFormScreen({ phone: initialPhone, onContinue, onBack }) 
   const { isLoaded } = useJsApiLoader({
     id: 'google-map-script',
     googleMapsApiKey: import.meta.env.VITE_GOOGLE_MAPS_API_KEY || "",
-    libraries: ["places", "drawing", "geometry"]
+    libraries: ["places", "geometry"]
   });
 
   useEffect(() => {
@@ -537,11 +586,11 @@ export function RegisterFormScreen({ phone: initialPhone, onContinue, onBack }) 
 
   const handleSubmit = () => {
     if (!kitchenName.trim()) {
-      alert(tr("Please enter your business / kitchen name!"));
+      alert(tr(vendorTerm(type, 'signupNameRequired')));
       return;
     }
     if (lat === null || lng === null) {
-      toast.error(tr("Please set your kitchen location pin on the map (or use Live Location)."));
+      toast.error(tr(vendorTerm(type, 'locationPinRequired')));
       return;
     }
     if (!locationZoneId) {
@@ -550,6 +599,10 @@ export function RegisterFormScreen({ phone: initialPhone, onContinue, onBack }) 
     }
     if (!selectedZoneId || selectedZoneId !== locationZoneId) {
       toast.error(tr("The service zone must match your location pin."));
+      return;
+    }
+    if (!typeOpen(type)) {
+      toast.error(tr("Applications are currently paused for this vendor type in your city. Choose another type or try again later."));
       return;
     }
     if (type === 'Home Cook' && !selectedKitchenPartnerId) {
@@ -568,12 +621,9 @@ export function RegisterFormScreen({ phone: initialPhone, onContinue, onBack }) 
       alert(tr("Please upload your banner/cover photo!"));
       return;
     }
-    if (!vatNumber.trim()) {
-      alert(tr("Please enter VAT Number!"));
-      return;
-    }
-    if (!accountNumber.trim()) {
-      alert(tr("Please enter Bank Account Number!"));
+    if (!vatCheck.ok || !bankCheck.ok) {
+      setFinanceTouched({ vat: true, bank: true });
+      toast.error(financeMessage(!vatCheck.ok ? vatCheck : bankCheck));
       return;
     }
     if (!ownerIdFileName) {
@@ -589,8 +639,8 @@ export function RegisterFormScreen({ phone: initialPhone, onContinue, onBack }) 
       licenceFileName,
       coverFile: bannerFile,
       coverFileName: bannerFileName,
-      vatNumber,
-      accountNumber,
+      vatNumber: vatCheck.value,
+      accountNumber: bankCheck.value,
       ownerIdFile,
       ownerIdFileName,
       mealSlots,
@@ -638,10 +688,10 @@ export function RegisterFormScreen({ phone: initialPhone, onContinue, onBack }) 
         </div>
 
         <div className="bg-surface-container-lowest rounded-[10px] p-5 shadow-[0_2px_6px_rgba(0,0,0,0.07)]">
-          <h2 className="text-[11px] font-semibold text-on-surface-variant mb-4 uppercase tracking-wider">{tr("TELL US ABOUT YOUR KITCHEN")}</h2>
+          <h2 className="text-[11px] font-semibold text-on-surface-variant mb-4 uppercase tracking-wider">{tr(vendorTerm(type, 'signupHeading'))}</h2>
           <div className="space-y-5">
             <div className="space-y-1.5">
-              <label className="text-[10px] text-outline uppercase font-semibold tracking-wider">{tr("BUSINESS / KITCHEN NAME")}</label>
+              <label className="text-[10px] text-outline uppercase font-semibold tracking-wider">{tr(vendorTerm(type, 'signupNameLabel'))}</label>
               <div className="relative">
                 <input
                   className="w-full h-12 px-4 rounded-lg border border-outline-variant focus:border-primary focus:ring-0 text-[13px] transition-colors bg-white outline-none focus:border-2"
@@ -661,7 +711,7 @@ export function RegisterFormScreen({ phone: initialPhone, onContinue, onBack }) 
                 <input
                   className="w-full h-12 px-4 rounded-lg border border-outline-variant focus:border-primary focus:ring-0 text-[13px] transition-colors bg-surface-container/30 border-outline-variant/30 text-outline/80 cursor-not-allowed outline-none"
                   type="tel"
-                  value={phone}
+                  value={displayPhone(phone)}
                   readOnly={true}
                   disabled={true}
                 />
@@ -787,17 +837,23 @@ export function RegisterFormScreen({ phone: initialPhone, onContinue, onBack }) 
             <div className="space-y-3 pt-2">
               <label className="text-[10px] text-outline uppercase font-semibold tracking-wider">{tr("VENDOR TYPE")}</label>
               <div className="grid grid-cols-2 gap-3">
-                {['Home Cook', 'Cloud Kitchen', 'Restaurant', 'Catering', 'Pantry Shop'].map((t) =>
+                {visibleTypes.map((t) =>
                   <button
                     key={t}
+                    type="button"
+                    disabled={!typeOpen(t)}
                     onClick={() => setType(t)}
-                    className={`h-10 rounded-full font-semibold text-[13px] flex items-center justify-center gap-2 transition-transform active:scale-95 ${type === t ? 'bg-primary text-on-primary' : 'border border-primary text-primary bg-white'}`}>
+                    className={`h-10 rounded-full font-semibold text-[13px] flex items-center justify-center gap-2 transition-transform active:scale-95 disabled:opacity-50 disabled:cursor-not-allowed ${type === t ? 'bg-primary text-on-primary' : 'border border-primary text-primary bg-white'}`}>
 
                     {type === t && <Check className="text-[16px]" />}
-                    {t}
+                    {typeLabels[t]}
+                    {!typeOpen(t) && <span className="text-[10px] font-medium">({tr("paused")})</span>}
                   </button>
                 )}
               </div>
+              {type === 'Catering' && (
+                <p className="text-[11px] text-on-surface-variant">{tr("Catering kitchens cook in bulk: orders close {{count}} days before the delivery at {{time}} and you can take up to {{max}} portions a day. You can adjust this later in Settings → Cutoffs & Capacity.", { count: cateringRules.cutoffDefaultDaysBefore ?? 2, time: cateringRules.cutoffDefaultTime || '18:00', max: cateringRules.maxDailyCapacity ?? 1000 })}</p>
+              )}
             </div>
 
             {/* Kitchen Partner Dropdown (Home Cook Only) */}
@@ -956,23 +1012,35 @@ export function RegisterFormScreen({ phone: initialPhone, onContinue, onBack }) 
 
             {/* Financial Details */}
             <div className="space-y-1.5 pt-2">
-              <label className="text-[10px] text-outline uppercase font-semibold tracking-wider">{tr("VAT NUMBER")}</label>
+              <label className="text-[10px] text-outline uppercase font-semibold tracking-wider">{countryCode === 'IN' ? tr("GSTIN") : tr("VAT NUMBER")}</label>
               <input
-                className="w-full h-12 px-4 rounded-lg border border-outline-variant focus:border-primary focus:ring-0 text-[13px] transition-colors bg-white outline-none focus:border-2"
+                className={`w-full h-12 px-4 rounded-lg border focus:ring-0 text-[13px] transition-colors bg-white outline-none focus:border-2 ${vatError ? 'border-error focus:border-error' : 'border-outline-variant focus:border-primary'}`}
                 type="text"
-                placeholder={tr("e.g. PL1234567890")}
+                autoComplete="off"
+                placeholder={tr("e.g. {{example}}", { example: VAT_EXAMPLE[countryCode] || VAT_EXAMPLE.PL })}
                 value={vatNumber}
+                aria-invalid={Boolean(vatError)}
+                onBlur={() => setFinanceTouched((s) => ({ ...s, vat: true }))}
                 onChange={(e) => setVatNumber(e.target.value.toUpperCase())} />
+              {vatError ? (
+                <p className="text-[11px] text-error">{vatError}</p>
+              ) : vatCheck.ok && vatCheck.value !== vatNumber.replace(/[\s.\-_/]/g, '') ? (
+                <p className="text-[11px] text-outline">{tr("Will be saved as {{value}}", { value: vatCheck.value })}</p>
+              ) : null}
             </div>
 
             <div className="space-y-1.5 pt-2">
               <label className="text-[10px] text-outline uppercase font-semibold tracking-wider">{tr("BANK ACCOUNT NUMBER")}</label>
               <input
-                className="w-full h-12 px-4 rounded-lg border border-outline-variant focus:border-primary focus:ring-0 text-[13px] transition-colors bg-white outline-none focus:border-2"
+                className={`w-full h-12 px-4 rounded-lg border focus:ring-0 text-[13px] transition-colors bg-white outline-none focus:border-2 ${bankError ? 'border-error focus:border-error' : 'border-outline-variant focus:border-primary'}`}
                 type="text"
-                placeholder={tr("Bank Account IBAN/Account Number")}
+                placeholder={countryCode === 'IN' ? tr("Bank account number (9–18 digits)") : tr("IBAN, e.g. {{example}}", { example: IBAN_EXAMPLE[countryCode] || IBAN_EXAMPLE.PL })}
                 value={accountNumber}
-                onChange={(e) => setAccountNumber(e.target.value)} />
+                autoComplete="off"
+                aria-invalid={Boolean(bankError)}
+                onBlur={() => setFinanceTouched((s) => ({ ...s, bank: true }))}
+                onChange={(e) => setAccountNumber(e.target.value.toUpperCase())} />
+              {bankError && <p className="text-[11px] text-error">{bankError}</p>}
             </div>
 
             <div className="space-y-1.5 pt-2">

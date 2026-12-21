@@ -9,6 +9,7 @@ import { FoodZone } from '../../food/admin/models/zone.model.js';
 import { FoodDeliveryPartner } from '../../food/delivery/models/deliveryPartner.model.js';
 import { PantryOrder } from '../../food/restaurant/models/pantryOrder.model.js';
 import { localToday, storageDateStr, addDays } from '../../../utils/platformTime.js';
+import { platformCurrencySync } from '../../payments/payments.settings.js';
 
 /**
  * Admin "Today's Orders": every delivery of one day in one list — subscription meals, single paid meals, pre-orders and
@@ -75,7 +76,7 @@ export const ordersForDay = async ({ date, type = '', slot = '', status = '', q 
             vendor: o.vendorId?.restaurantName || '—',
             zoneId: zoneId ? String(zoneId) : null, zone: o.zoneId?.name || o.zoneId?.zoneName || '',
             driver: driver ? { id: String(driver._id), name: driver.name || '—', phone: driver.phone || '' } : null,
-            amount: o.pricing?.totalPrice ?? 0, currency: o.pricing?.currency || 'PLN', payment: paymentOf(o),
+            amount: o.pricing?.totalPrice ?? 0, currency: o.pricing?.currency || platformCurrencySync(), payment: paymentOf(o),
             items: mealsText(o.meals), bundleId: o.bundleId || '',
             canReassign: MOVABLE.includes(o.status) && Boolean(zoneId)
         });
@@ -91,7 +92,7 @@ export const ordersForDay = async ({ date, type = '', slot = '', status = '', q 
                 vendor: po.vendorId?.restaurantName || '—',
                 zoneId: zoneId ? String(zoneId) : null, zone: '',
                 driver: dd.driverId ? { id: String(dd.driverId), name: '', phone: '' } : null,
-                amount: po.pricing?.total ?? 0, currency: 'PLN', amountNote: 'whole pantry order', payment: { label: 'Paid', tone: 'green' },
+                amount: po.pricing?.total ?? 0, currency: po.pricing?.currency || platformCurrencySync(), amountNote: 'whole pantry order', payment: { label: 'Paid', tone: 'green' },
                 items: (po.items || []).map((i) => `${i.title}${i.quantity > 1 ? ` × ${i.quantity}` : ''}`).join(', '), bundleId: dd.bundleId || '',
                 canReassign: MOVABLE.includes(dd.status) && Boolean(zoneId)
             });
@@ -157,7 +158,7 @@ export const orderDetail = async ({ kind, id }) => {
                 address: po.deliveryAddress ? [po.deliveryAddress.street, po.deliveryAddress.city, po.deliveryAddress.pincode].filter(Boolean).join(', ') : '',
                 driver: driver ? { id: String(driver._id), name: driver.name, phone: driver.phone } : null,
                 items: (po.items || []).map((i) => ({ name: i.title, quantity: i.quantity, price: i.price })),
-                pricing: po.pricing, currency: 'PLN', paymentStatus: po.paymentStatus, deliveryPin: dd.deliveryPin || '',
+                pricing: po.pricing, currency: po.pricing?.currency || platformCurrencySync(), paymentStatus: po.paymentStatus, deliveryPin: dd.deliveryPin || '',
                 timeline: [{ label: 'Delivered', at: dd.deliveredAt || null }],
                 failure: dd.failure?.reason ? dd.failure : null, crossZone: Boolean(po.crossZone)
             },
@@ -183,7 +184,7 @@ export const orderDetail = async ({ kind, id }) => {
             address: o.deliveryAddress?.street && o.deliveryAddress?.city && !o.deliveryAddress.street.includes(o.deliveryAddress.city) ? `${o.deliveryAddress.street}, ${o.deliveryAddress.city}` : (o.deliveryAddress?.street || o.deliveryAddress?.city || ''),
             driver: driver ? { id: String(driver._id), name: driver.name, phone: driver.phone } : null,
             items: (o.meals || []).map((m) => ({ name: m.name, quantity: m.quantity, note: m.memberLabel || '' })),
-            pricing: o.pricing, currency: o.pricing?.currency || 'PLN', paymentStatus: o.paymentStatus,
+            pricing: o.pricing, currency: o.pricing?.currency || platformCurrencySync(), paymentStatus: o.paymentStatus,
             collectionPin: o.collectionPin || '', deliveryPin: o.deliveryPin || '', specialInstructions: o.specialInstructions || '',
             timeline: [
                 { label: 'Preparing', at: o.preparingAt }, { label: 'Ready', at: o.readyAt },

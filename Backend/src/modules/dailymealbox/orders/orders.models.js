@@ -52,7 +52,9 @@ const oneTimeOrderSchema = new mongoose.Schema(
         crossZone: { type: Boolean, default: false },
         pricing: {
             foodCost: Number, foodVat: Number, foodVatAmount: Number, deliveryFee: Number, crossZoneSurcharge: { type: Number, default: 0 }, deliveryVat: Number,
-            deliveryVatAmount: Number, platformFee: { type: Number, default: 0 }, totalPrice: Number, currency: String
+            deliveryVatAmount: Number, platformFee: { type: Number, default: 0 }, totalPrice: Number, currency: String,
+            /** Coupon (ACM-19): foodGross is the meal before it; foodCost is after it. */
+            foodGross: Number, couponCode: String, couponDiscount: { type: Number, default: 0 }
         },
         /**
          * select:    pending_payment → paid (daily order created) | cancelled | failed
@@ -65,7 +67,8 @@ const oneTimeOrderSchema = new mongoose.Schema(
             points: { type: Number, default: 0, min: 0 },
             amount: { type: Number, default: 0, min: 0 }
         },
-        paidWith: { type: String, enum: ['', 'online', 'wallet'], default: '' },
+        /** 'cod' = confirmed without payment; the driver collects pricing.totalPrice in cash at the door. */
+        paidWith: { type: String, enum: ['', 'online', 'wallet', 'cod'], default: '' },
         dailyOrderId: { type: mongoose.Schema.Types.ObjectId, ref: 'DMBDailyOrder', default: null },
         cancelReason: { type: String, default: '' },
         launchProcessedAt: { type: Date, default: null }

@@ -52,6 +52,7 @@ import {
     normalizeFoodVariantsInput,
     serializeFoodVariants
 } from './foodVariant.service.js';
+import { platformCurrencySync } from '../../../payments/payments.settings.js';
 
 const parseBooleanLike = (value, fieldName) => {
     if (typeof value === 'boolean') return value;
@@ -225,7 +226,7 @@ export async function globalSearch(query = '') {
     users.forEach(u => results.push({
         id: u._id,
         type: 'User',
-        title: u.name || 'Unnamed',
+        title: u.name || u.phone || 'Customer',
         description: `${u.email || u.phone || ''}`,
         path: `/admin/food/customers?userId=${u._id}`
     }));
@@ -295,12 +296,16 @@ export async function getRestaurants(query) {
     if (query.zoneId) {
         filter.zoneId = query.zoneId;
     }
+    // One vendor list for every vendor type; the admin can narrow it to one type.
+    if (query.vendorType && ['home_cook', 'cloud_kitchen', 'restaurant', 'catering', 'pantry_shop'].includes(query.vendorType)) {
+        filter.vendorType = query.vendorType;
+    }
     const [restaurants, total] = await Promise.all([
         FoodRestaurant.find(filter)
             .sort({ createdAt: -1 })
             .skip(skip)
             .limit(limit)
-            .select('restaurantName location area city profileImage coverImages menuImages menuPdf status ownerName ownerPhone zoneId zoneRank rating')
+            .select('restaurantName location area city profileImage coverImages menuImages menuPdf status ownerName ownerPhone zoneId zoneRank rating vendorType cookTrack isHub isAcceptingOrders vacationMode')
             .populate('zoneId', 'name zoneName')
             .lean(),
         FoodRestaurant.countDocuments(filter)
@@ -722,6 +727,15 @@ export async function getDashboardStats(query = {}) {
     // 4. MTD Revenue
     const startOfMonth = new Date(new Date().getFullYear(), new Date().getMonth(), 1);
     const endOfMonth = new Date();
+    // Revenue is summed per currency: cities can charge in different currencies, and adding PLN to EUR would be wrong.
+    // The headline figure is the platform currency's; the others are listed beside it.
+    const { resolvePaymentContext } = await import('../../../payments/payments.settings.js');
+    const platformCurrencyCode = (await resolvePaymentContext({}).catch(() => ({}))).currency || platformCurrencySync();
+    const revenueByCurrency = new Map();
+    const addRevenue = (currency, amount) => {
+        const code = String(currency || platformCurrencyCode).toUpperCase();
+        revenueByCurrency.set(code, Math.round(((revenueByCurrency.get(code) || 0) + (Number(amount) || 0)) * 100) / 100);
+    };
     const mtdRevenueAgg = await FoodOrder.aggregate([
         {
             $match: {
@@ -732,20 +746,30 @@ export async function getDashboardStats(query = {}) {
         },
         {
             $group: {
-                _id: null,
+                _id: '$pricing.currency',
                 total: { $sum: { $ifNull: ['$pricing.total', 0] } }
             }
         }
     ]);
-    let revenueMtdVal = mtdRevenueAgg[0]?.total || 0;
+    for (const row of mtdRevenueAgg) addRevenue(row._id, row.total);
     try {
         const { PaymentTransaction } = await import('../../../payments/payments.models.js');
+        // Online payments store minor units (amountMinor); refunds already taken back are subtracted.
         const dmbMtdAgg = await PaymentTransaction.aggregate([
-            { $match: { status: 'paid', createdAt: { $gte: startOfMonth, $lte: endOfMonth } } },
-            { $group: { _id: null, total: { $sum: { $ifNull: ['$amount', 0] } } } }
+            { $match: { status: { $in: ['paid', 'partially_refunded'] }, paidAt: { $gte: startOfMonth, $lte: endOfMonth } } },
+            { $group: { _id: '$currency', total: { $sum: { $divide: [{ $ifNull: ['$amountMinor', 0] }, 100] } } } }
         ]);
-        revenueMtdVal += Number(dmbMtdAgg[0]?.total || 0);
+        for (const row of dmbMtdAgg) addRevenue(row._id, row.total);
+        // Cash on delivery collected by drivers this month.
+        const { DMBCashLedger } = await import('../../../dailymealbox/cod/cashLedger.model.js');
+        const cashMtdAgg = await DMBCashLedger.aggregate([
+            { $match: { type: 'collected', createdAt: { $gte: startOfMonth, $lte: endOfMonth } } },
+            { $group: { _id: '$currency', total: { $sum: '$amount' } } }
+        ]);
+        for (const row of cashMtdAgg) addRevenue(row._id, row.total);
     } catch { /* ignore */ }
+    const revenueMtdVal = revenueByCurrency.get(platformCurrencyCode) || 0;
+    const revenueMtdByCurrency = [...revenueByCurrency].map(([currency, total]) => ({ currency, total })).sort((a, b) => (a.currency === platformCurrencyCode ? -1 : b.currency === platformCurrencyCode ? 1 : a.currency.localeCompare(b.currency)));
 
     // 5. Today's operations
     const startOfToday = new Date();
@@ -817,7 +841,8 @@ export async function getDashboardStats(query = {}) {
                 _id: {
                     $dateToString: { format: "%Y-%m-%d", date: "$createdAt" }
                 },
-                revenue: { $sum: { $ifNull: ['$pricing.total', 0] } }
+                // The chart is in the platform currency: other currencies are not added in.
+                revenue: { $sum: { $cond: [{ $eq: [{ $ifNull: ['$pricing.currency', platformCurrencyCode] }, platformCurrencyCode] }, { $ifNull: ['$pricing.total', 0] }, 0] } }
             }
         },
         { $sort: { _id: 1 } }
@@ -827,14 +852,20 @@ export async function getDashboardStats(query = {}) {
     try {
         const { PaymentTransaction } = await import('../../../payments/payments.models.js');
         dmbWeeklyRevAgg = await PaymentTransaction.aggregate([
-            { $match: { status: 'paid', createdAt: { $gte: last7DaysStart } } },
+            { $match: { status: { $in: ['paid', 'partially_refunded'] }, paidAt: { $gte: last7DaysStart }, currency: platformCurrencyCode } },
             {
                 $group: {
-                    _id: { $dateToString: { format: "%Y-%m-%d", date: "$createdAt" } },
-                    revenue: { $sum: { $ifNull: ['$amount', 0] } }
+                    _id: { $dateToString: { format: "%Y-%m-%d", date: "$paidAt" } },
+                    revenue: { $sum: { $divide: [{ $ifNull: ['$amountMinor', 0] }, 100] } }
                 }
             }
         ]);
+        const { DMBCashLedger } = await import('../../../dailymealbox/cod/cashLedger.model.js');
+        const cashWeek = await DMBCashLedger.aggregate([
+            { $match: { type: 'collected', createdAt: { $gte: last7DaysStart }, currency: platformCurrencyCode } },
+            { $group: { _id: { $dateToString: { format: "%Y-%m-%d", date: "$createdAt" } }, revenue: { $sum: '$amount' } } }
+        ]);
+        dmbWeeklyRevAgg = [...dmbWeeklyRevAgg, ...cashWeek];
     } catch { /* ignore */ }
 
     // Build the 7-day revenue array filled with 0s for missing days
@@ -846,22 +877,22 @@ export async function getDashboardStats(query = {}) {
         const dateStr = d.toISOString().split('T')[0];
         const dayName = dayNames[d.getDay()];
         const matched = weeklyRevAgg.find(row => row._id === dateStr);
-        const dmbMatched = dmbWeeklyRevAgg.find(row => row._id === dateStr);
+        // Online payments and cash collected that day (both lists can hold the same day).
+        const dmbDay = dmbWeeklyRevAgg.filter(row => row._id === dateStr).reduce((sum, row) => sum + (Number(row.revenue) || 0), 0);
         weeklyRevenue.push({
             day: dayName,
-            revenue: Math.round(((matched ? matched.revenue : 0) + (dmbMatched ? dmbMatched.revenue : 0)) * 100) / 100
+            revenue: Math.round(((matched ? matched.revenue : 0) + dmbDay) * 100) / 100
         });
     }
 
-    // 7. Structured alerts list matching the image spec
-    const structuredAlerts = [
-        { id: 1, text: "Flash deal pending — Maria's Kitchen (20% off Rosol)", tag: "Marketing" },
-        { id: 2, text: "Vendor Bistro Centrum — food licence expires in 7 days", tag: "City Mgr" },
-        { id: 3, text: "Driver Jan W. approaching cash limit (430/500 PLN)", tag: "Accountant" },
-        { id: 4, text: "New vendor approved — Cloud Kitchen Ursynow", tag: "City Mgr" },
-        { id: 5, text: "Complaint C-2209 opened — wrong meal delivered", tag: "CS" },
-        { id: 6, text: "Driver Maria D. went online — Lunch shift started", tag: "Ops" }
-    ];
+    // 7. The newest open admin alerts (no-driver pickups, cash limits, document expiry, ...).
+    let structuredAlerts = [];
+    try {
+        const { listAdminAlerts } = await import('../../../dailymealbox/platform/platformConfig.service.js');
+        const res = await listAdminAlerts({ status: 'open', limit: 5 });
+        const items = Array.isArray(res) ? res : (res?.alerts || res?.items || []);
+        structuredAlerts = items.map((al) => ({ id: String(al._id), text: al.title || al.message || al.type, tag: String(al.type || '').replace(/_/g, ' '), link: al.link || '' }));
+    } catch { /* no alerts */ }
 
     return {
         orders: {
@@ -903,6 +934,8 @@ export async function getDashboardStats(query = {}) {
         activeKitchenPartners: Number(activeKitchenPartnersCount || 0),
         onlineDrivers: Number(onlineDriversCount || 0),
         revenueMtd: Number(revenueMtdVal || 0),
+        revenueMtdByCurrency,
+        currency: platformCurrencyCode,
         todayOperations: {
             ordersPlaced: todayOpsData.placed || 0,
             delivered: todayOpsData.delivered || 0,
@@ -1112,7 +1145,7 @@ export async function getTransactionReport(query = {}) {
                 deliveryCharge: Number(o.pricing?.deliveryFee || 0),
                 platformFee: Number(o.cod?.platformFee || 0),
                 orderAmount: amount,
-                currency: o.pricing?.currency || 'PLN',
+                currency: o.pricing?.currency || platformCurrencySync(),
                 type: 'Cash on delivery',
                 createdAt: o.cod?.collectedAt,
                 status: 'captured'
@@ -1585,11 +1618,11 @@ export async function getCustomers(query = {}) {
         return ({
             id: u._id,
             _id: u._id,
-            name: u.name || 'Unnamed',
+            name: u.name || '',
             email: u.email || '',
             phone: u.phone || '',
             profileImage: sanitizeUrl(u.profileImage || ''),
-            countryCode: u.countryCode || '+91',
+            countryCode: u.countryCode || '',
             status: u.isActive !== false,
             isActive: u.isActive !== false,
             isVerified: u.isVerified === true,
@@ -1650,15 +1683,14 @@ export async function getCustomerById(id) {
         .populate('mealPlanId', 'name')
         .lean();
 
+    // Deliveries (not calendar days) left in each plan, and its real last delivery day.
+    const { subscriptionProgress, pantryProgress } = await import('../../../dailymealbox/subscription/progress.js');
+    const progressOf = new Map(await Promise.all(subscriptions.map(async (sub) => [String(sub._id), await subscriptionProgress(sub)])));
     const subscriptionPlans = subscriptions.map(sub => {
         const vendor = sub.vendorId || {};
         const mealPlan = sub.mealPlanId || {};
-        
-        let remainingDays = null;
-        if (sub.status === 'active' && sub.endDate) {
-            const diff = new Date(sub.endDate).getTime() - Date.now();
-            remainingDays = diff > 0 ? Math.ceil(diff / (1000 * 60 * 60 * 24)) : 0;
-        }
+        const progress = progressOf.get(String(sub._id));
+        const remainingDays = ['active', 'paused'].includes(sub.status) ? progress.deliveriesLeft : null;
 
         return {
             _id: sub._id,
@@ -1673,7 +1705,10 @@ export async function getCustomerById(id) {
             vendorDisplayId: vendor._id ? `REST-${vendor._id.toString().slice(-8).toUpperCase()}` : 'N/A',
             amount: sub.pricing?.totalPrice || 0,
             paymentMethod: sub.paymentMethod || 'N/A',
-            remainingDays
+            remainingDays,
+            deliveriesLeft: progress.deliveriesLeft,
+            totalDeliveries: progress.totalDeliveries,
+            lastDeliveryDate: progress.lastDeliveryDate
         };
     });
 
@@ -1686,12 +1721,10 @@ export async function getCustomerById(id) {
     const pantryPlans = pantryOrders.map(po => {
         const vendor = po.vendorId || {};
         
-        let remainingDays = null;
-        let endDate = po.weekStartDate ? new Date(new Date(po.weekStartDate).getTime() + 7 * 24 * 60 * 60 * 1000) : null;
-        if (endDate) {
-            const diff = endDate.getTime() - Date.now();
-            remainingDays = diff > 0 ? Math.ceil(diff / (1000 * 60 * 60 * 24)) : 0;
-        }
+        // Bag deliveries still to come (not 7 days from the week it was ordered in), and the last bag's day.
+        const progress = pantryProgress(po);
+        const remainingDays = progress.deliveriesLeft;
+        const endDate = progress.lastDeliveryDate;
 
         return {
             _id: po._id,
@@ -1706,7 +1739,10 @@ export async function getCustomerById(id) {
             vendorDisplayId: vendor._id ? `REST-${vendor._id.toString().slice(-8).toUpperCase()}` : 'N/A',
             amount: po.pricing?.total || 0,
             paymentMethod: po.paymentMethod || 'N/A',
-            remainingDays
+            remainingDays,
+            deliveriesLeft: progress.deliveriesLeft,
+            totalDeliveries: progress.totalDeliveries,
+            lastDeliveryDate: progress.lastDeliveryDate
         };
     });
 
@@ -1715,11 +1751,11 @@ export async function getCustomerById(id) {
     return {
         id: u._id,
         _id: u._id,
-        name: u.name || 'Unnamed',
+        name: u.name || '',
         email: u.email || '',
         phone: u.phone || '',
         profileImage: sanitizeUrl(u.profileImage || ''),
-        countryCode: u.countryCode || '+91',
+        countryCode: u.countryCode || '',
         status: u.isActive !== false,
         isActive: u.isActive !== false,
         isVerified: u.isVerified === true,
@@ -2576,11 +2612,19 @@ export async function getRestaurantReviews(query = {}) {
 
 export async function getRestaurantById(id) {
     if (!id || !mongoose.Types.ObjectId.isValid(id)) return null;
-    return FoodRestaurant.findById(id)
+    const restaurant = await FoodRestaurant.findById(id)
         .select('-__v')
         .populate('zoneId', 'name zoneName serviceLocation isActive')
         .populate('kitchenPartnerId', 'companyName')
         .lean();
+    if (!restaurant) return null;
+    // The zones of the vendor's city: the only ones it may also deliver to ("Zones served").
+    const ownZone = restaurant.zoneId?._id || restaurant.zoneId;
+    if (ownZone) {
+        const { cityIdForZone, zoneIdsForCity } = await import('../../../dailymealbox/platform/platformConfig.service.js');
+        restaurant.cityZoneIds = (await zoneIdsForCity(await cityIdForZone(ownZone))).map(String);
+    }
+    return restaurant;
 }
 
 export async function getRestaurantAnalytics(restaurantId) {
@@ -2732,11 +2776,8 @@ export async function updateRestaurantMenuById(id, menu) {
 }
 
 export async function getPendingRestaurants() {
-    try {
-        await import('../../../dailymealbox/vendor/kitchenPartner.model.js');
-    } catch (e) {
-        // ignore error if model is already registered
-    }
+    // KitchenPartner (imported at the top) is registered, so kitchenPartnerId can be populated below.
+    void KitchenPartner;
     const restaurants = await FoodRestaurant.find({
         $or: [
             { status: { $in: ['pending', 'rejected'] } },
@@ -2749,8 +2790,26 @@ export async function getPendingRestaurants() {
         .populate('kitchenPartnerId', 'companyName')
         .sort({ createdAt: -1 })
         .lean();
+
+    // Zone changes: how many active subscribers would be left with an address outside the zones the vendor serves after
+    // the change (their deliveries would no longer match the vendor's zone), so the admin sees the impact before approving.
+    const { DMBSubscription } = await import('../../../dailymealbox/subscription/subscription.model.js');
+    const changing = restaurants.filter((r) => r.zoneChangeStatus === 'pending' && r.pendingZoneId);
+    const impact = new Map();
+    for (const r of changing) {
+        const served = new Set([String(r.pendingZoneId?._id || r.pendingZoneId), ...(r.deliveryZoneIds || []).map(String)]);
+        const subs = await DMBSubscription.find({ status: { $in: ['active', 'paused'] }, $or: [{ vendorId: r._id }, { 'rotation.vendorId': r._id }] })
+            .select('deliveryAddress.zoneId dayAddresses.address.zoneId').lean();
+        const outside = subs.filter((sub) => {
+            const zones = [sub.deliveryAddress?.zoneId, ...(sub.dayAddresses || []).map((d) => d.address?.zoneId)].filter(Boolean).map(String);
+            return zones.some((z) => !served.has(z));
+        }).length;
+        impact.set(String(r._id), { activeSubscribers: subs.length, subscribersOutsideNewZone: outside });
+    }
+
     return restaurants.map((r, i) => {
         const isZoneChange = r.zoneChangeStatus === 'pending' || r.zoneChangeStatus === 'rejected';
+        const currentZoneName = r.zoneId?.zoneName || r.zoneId?.name || null;
         
         let zoneName = r.zoneId?.zoneName || r.zoneId?.name || null;
         let location = r.location;
@@ -2797,7 +2856,12 @@ export async function getPendingRestaurants() {
             city,
             state,
             pincode,
-            landmark
+            landmark,
+            // Zone change requests: what changes and for whom (the list otherwise looks like a new registration).
+            requestType: isZoneChange ? 'zone_change' : 'registration',
+            currentZoneName: isZoneChange ? currentZoneName : null,
+            requestedZoneName: isZoneChange ? zoneName : null,
+            ...(impact.get(String(r._id)) || {})
         };
     });
 }
@@ -2915,6 +2979,31 @@ export async function updateRestaurantById(id, body = {}) {
     }
     if (body.kitchenPartnerId !== undefined) {
         doc.kitchenPartnerId = body.kitchenPartnerId || null;
+    }
+    // ACM-126: admin-only, per pantry shop.
+    if (body.pantryOrderMode !== undefined) {
+        const mode = toStr(body.pantryOrderMode);
+        if (!['ondemand', 'subscription'].includes(mode)) throw new ValidationError('Pantry order mode must be On-Demand or Subscription');
+        doc.pantryOrderMode = mode;
+    }
+    // Zones the vendor delivers to besides its own (PRD §13 "Zones served"). Empty = only its own zone. Only zones of the
+    // vendor's own city: food never crosses to another city.
+    if (body.deliveryZoneIds !== undefined) {
+        const ids = [...new Set((Array.isArray(body.deliveryZoneIds) ? body.deliveryZoneIds : []).map((z) => String(z || '').trim()).filter(Boolean))];
+        if (ids.some((z) => !mongoose.Types.ObjectId.isValid(z))) throw new ValidationError('Invalid zone in Zones served');
+        if (ids.length) {
+            const found = await FoodZone.find({ _id: { $in: ids } }).select('_id').lean();
+            if (found.length !== ids.length) throw new ValidationError('A zone in Zones served no longer exists');
+            const { cityIdForZone } = await import('../../../dailymealbox/platform/platformConfig.service.js');
+            const ownCity = doc.zoneId ? String(await cityIdForZone(doc.zoneId) || '') : '';
+            for (const z of ids) {
+                const city = String(await cityIdForZone(z) || '');
+                if (ownCity && city && city !== ownCity) throw new ValidationError('Zones served must be in the same city as the vendor');
+            }
+        }
+        // The vendor's own zone is always served, so it is kept in the list when other zones are added.
+        if (ids.length && doc.zoneId && !ids.includes(String(doc.zoneId))) ids.unshift(String(doc.zoneId));
+        doc.deliveryZoneIds = ids.map((z) => new mongoose.Types.ObjectId(z));
     }
 
     await doc.save();
@@ -3916,7 +4005,18 @@ export async function approveRestaurant(id) {
             update.landmark = restaurant.pendingLocation.landmark || restaurant.landmark;
         }
     } else {
+        // Every live vendor needs a zone: it decides the city (currency, VAT), the drivers and who can order. The pin was
+        // checked above to lie inside a zone, so a vendor registered without one gets that zone.
+        let zoneFill = {};
+        if (!restaurant.zoneId) {
+            const { detectZone, vendorPoint } = await import('../../../dailymealbox/zones/zoneGeo.service.js');
+            const point = vendorPoint(restaurant);
+            const found = point ? await detectZone(Number(point.lat), Number(point.lng)) : null;
+            if (!found) throw new ValidationError('Cannot approve: this vendor has no delivery zone. Set its zone first.');
+            zoneFill = { zoneId: found._id, zoneName: found.name || found.zoneName || '' };
+        }
         update = {
+            ...zoneFill,
             status: 'approved',
             approvedAt: new Date(),
             rejectedAt: undefined,
@@ -4279,7 +4379,8 @@ export async function getDeliveryJoinRequests(query) {
         status: doc.status === 'rejected' ? 'denied' : doc.status,
         rejectionReason: doc.rejectionReason || undefined,
         profilePhoto: doc.profilePhoto || null,
-        profileImage: doc.profilePhoto ? { url: doc.profilePhoto } : null
+        profileImage: doc.profilePhoto ? { url: doc.profilePhoto } : null,
+        createdAt: doc.createdAt
     }));
 
     return { requests };
@@ -4778,6 +4879,12 @@ export async function getDeliveryEarnings(query = {}) {
     }, {});
 
     let globalTotalEarnings = 0;
+
+    let globalDeliveryPay = 0;
+
+    let globalBonuses = 0;
+
+    let globalTips = 0;
     let globalTotalOrders = 0;
 
     const earnings = partners.map(partner => {
@@ -4798,6 +4905,9 @@ export async function getDeliveryEarnings(query = {}) {
 
         globalTotalEarnings += totalEarn;
         globalTotalOrders += totalDel;
+        globalDeliveryPay += (orders.lifetimeEarning || 0) + (dmb.lifetimeEarning || 0);
+        globalBonuses += bonus.lifetimeBonus || 0;
+        globalTips += totalTips;
 
         return {
             deliveryPartnerId: partner._id,
@@ -4822,6 +4932,10 @@ export async function getDeliveryEarnings(query = {}) {
         summary: {
             totalDeliveryPartners: totalPartners,
             totalEarnings: globalTotalEarnings,
+            // The parts of totalEarnings, so this page and Driver Money → Wallets visibly add up.
+            deliveryPay: Math.round(globalDeliveryPay * 100) / 100,
+            bonuses: Math.round(globalBonuses * 100) / 100,
+            tips: Math.round(globalTips * 100) / 100,
             totalOrders: globalTotalOrders
         },
         pagination: {
@@ -5603,69 +5717,23 @@ export async function getZones(query) {
         ];
     }
 
+    // Zones are made under City & Sub-Zones. The list holds the sub-zones of a city (with the city's name); a zone that
+    // belongs to no city is a leftover of the old Zone Setup — listed only with `unassigned=true`, to attach or delete.
+    const { AdminCity } = await import('../models/adminCity.model.js');
+    const cities = await AdminCity.find({}).select('name zoneIds').lean();
+    const cityOf = new Map();
+    for (const c of cities) for (const z of c.zoneIds || []) cityOf.set(String(z), c);
+    const inCities = [...cityOf.keys()].map((id) => new mongoose.Types.ObjectId(id));
+    filter._id = query.unassigned === 'true' || query.unassigned === '1' ? { $nin: inCities } : { $in: inCities };
+
     const [zones, total] = await Promise.all([
         FoodZone.find(filter).sort({ createdAt: -1 }).skip(skip).limit(limit).lean(),
         FoodZone.countDocuments(filter)
     ]);
-    return { zones, total, page, limit };
-}
-
-export async function getZoneById(id) {
-    return FoodZone.findById(id).lean();
-}
-
-export async function createZone(body) {
-    const name = typeof body.name === 'string' ? body.name.trim() : (body.zoneName && body.zoneName.trim()) || '';
-    if (!name) return { error: 'Zone name is required' };
-    const coordinates = Array.isArray(body.coordinates) ? body.coordinates : [];
-    if (coordinates.length < 3) return { error: 'At least 3 coordinates (polygon points) are required' };
-
-    const normalized = coordinates.map((c) => ({
-        latitude: Number(c.latitude) || 0,
-        longitude: Number(c.longitude) || 0
-    }));
-
-    const zone = new FoodZone({
-        name,
-        zoneName: body.zoneName && body.zoneName.trim() ? body.zoneName.trim() : name,
-        country: (body.country && body.country.trim()) || 'India',
-        serviceLocation: (body.serviceLocation && body.serviceLocation.trim()) || name,
-        unit: body.unit === 'miles' ? 'miles' : 'kilometer',
-        coordinates: normalized,
-        isActive: body.isActive !== false
-    });
-    await zone.save();
-    invalidateZoneCache();
-    return { zone: zone.toObject() };
-}
-
-export async function updateZone(id, body) {
-    const zone = await FoodZone.findById(id);
-    if (!zone) return null;
-    const { cityOfZone, assertSubZoneFits } = await import('./zoneHierarchy.service.js');
-    const owner = Array.isArray(body.coordinates) && body.coordinates.length >= 3 ? await cityOfZone(zone._id) : null;
-    // A sub-zone of a main zone that has a boundary must stay inside it and clear of its sibling sub-zones.
-    if (owner?.boundary?.length >= 3) {
-        await assertSubZoneFits({ city: owner, coordinates: body.coordinates.map((c) => ({ latitude: Number(c.latitude), longitude: Number(c.longitude) })), excludeZoneId: zone._id });
-    }
-
-    if (body.name !== undefined) zone.name = String(body.name).trim();
-    if (body.zoneName !== undefined) zone.zoneName = String(body.zoneName).trim();
-    if (body.country !== undefined) zone.country = String(body.country).trim();
-    if (body.serviceLocation !== undefined) zone.serviceLocation = String(body.serviceLocation).trim();
-    if (body.unit !== undefined) zone.unit = body.unit === 'miles' ? 'miles' : 'kilometer';
-    if (body.isActive !== undefined) zone.isActive = body.isActive !== false;
-    if (Array.isArray(body.coordinates) && body.coordinates.length >= 3) {
-        zone.coordinates = body.coordinates.map((c) => ({
-            latitude: Number(c.latitude) || 0,
-            longitude: Number(c.longitude) || 0
-        }));
-    }
-    if (zone.name) zone.serviceLocation = zone.serviceLocation || zone.name;
-
-    await zone.save();
-    invalidateZoneCache();
-    return { zone: zone.toObject() };
+    return {
+        zones: zones.map((z) => ({ ...z, cityId: cityOf.get(String(z._id))?._id || null, cityName: cityOf.get(String(z._id))?.name || '' })),
+        total, page, limit
+    };
 }
 
 export async function deleteZone(id) {
@@ -6443,14 +6511,13 @@ export async function getVendorSubscribers(vendorId, options = {}) {
         DMBSubscription.countDocuments(query)
     ]);
 
+    const { subscriptionProgress } = await import('../../../dailymealbox/subscription/progress.js');
+    const progressOf = new Map(await Promise.all(docs.map(async (doc) => [String(doc._id), await subscriptionProgress(doc)])));
     const subscribers = docs.map(doc => {
         const user = doc.userId || {};
         const mealPlan = doc.mealPlanId || {};
-        let remainingDays = 0;
-        if (doc.status === 'active' && doc.endDate) {
-            const diff = new Date(doc.endDate).getTime() - Date.now();
-            remainingDays = diff > 0 ? Math.ceil(diff / (1000 * 60 * 60 * 24)) : 0;
-        }
+        const progress = progressOf.get(String(doc._id));
+        const remainingDays = progress.deliveriesLeft; // deliveries still to come, not calendar days
 
         return {
             _id: doc._id,
@@ -6466,6 +6533,9 @@ export async function getVendorSubscribers(vendorId, options = {}) {
             startDate: doc.startDate,
             endDate: doc.endDate,
             remainingDays,
+            deliveriesLeft: progress.deliveriesLeft,
+            totalDeliveries: progress.totalDeliveries,
+            lastDeliveryDate: progress.lastDeliveryDate,
             status: doc.status,
             totalRevenue: doc.pricing?.totalPrice || 0,
             assignedDeliveryPartner: doc.assignedDeliveryPartner || null,
@@ -6543,11 +6613,10 @@ export async function getVendorSubscriberDetails(vendorId, subId) {
         .populate('dispatch.deliveryPartnerId', 'name phone')
         .lean();
 
-    let remainingDays = 0;
-    if (subscription.status === 'active' && subscription.endDate) {
-        const diff = new Date(subscription.endDate).getTime() - Date.now();
-        remainingDays = diff > 0 ? Math.ceil(diff / (1000 * 60 * 60 * 24)) : 0;
-    }
+    // Deliveries left / total, meals left / total and the last delivery day — counted in deliveries, not calendar days.
+    const { subscriptionProgress } = await import('../../../dailymealbox/subscription/progress.js');
+    const progress = await subscriptionProgress(subscription);
+    const remainingDays = progress.deliveriesLeft;
 
     const user = subscription.userId || {};
     let address = {};
@@ -6561,19 +6630,19 @@ export async function getVendorSubscriberDetails(vendorId, subId) {
     // the start to the end of the paid period, each date/slot joined with its real order (status, driver, proof) when it exists.
     const slotDefs = await listSlots();
     const slotName = (key) => getSlotLabel(slotDefs, key) || key;
+    const { holidaySetForZone } = await import('../../../dailymealbox/platform/holiday.service.js');
+    const holidays = await holidaySetForZone(subscription.zoneId); // a holiday is not a delivery day
     const rows = [];
-    let totalMeals = 0;
     const seen = new Set();
     const orderAt = new Map(dailyOrders.map((o) => [`${storageDateStr(o.deliveryDate)}|${o.deliverySlot}`, o]));
     if (subscription.startDate) {
         const from = new Date(storageDateStr(subscription.startDate));
         const to = subscription.endDate ? new Date(storageDateStr(subscription.endDate)) : addDays(from, 60);
         for (let day = from, guard = 0; day < to && guard < 400; day = addDays(day, 1), guard++) {
-            for (const d of deliveriesOn(subscription, day)) {
+            for (const d of deliveriesOn(subscription, day, { slotDefs, holidays })) {
                 const key = `${storageDateStr(day)}|${d.slot}`;
                 const order = orderAt.get(key);
                 seen.add(key);
-                totalMeals += (d.meals || []).reduce((sum, m) => sum + (Number(m.quantity) || 1), 0);
                 rows.push({ day, slot: d.slot, order });
             }
         }
@@ -6593,7 +6662,11 @@ export async function getVendorSubscriberDetails(vendorId, subId) {
         userId: user,
         deliveryAddress: address,
         remainingDays,
-        totalMealsCount: totalMeals,
+        deliveriesLeft: progress.deliveriesLeft,
+        totalDeliveries: progress.totalDeliveries,
+        mealsLeft: progress.mealsLeft,
+        totalMealsCount: progress.totalMeals,
+        lastDeliveryDate: progress.lastDeliveryDate,
         deliverySlotsInfo: slotKeys.map((k) => ({ key: k, name: slotName(k) })),
         mealsInfo: (subscription.meals || []).map((m) => ({ name: m.mealPlanId?.name || m.name || '', quantity: m.quantity || 1 })),
         deliveryHistory: rows.map(({ day, slot, order }) => ({
@@ -6679,15 +6752,14 @@ export async function getAllSubscribers(options = {}) {
         DMBSubscription.countDocuments(query)
     ]);
 
+    const { subscriptionProgress } = await import('../../../dailymealbox/subscription/progress.js');
+    const progressOf = new Map(await Promise.all(docs.map(async (doc) => [String(doc._id), await subscriptionProgress(doc)])));
     const subscribers = docs.map(doc => {
         const user = doc.userId || {};
         const mealPlan = doc.mealPlanId || {};
         const vendor = doc.vendorId || {};
-        let remainingDays = 0;
-        if (doc.status === 'active' && doc.endDate) {
-            const diff = new Date(doc.endDate).getTime() - Date.now();
-            remainingDays = diff > 0 ? Math.ceil(diff / (1000 * 60 * 60 * 24)) : 0;
-        }
+        const progress = progressOf.get(String(doc._id));
+        const remainingDays = progress.deliveriesLeft; // deliveries still to come, not calendar days
 
         return {
             _id: doc._id,
@@ -6705,6 +6777,9 @@ export async function getAllSubscribers(options = {}) {
             startDate: doc.startDate,
             endDate: doc.endDate,
             remainingDays,
+            deliveriesLeft: progress.deliveriesLeft,
+            totalDeliveries: progress.totalDeliveries,
+            lastDeliveryDate: progress.lastDeliveryDate,
             status: doc.status,
             totalRevenue: doc.pricing?.totalPrice || 0,
             assignedDeliveryPartner: doc.assignedDeliveryPartner || null,

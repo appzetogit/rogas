@@ -164,6 +164,34 @@ export async function listCities(query = {}) {
     return { cities };
 }
 
+/** A real ISO currency code, upper-cased; the country's own currency when none is given. */
+const cityCurrencyInput = async (raw, country) => {
+    const { isValidCurrency, defaultCurrencyFor, normalizeCountry } = await import('../../../payments/payments.locale.js');
+    const code = String(raw || '').trim().toUpperCase();
+    if (!code) return defaultCurrencyFor(normalizeCountry(country), 'EUR');
+    if (!/^[A-Z]{3}$/.test(code) || !isValidCurrency(code)) throw new ValidationError(`"${raw}" is not a valid currency code (e.g. PLN, EUR)`);
+    return code;
+};
+
+/**
+ * Prices, fees and orders are plain numbers in the city's currency: changing the currency later would relabel them
+ * (20 PLN becoming 20 EUR) without converting anything. So a city's currency is fixed once it has vendors or customers.
+ */
+const assertCurrencyChangeable = async (city) => {
+    const zoneIds = city.zoneIds || [];
+    if (!zoneIds.length) return;
+    const { DMBSubscription } = await import('../../../dailymealbox/subscription/subscription.model.js');
+    const { PantryOrder } = await import('../../restaurant/models/pantryOrder.model.js');
+    const [vendors, subs, bags] = await Promise.all([
+        FoodRestaurant.countDocuments({ zoneId: { $in: zoneIds } }),
+        DMBSubscription.countDocuments({ zoneId: { $in: zoneIds } }),
+        PantryOrder.countDocuments({ zoneId: { $in: zoneIds } })
+    ]);
+    if (vendors || subs || bags) {
+        throw new ValidationError(`The currency of ${city.name} cannot be changed: it already has ${vendors} vendor(s) and ${subs + bags} order(s) priced in ${city.currency}. Changing it would relabel their prices without converting them.`);
+    }
+};
+
 export async function createCity(body = {}, req) {
     const name = String(body.name || '').trim();
     const country = String(body.country || '').trim();
@@ -180,7 +208,7 @@ export async function createCity(body = {}, req) {
         country,
         boundary,
         status: body.status || 'planned',
-        currency: String(body.currency || 'INR').trim().toUpperCase(),
+        currency: await cityCurrencyInput(body.currency, country),
         vat: parseVatBody(body.vat) || {},
         defaultLanguage: String(body.defaultLanguage || 'en').trim(),
         enabledLanguages: Array.isArray(body.enabledLanguages) ? body.enabledLanguages : ['en'],
@@ -201,7 +229,12 @@ export async function updateCity(id, body = {}, req) {
     const city = await AdminCity.findById(id);
     if (!city) return null;
     const before = city.toObject();
-    ['name', 'country', 'status', 'currency', 'defaultLanguage'].forEach((field) => {
+    if (body.currency !== undefined) {
+        const next = await cityCurrencyInput(body.currency, body.country ?? city.country);
+        if (next !== String(city.currency || '').toUpperCase()) await assertCurrencyChangeable(city);
+        city.currency = next;
+    }
+    ['name', 'country', 'status', 'defaultLanguage'].forEach((field) => {
         if (body[field] !== undefined) city[field] = String(body[field]).trim();
     });
     if (body.vat !== undefined) city.vat = parseVatBody(body.vat);
@@ -220,6 +253,8 @@ export async function updateCity(id, body = {}, req) {
             }
         }
         city.zoneIds = next;
+        // A zone joining the city takes the city's country and name (old Zone Setup zones defaulted to "India").
+        if (added.length) await FoodZone.updateMany({ _id: { $in: added } }, { $set: { country: city.country, serviceLocation: city.name } });
     }
     if (body.boundary !== undefined) {
         const boundary = body.boundary && body.boundary.length ? normalizePolygon(body.boundary, 'The main zone boundary') : [];

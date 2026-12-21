@@ -1,4 +1,6 @@
 {
+ "{{count}} days before_one": "{{count}} day before",
+ "{{count}} days before_other": "{{count}} days before",
  "{{count}} delivered · {{expected}} expected today_one": "{{count}} delivered · {{expected}} expected today",
  "{{count}} delivered · {{expected}} expected today_other": "{{count}} delivered · {{expected}} expected today",
  "{{count}} item(s) handled today_one": "{{count}} item handled today",
@@ -7,6 +9,10 @@
  "{{count}} item(s) to hand over_other": "{{count}} items to hand over",
  "Active or paused subscribers: {{count}}_one": "Active or paused subscribers: {{count}}",
  "Active or paused subscribers: {{count}}_other": "Active or paused subscribers: {{count}}",
+ "Catering kitchens cook in bulk: orders close {{count}} days before the delivery at {{time}} and you can take up to {{max}} portions a day. You can adjust this later in Settings → Cutoffs & Capacity._one": "Catering kitchens cook in bulk: orders close {{count}} day before the delivery at {{time}} and you can take up to {{max}} portions a day. You can adjust this later in Settings → Cutoffs & Capacity.",
+ "Catering kitchens cook in bulk: orders close {{count}} days before the delivery at {{time}} and you can take up to {{max}} portions a day. You can adjust this later in Settings → Cutoffs & Capacity._other": "Catering kitchens cook in bulk: orders close {{count}} days before the delivery at {{time}} and you can take up to {{max}} portions a day. You can adjust this later in Settings → Cutoffs & Capacity.",
+ "Driver {{driverName}} is about {{count}} min away_one": "Driver {{driverName}} is about {{count}} min away",
+ "Driver {{driverName}} is about {{count}} min away_other": "Driver {{driverName}} is about {{count}} min away",
  "Orders still to be prepared or delivered: {{count}}_one": "Orders still to be prepared or delivered: {{count}}",
  "Orders still to be prepared or delivered: {{count}}_other": "Orders still to be prepared or delivered: {{count}}",
  "Pantry orders with bags still to deliver: {{count}}_one": "Pantry orders with bags still to deliver: {{count}}",

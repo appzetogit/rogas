@@ -1,4 +1,5 @@
 import mongoose from 'mongoose';
+import { platformCurrencySync } from '../../payments/payments.settings.js';
 
 /**
  * DMBSubscription — Core subscription model for DailyMealBox
@@ -135,7 +136,7 @@ const subscriptionSchema = new mongoose.Schema(
             applyFoodVatOnMenu: { type: Boolean, default: false },
             totalPerWeek: { type: Number, required: false, min: 0 },
             totalPrice: { type: Number, required: true, min: 0 },
-            currency: { type: String, default: 'PLN' } // fallback only — always set explicitly at creation
+            currency: { type: String, default: platformCurrencySync } // fallback only — always set explicitly at creation
         },
 
         // ─── Payment ──────────────────────────────────────────────────────────

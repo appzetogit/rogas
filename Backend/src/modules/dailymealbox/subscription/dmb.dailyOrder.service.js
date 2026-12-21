@@ -1,5 +1,6 @@
 import '../../../core/users/user.model.js';
 import { getSlotPriorityMap, listSlots, slotServesDay } from '../deliverySlot/deliverySlot.service.js';
+import { platformCurrencySync } from '../../payments/payments.settings.js';
 // import { DMBDailyOrder } from './dmb.dailyOrder.model.js';
 // import { DMBSubscription } from './subscription.model.js';
 // import { DMBMealPlan } from '../mealplan/mealPlan.model.js';
@@ -1140,8 +1141,11 @@ export const getCustomerOrders = async (userId, { type = 'upcoming', date, page,
 /**
  * Get vendor's daily orders (Vendor OrdersManager)
  */
+/** The day's dish of an order line, or null when the menu had none ("No meal set" is stored by order generation). */
+const dishOf = (m) => (m?.name && m.name !== 'No meal set' ? m.name : null);
+
 export const getVendorDailyOrders = async (vendorId, { date, slot } = {}) => {
-    const targetDate = date ? toDateOnly(new Date(date)) : toDateOnly(new Date());
+    const targetDate = date ? toDateOnly(new Date(date)) : localToday();
     const nextDay = new Date(targetDate);
     nextDay.setUTCDate(nextDay.getUTCDate() + 1);
 
@@ -1150,6 +1154,11 @@ export const getVendorDailyOrders = async (vendorId, { date, slot } = {}) => {
         deliveryDate: { $gte: targetDate, $lt: nextDay }
     };
     if (slot) filter.deliverySlot = slot;
+
+    // What the kitchen may see about each customer (ACM-136/137/138): by default a short name ("Anna K."), no phone.
+    const { visibilityFor, vendorCustomerView } = await import('../platform/visibility.js');
+    const vendorDoc = await FoodRestaurant.findById(vendorId).select('zoneId').lean();
+    const vis = await visibilityFor('vendor', { zoneId: vendorDoc?.zoneId });
 
     const orders = await DMBDailyOrder.find(filter)
         .populate('userId', 'name phone')
@@ -1167,16 +1176,15 @@ export const getVendorDailyOrders = async (vendorId, { date, slot } = {}) => {
         status: o.status,
         deliverySlot: o.deliverySlot,
         deliveryDate: o.deliveryDate,
-        customer: {
-            name: o.userId?.name || '',
-            phone: o.userId?.phone || ''
-        },
+        customer: vendorCustomerView({ name: o.userId?.name, phone: o.userId?.phone }, undefined, vis),
         // Company-paid (office) meal: the kitchen sees which company it goes to.
         office: o.subscriptionId?.source === 'office' ? { companyName: o.subscriptionId.companyName || '' } : null,
         // Only whether a rider holds this order (the vendor's Resend button hides once one does).
         dispatch: o.dispatch?.deliveryPartnerId ? { deliveryPartner: { _id: o.dispatch.deliveryPartnerId } } : null,
         meals: o.meals.map(m => ({
-            name: m.name || 'No meal set',
+            // null = the vendor has not set this day's dish in the menu calendar (the app says so instead of a fake name).
+            name: dishOf(m),
+            dishSet: Boolean(dishOf(m)),
             mealPlanName: m.mealPlanId?.name || null,
             quantity: m.quantity,
             photo: m.customPhoto || m.mealPlanId?.photos?.[0] || null,
@@ -1184,7 +1192,7 @@ export const getVendorDailyOrders = async (vendorId, { date, slot } = {}) => {
             description: m.customDescription || m.mealPlanId?.description || ''
         })),
         pricing: o.pricing,
-        deliveryAddress: o.deliveryAddress,
+        deliveryAddress: vis.visVendorCustomerAddress ? o.deliveryAddress : null,
         collectionPin: o.collectionPin,
         specialInstructions: o.specialInstructions || '',
         specialInstructionsAllergen: Boolean(o.specialInstructionsAllergen),
@@ -1459,6 +1467,16 @@ export const notifyDriverOfRouteUpdate = (driverId) => {
 /**
  * Vendor updates order status → broadcasts via Socket.IO to customer
  */
+/**
+ * Food is prepared and handed to drivers on its delivery day only. The admin testing override lifts the time-of-day
+ * windows, never the day: otherwise tomorrow's orders would be cooked, collected and delivered today.
+ */
+const assertDeliveryDayIsToday = (deliveryDate) => {
+    if (dateStr(toDateOnly(deliveryDate)) !== dateStr(localToday())) {
+        throw new Error(`This order is for ${dateStr(toDateOnly(deliveryDate))}. It can only be prepared and handed over on its delivery day.`);
+    }
+};
+
 export const updateDailyOrderStatus = async (orderId, status, vendorId) => {
     const validTransitions = {
         scheduled: ['preparing', 'skipped'],
@@ -1485,6 +1503,7 @@ export const updateDailyOrderStatus = async (orderId, status, vendorId) => {
 
     // ─── Enforce admin-configured timing window ───────────────────────────────
     if (status === 'preparing' || status === 'ready') {
+        assertDeliveryDayIsToday(order.deliveryDate);
         const timingCheck = await checkAdminTimingWindow(order.deliverySlot);
         if (!timingCheck.allowed) {
             throw new Error(timingCheck.message);
@@ -1551,7 +1570,8 @@ export const updateDailyOrderStatus = async (orderId, status, vendorId) => {
  * Batch: Vendor marks all orders for a slot as "ready"
  */
 export const markAllOrdersReady = async (vendorId, { date, slot }) => {
-    const targetDate = toDateOnly(date ? new Date(date) : new Date());
+    const targetDate = toDateOnly(date ? new Date(date) : localToday());
+    assertDeliveryDayIsToday(targetDate);
     const nextDay = new Date(targetDate);
     nextDay.setUTCDate(nextDay.getUTCDate() + 1);
 
@@ -1685,7 +1705,7 @@ const formatOrderCard = (order) => ({
      * delivery). The final price to pay is never hidden by the visibility controls (EU law).
      */
     payment: order.paymentMode === 'cod'
-        ? { mode: 'cod', amountDue: Math.round((order.cod?.amountDue || 0) * 100) / 100, platformFee: order.cod?.platformFee || 0, collected: Boolean(order.cod?.collected), currency: order.pricing?.currency || 'PLN' }
+        ? { mode: 'cod', amountDue: Math.round((order.cod?.amountDue || 0) * 100) / 100, platformFee: order.cod?.platformFee || 0, collected: Boolean(order.cod?.collected), currency: order.pricing?.currency || platformCurrencySync() }
         : { mode: 'prepaid' },
     subscriptionId: order.subscriptionId?._id || order.subscriptionId,
     /** Set when the employee's company paid for this meal (skipping it credits nothing to the employee's wallet). */

@@ -141,7 +141,7 @@ export default function FinancialManagement() {
                 <Bike className="w-5 h-5" />
               </div>
               <div>
-                <h3 className="font-extrabold text-base text-slate-800">Delivery Boys Earnings & Payouts</h3>
+                <h3 className="font-extrabold text-base text-slate-800">Driver Earnings & Payouts</h3>
                 <p className="text-xs font-semibold text-slate-400">Total driver fees vs Admin payouts</p>
               </div>
             </div>
@@ -152,7 +152,7 @@ export default function FinancialManagement() {
 
           <div className="space-y-3">
             <div className="flex justify-between items-center bg-slate-50 p-3.5 rounded-2xl border border-slate-100">
-              <span className="text-xs font-bold text-slate-600">Total Delivery Boys Earned (delivery fees + tips)</span>
+              <span className="text-xs font-bold text-slate-600">Total Earned by Drivers</span>
               <span className="text-sm font-black text-slate-800">{formatCurrency(deliveryStats.totalEarned)}</span>
             </div>
             <div className="flex justify-between items-center bg-slate-50 p-3.5 rounded-2xl border border-slate-100">

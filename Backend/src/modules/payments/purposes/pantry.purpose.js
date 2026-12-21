@@ -4,6 +4,9 @@ export default {
         const { PantryOrder } = await import('../../food/restaurant/models/pantryOrder.model.js');
         const orderIds = tx.refs?.orderIds || [];
         if (!orderIds.length) throw new Error('Payment has no pantry orders attached');
+        // A coupon held for this cart (under its first order) is now used.
+        const { confirmCoupon } = await import('../../dailymealbox/coupons/coupon.service.js');
+        await confirmCoupon({ refType: 'pantry_order', refId: orderIds[0] });
         await PantryOrder.updateMany(
             { orderId: { $in: orderIds }, status: 'pending_payment' },
             { $set: { status: 'paid', paymentId: tx.providerPaymentId || tx.publicId, paymentOrderId: tx.providerOrderId || tx.publicId, paymentStatus: 'completed' } }
@@ -34,5 +37,9 @@ export default {
     async onFailed(tx) {
         const { PantryOrder } = await import('../../food/restaurant/models/pantryOrder.model.js');
         await PantryOrder.updateMany({ orderId: { $in: tx.refs?.orderIds || [] }, status: 'pending_payment' }, { $set: { status: 'cancelled', paymentStatus: 'failed' } });
+        if (tx.refs?.orderIds?.[0]) {
+            const { releaseCoupon } = await import('../../dailymealbox/coupons/coupon.service.js');
+            await releaseCoupon({ refType: 'pantry_order', refId: tx.refs.orderIds[0], note: 'Payment failed or expired' });
+        }
     }
 };

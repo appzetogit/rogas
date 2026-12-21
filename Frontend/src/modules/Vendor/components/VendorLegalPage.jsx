@@ -3,6 +3,7 @@ import { ArrowLeft, Loader2 } from "lucide-react";
 import { useNavigate, useLocation } from "react-router-dom";
 import { publicAPI } from "../../../services/api/index";
 import { useTranslation } from "react-i18next";
+import { fetchLegalDocument } from "../../../shared/legal/legalDocument";
 
 export function VendorLegalPage({ pageType }) {
   const { t } = useTranslation("vendor");
@@ -31,6 +32,13 @@ export function VendorLegalPage({ pageType }) {
         let res;
         // Adjust endpoint based on API logic. Assuming publicAPI has getTerms & getPrivacy methods.
         // Vendor might have specific terms, but we fallback to general terms.
+        // The published legal document first (the versioned text vendors accept); older page text until it exists.
+        const doc = await fetchLegalDocument(pageType === "terms" ? "terms" : "privacy");
+        if (doc) {
+          setTitle(doc.title || (pageType === "terms" ? t("Terms and Conditions") : t("Privacy Policy")));
+          setContent(doc.html);
+          return;
+        }
         if (pageType === "terms") {
           res = await publicAPI.getTerms("terms");
           setTitle(res.data?.data?.title || t("Terms and Conditions"));

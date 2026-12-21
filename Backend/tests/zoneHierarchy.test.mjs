@@ -72,8 +72,8 @@ test('the admin draws the main zone, then sub-zones inside it; every other shape
     await refused(svc.updateCity(city._id, { boundary: box(50, 20, 50.6, 21) }, {}), 'fall outside');
     assert.ok(await svc.updateCity(city._id, { boundary: box(49.5, 19.5, 51.5, 21.5) }, {}));
 
-    // the generic zone editor obeys the same rules
-    await refused(admin.updateZone(north._id, { coordinates: box(50.5, 20, 53, 21) }), 'inside the main zone');
+    // a sub-zone redrawn past the main boundary is refused (zones are edited only under City & Sub-Zones)
+    await refused(svc.updateSubZone(city._id, north._id, { coordinates: box(50.5, 20, 53, 21) }, {}), 'inside the main zone');
 
     // deleting a sub-zone takes it out of its main zone
     await admin.deleteZone(south._id);

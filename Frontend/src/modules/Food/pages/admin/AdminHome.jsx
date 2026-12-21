@@ -190,11 +190,7 @@ export default function AdminHome() {
             <p className="text-3xl font-extrabold mt-2" style={{ color: textPrimary }}>
               {dashboardData?.activeSubscribers || 0}
             </p>
-            <div className="flex items-center gap-1.5 mt-2">
-              <span className="text-[10px] font-bold text-emerald-600">
-                ↑ +12% last month
-              </span>
-            </div>
+            <p className="text-[10px] font-medium mt-2" style={{ color: textMuted }}>Active and paused plans today</p>
           </div>
 
           {/* Card 2: Active Vendors */}
@@ -245,13 +241,12 @@ export default function AdminHome() {
               <DollarSign className="w-4 h-4" style={{ color: primaryColor }} />
             </div>
             <p className="text-3xl font-extrabold mt-2" style={{ color: textPrimary }}>
-              {dashboardData?.revenueMtd || 0} <span className="text-base font-semibold">PLN</span>
+              {formatCurrency(dashboardData?.revenueMtd || 0, dashboardData?.currency)}
             </p>
-            <div className="flex items-center gap-1.5 mt-2">
-              <span className="text-[10px] font-medium" style={{ color: textMuted }}>
-                +12% vs last month
-              </span>
-            </div>
+            {(dashboardData?.revenueMtdByCurrency || []).filter((r) => r.currency !== dashboardData?.currency && r.total).map((r) => (
+              <p key={r.currency} className="text-xs font-semibold mt-0.5" style={{ color: textMuted }}>+ {formatCurrency(r.total, r.currency)}</p>
+            ))}
+            <p className="text-[10px] font-medium mt-2" style={{ color: textMuted }}>Online payments and cash collected this month</p>
           </div>
           
         </div>
@@ -307,14 +302,14 @@ export default function AdminHome() {
             </div>
           </div>
 
-          {/* 7-Day Revenue (PLN) */}
+          {/* 7-Day Revenue (platform currency) */}
           <div 
             className="p-6 border rounded-2xl shadow-xs transition-all duration-300 md:col-span-3 flex flex-col"
             style={{ backgroundColor: cardBg, borderColor: cardBorder }}
           >
             <div className="flex justify-between items-center mb-6">
               <h3 className="text-xs uppercase tracking-widest font-extrabold" style={{ color: textMuted }}>
-                7-Day Revenue (PLN)
+                7-Day Revenue ({dashboardData?.currency || "—"})
               </h3>
               <div className="flex items-center gap-1.5 text-[11px] font-bold" style={{ color: textMuted }}>
                 <span className="w-2.5 h-2.5 rounded-full" style={{ backgroundColor: primaryColor }} />
@@ -331,7 +326,7 @@ export default function AdminHome() {
                     contentStyle={{ background: cardBg, border: `1px solid ${cardBorder}`, borderRadius: 12 }}
                     labelStyle={{ color: textPrimary }}
                     itemStyle={{ color: textPrimary }}
-                    formatter={(value) => [`${value} PLN`, 'Revenue']}
+                    formatter={(value) => [formatCurrency(value, dashboardData?.currency), 'Revenue']}
                   />
                   <Bar dataKey="revenue" fill={primaryColor} radius={[4, 4, 0, 0]} maxBarSize={30} />
                 </BarChart>

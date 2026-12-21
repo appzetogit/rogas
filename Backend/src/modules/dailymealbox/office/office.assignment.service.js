@@ -133,7 +133,7 @@ const normalizeSlots = (slots) => [...new Set((Array.isArray(slots) ? slots : [s
  * (company not approved, no delivery pin, employee without a sign-in number, vendor not delivering there, ...).
  * Returns { quote (one employee's subscription), employeeCount, lines and total for the whole order, conflicts, ... }.
  */
-export const quoteOfficeOrder = async ({ accountId, employeeIds, vendorId, mealPlanId, subscriptionPlanId, slots, startDate }) => {
+export const quoteOfficeOrder = async ({ accountId, employeeIds, vendorId, mealPlanId, subscriptionPlanId, slots, startDate, couponCode = null }) => {
     const company = await OfficeCompany.findOne({ accountId }).lean();
     if (!company) throw new OfficeAssignError('Company not found', 404, 'COMPANY_NOT_FOUND');
     if (company.status !== 'approved') throw new OfficeAssignError('Your company account is not approved yet', 403, 'COMPANY_NOT_APPROVED');
@@ -171,8 +171,9 @@ export const quoteOfficeOrder = async ({ accountId, employeeIds, vendorId, mealP
             zoneId: delivery.zoneId,
             startDate: startDate || undefined,
             meals: [{ mealPlanId: String(mealPlanId), quantity: 1 }],
-            deliverySlots: slotKeys
-        }, { userId: null });
+            deliverySlots: slotKeys,
+            couponCode: couponCode ? String(couponCode).slice(0, 40) : undefined
+        }, { userId: null, coupon: { kind: 'office', accountId, quantity: employees.length } }); // one coupon on the whole order
     } catch (err) {
         if (err instanceof QuoteError) throw new OfficeAssignError(err.message, err.statusCode || 400, err.code, err.details);
         throw err;
@@ -188,6 +189,7 @@ export const quoteOfficeOrder = async ({ accountId, employeeIds, vendorId, mealP
         perEmployee: { ...quote.totals, deliveries: quote.orders },
         lines: quote.lines.map((l) => ({ ...l, amount: r2(l.amount * count) })),
         total: r2(quote.totals.total * count),
+        coupon: quote.coupon || null,
         startDate: quote.startDate,
         endDate: quote.endDate,
         lastDate: quote.lastDate,

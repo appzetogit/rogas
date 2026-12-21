@@ -7,6 +7,7 @@ import { notify } from '../notifications/notify.js';
 import { msg } from '../../i18n/i18n.service.js';
 import { storageDateStr } from '../../../utils/platformTime.js';
 import { logger } from '../../../utils/logger.js';
+import { platformCurrencySync } from '../../payments/payments.settings.js';
 
 /**
  * The cash drivers hold from cash-on-delivery subscriptions (PRD §8.6, driver side and settlement):
@@ -76,7 +77,7 @@ export const checkCashLimit = async (driverId) => {
 export const recordCashCollected = async ({ order, driverId, amount }) => {
     try {
         await DMBCashLedger.create({
-            driverId, type: 'collected', amount: r2(amount), currency: order.pricing?.currency || 'PLN', orderId: order._id,
+            driverId, type: 'collected', amount: r2(amount), currency: order.pricing?.currency || platformCurrencySync(), orderId: order._id,
             key: `collect:${order._id}`, method: 'cash', recordedBy: { role: 'DELIVERY_PARTNER', id: driverId }
         });
     } catch (err) {

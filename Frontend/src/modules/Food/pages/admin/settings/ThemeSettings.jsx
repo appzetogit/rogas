@@ -678,7 +678,7 @@ export default function ThemeSettings() {
                           <h4 className="text-[11px] font-bold uppercase" style={{ color: 'var(--prev-card-text-muted)' }}>Quick Settings Form</h4>
                           
                           <div className="space-y-1">
-                            <label className="text-[9px] font-bold" style={{ color: 'var(--prev-card-text-muted)' }}>Restaurant Name</label>
+                            <label className="text-[9px] font-bold" style={{ color: 'var(--prev-card-text-muted)' }}>Vendor Name</label>
                             <input 
                               type="text" 
                               placeholder="e.g. Royal Curry" 

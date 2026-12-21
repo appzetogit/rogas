@@ -189,11 +189,11 @@ export default function AdminAllSubscribers() {
                     <td className="px-6 py-4">
                       <div className="flex flex-col gap-1">
                         <span className="text-xs text-slate-600 flex items-center gap-1">
-                          <Calendar size={12} /> {new Date(sub.startDate).toLocaleDateString()} - {new Date(sub.endDate).toLocaleDateString()}
+                          <Calendar size={12} /> {new Date(sub.startDate).toLocaleDateString()} - {sub.lastDeliveryDate ? new Date(`${sub.lastDeliveryDate}T12:00:00Z`).toLocaleDateString() : new Date(sub.endDate).toLocaleDateString()}
                         </span>
                         {sub.remainingDays > 0 && (
                           <span className="text-xs text-blue-600 font-medium bg-blue-50 px-2 py-0.5 rounded-full w-max">
-                            {sub.remainingDays} days left
+                            {sub.deliveriesLeft ?? sub.remainingDays} of {sub.totalDeliveries ?? "-"} deliveries left
                           </span>
                         )}
                       </div>

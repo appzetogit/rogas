@@ -6,7 +6,7 @@ import { getCurrentLanguage } from "@/shared/i18n";
 const TARGET_OPTIONS = [
   { value: "ALL", label: "All" },
   { value: "USER", label: "Users" },
-  { value: "RESTAURANT", label: "Restaurants" },
+  { value: "RESTAURANT", label: "Vendors" },
   { value: "DELIVERY", label: "Delivery Partners" },
   { value: "CUSTOM", label: "Particular Persons" },
 ];
@@ -89,7 +89,7 @@ export default function NotificationBroadcast() {
       const restaurants = normalizeRecipients(restaurantsRes, "RESTAURANT", (item, ownerType) => ({
         ownerType,
         ownerId: String(item?._id || item?.id || ""),
-        label: String(item?.restaurantName || item?.ownerName || "Restaurant").trim(),
+        label: String(item?.restaurantName || item?.ownerName || "Vendor").trim(),
         subLabel: [item?.ownerPhone, item?.ownerEmail].filter(Boolean).join(" • "),
       }));
 

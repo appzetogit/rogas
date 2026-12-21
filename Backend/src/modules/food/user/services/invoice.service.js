@@ -5,6 +5,7 @@ import { FoodRestaurant } from '../../restaurant/models/restaurant.model.js';
 import { FoodUser } from '../../../../core/users/user.model.js';
 import { ValidationError } from '../../../../core/auth/errors.js';
 import mongoose from 'mongoose';
+import { platformCurrencySync } from '../../../payments/payments.settings.js';
 
 /**
  * Subscription receipt / B2B VAT invoice (CA-v2-01 / CA-v2-02).
@@ -112,7 +113,7 @@ export async function generateInvoicePdf(subscriptionId, user) {
 
     doc.fontSize(14).text('Billing Details', { underline: true });
     doc.fontSize(12);
-    const currency = subscription.pricing?.currency || subscription.quote?.currency || 'PLN';
+    const currency = subscription.pricing?.currency || subscription.quote?.currency || platformCurrencySync();
     const q = subscription.quote;
     const sw = subscription.codSwitch?.txId ? subscription.codSwitch : null;
     // Started as cash on delivery and switched to online: this document covers only what was paid online.
@@ -198,7 +199,7 @@ export async function generateCashReceiptPdf(orderId, user) {
         address: customer?.registeredAddress || customer?.companyAddress || ''
     };
     const vis = await loadVisibility(order.zoneId);
-    const currency = order.pricing?.currency || 'PLN';
+    const currency = order.pricing?.currency || platformCurrencySync();
     const p = order.pricing || {};
     const fee = Number(order.cod.platformFee) || 0;
     const total = Number(order.cod.amountDue) || 0;

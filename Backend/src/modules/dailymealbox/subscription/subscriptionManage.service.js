@@ -8,7 +8,9 @@ import { assertAddressInZone } from '../zones/zoneGeo.service.js';
 import { holidaySetForZone, holidaysInRange } from '../platform/holiday.service.js';
 import { getControl, cityIdForZone } from '../platform/platformConfig.service.js';
 import { listSlots } from '../deliverySlot/deliverySlot.service.js';
+import { vendorLockReason, vendorCutoffAt } from '../platform/vendorTypeRules.js';
 import { addDays, localToday, storageDateStr, zonedInstant, localDateStr, localTimeHHMM } from '../../../utils/platformTime.js';
+import { platformCurrencySync } from '../../payments/payments.settings.js';
 
 export class ManageError extends Error {
     constructor(message, statusCode = 400, code = 'INVALID', details) {
@@ -115,7 +117,8 @@ export const orderLockReason = async (order, { slots = null, mealChangeCutoff = 
         }
         if (localTimeHHMM() >= cutoff) return `Tomorrow's delivery can't be changed after ${cutoff}`;
     }
-    return null;
+    // The vendor type's own cutoff (PRD §13.7) — e.g. catering locks 2 days before at 18:00.
+    return order.vendorId ? vendorLockReason(order.vendorId, dateStr) : null;
 };
 
 /** Same cut-off rules as skip/change meal: not today, not after the slot's cut-off. */
@@ -211,7 +214,8 @@ export const upcomingDeliveries = async ({ userId, subscriptionId, days }) => {
                 const slotDef = slotByKey.get(dv.slot);
                 const isTomorrow = key === storageDateStr(addDays(today, 1));
                 const slotCutoffPassed = slotDef?.orderCutoffHours > 0 && Date.now() >= zonedInstant(key, slotDef.startTime).getTime() - slotDef.orderCutoffHours * 3600_000;
-                const locked = i === 0 || slotCutoffPassed || (isTomorrow && localTimeHHMM() >= cutoff) || (order && order.status !== 'scheduled' && order.status !== 'skipped');
+                const vendorLock = await vendorLockReason(dv.vendorId, key);
+                const locked = i === 0 || slotCutoffPassed || (isTomorrow && localTimeHHMM() >= cutoff) || Boolean(vendorLock) || (order && order.status !== 'scheduled' && order.status !== 'skipped');
                 const vendor = vendors.get(String(dv.vendorId));
                 slots.push({
                     slot: dv.slot, slotName: slotDef?.name || dv.slot, slotIcon: slotDef?.icon || '',
@@ -219,7 +223,7 @@ export const upcomingDeliveries = async ({ userId, subscriptionId, days }) => {
                     vendorId: dv.vendorId, vendorName: vendor?.restaurantName || '',
                     vendorColor: s.subscriptionType === 'rotation' ? rotationColor.get(String(dv.vendorId)) : null,
                     meals, menuStatus: meals.length && meals.every((m) => m.menuConfirmed) ? 'confirmed' : 'pending',
-                    locked: Boolean(locked), address: order?.deliveryAddress || dv.address, addressOverridden: Boolean(order?.addressOverridden),
+                    locked: Boolean(locked), lockReason: vendorLock || null, vendorCutoffAt: await vendorCutoffAt(dv.vendorId, key), address: order?.deliveryAddress || dv.address, addressOverridden: Boolean(order?.addressOverridden),
                     payAtDoor: payAtDoor(order, date, dv)
                 });
             }
@@ -228,7 +232,7 @@ export const upcomingDeliveries = async ({ userId, subscriptionId, days }) => {
         out.push({
             subscriptionId: s.subscriptionId, _id: s._id, status: s.status, subscriptionType: s.subscriptionType || 'dedicated',
             deliveryPattern: s.deliveryPattern, startDate: s.startDate, endDate: s.endDate, paymentMode: s.paymentMode || 'prepaid',
-            currency: s.pricing?.currency || 'PLN', days: daysOut
+            currency: s.pricing?.currency || platformCurrencySync(), days: daysOut
         });
     }
     return { previewDays: span, subscriptions: out };

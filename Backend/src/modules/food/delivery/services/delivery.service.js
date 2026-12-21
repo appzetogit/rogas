@@ -137,12 +137,23 @@ export const registerDeliveryPartner = async (payload, files) => {
             data: {
                 type: 'new_registration',
                 subType: 'delivery_partner',
-                id: String(partner._id)
+                id: String(partner._id),
+                link: '/admin/food/delivery-partners/join-request'
             }
         });
     } catch (e) {
         // eslint-disable-next-line no-console
         console.error('Failed to notify admins of new delivery partner registration:', e);
+    }
+    // Open admin panels refresh the bell and the "New Join Request" badge at once (push needs notification permission).
+    try {
+        const { getIO } = await import('../../../../config/socket.js');
+        getIO()?.to('admin').emit('new_delivery_partner', {
+            _id: String(partner._id), name: partner.name || '', phone: partner.phone || '', createdAt: partner.createdAt
+        });
+    } catch (e) {
+        // eslint-disable-next-line no-console
+        console.error('Failed to emit new delivery partner to admins:', e);
     }
 
     return partner.toObject();
@@ -1100,6 +1111,20 @@ export const getDeliveryDashboardStats = async (deliveryPartnerId) => {
         ])
     ]);
 
+    // Pantry bags the driver handed over: each paid drop is a delivery with its own pay.
+    const { PantryOrder } = await import('../../restaurant/models/pantryOrder.model.js');
+    const pantryIn = async (range) => {
+        const inRange = { driverId: partnerId, status: 'delivered', deliveredAt: { $gte: range.start, $lte: range.end } };
+        const rows = await PantryOrder.aggregate([
+            { $match: { dailyDeliveries: { $elemMatch: inRange } } },
+            { $unwind: '$dailyDeliveries' },
+            { $match: Object.fromEntries(Object.entries(inRange).map(([k, v]) => [`dailyDeliveries.${k}`, v])) },
+            { $group: { _id: null, total: { $sum: { $ifNull: ['$dailyDeliveries.riderEarning', 0] } }, drops: { $sum: { $cond: [{ $gt: [{ $ifNull: ['$dailyDeliveries.riderEarning', 0] }, 0] }, 1, 0] } } } }
+        ]);
+        return { count: Number(rows?.[0]?.drops) || 0, total: Number(rows?.[0]?.total) || 0 };
+    };
+    const [todayPantry, weekPantry, monthPantry] = await Promise.all([pantryIn(todayRange), pantryIn(weekRange), pantryIn(monthRange)]);
+
     // Admin bonuses go to the wallet, not to a delivery: reported per period so the app can show (and highlight) them.
     const { DeliveryBonusTransaction } = await import('../../admin/models/deliveryBonusTransaction.model.js');
     const bonusIn = async (range) => Number((await DeliveryBonusTransaction.aggregate([
@@ -1108,11 +1133,11 @@ export const getDeliveryDashboardStats = async (deliveryPartnerId) => {
     ]))?.[0]?.total) || 0;
     const [todayBonus, weekBonus, monthBonus] = await Promise.all([bonusIn(todayRange), bonusIn(weekRange), bonusIn(monthRange)]);
 
-    const formatStats = (orders, agg, dmbOrders, dmbAgg) => {
-        const earned = (Number(agg?.[0]?.total) || 0) + (Number(dmbAgg?.[0]?.total) || 0);
+    const formatStats = (orders, agg, dmbOrders, dmbAgg, pantry = { count: 0, total: 0 }) => {
+        const earned = Math.round(((Number(agg?.[0]?.total) || 0) + (Number(dmbAgg?.[0]?.total) || 0) + pantry.total) * 100) / 100;
         const tips = (Number(agg?.[0]?.tips) || 0) + (Number(dmbAgg?.[0]?.tips) || 0);
         return {
-            deliveries: orders + dmbOrders,
+            deliveries: orders + dmbOrders + pantry.count,
             earned: earned,
             tips: tips,
             topUp: 0
@@ -1124,9 +1149,9 @@ export const getDeliveryDashboardStats = async (deliveryPartnerId) => {
         name,
         profileImage,
         rating,
-        today: withBonus(formatStats(todayOrders, todayAgg, todayDMBOrders, todayDMBAgg), todayBonus),
-        week: withBonus(formatStats(weekOrders, weekAgg, weekDMBOrders, weekDMBAgg), weekBonus),
-        month: withBonus(formatStats(monthOrders, monthAgg, monthDMBOrders, monthDMBAgg), monthBonus)
+        today: withBonus(formatStats(todayOrders, todayAgg, todayDMBOrders, todayDMBAgg, todayPantry), todayBonus),
+        week: withBonus(formatStats(weekOrders, weekAgg, weekDMBOrders, weekDMBAgg, weekPantry), weekBonus),
+        month: withBonus(formatStats(monthOrders, monthAgg, monthDMBOrders, monthDMBAgg, monthPantry), monthBonus)
     };
 };
 

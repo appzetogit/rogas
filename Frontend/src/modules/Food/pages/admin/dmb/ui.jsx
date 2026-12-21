@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { toast } from "sonner";
 import { Loader2 } from "lucide-react";
 import { dmbExtraAdminAPI } from "@food/api";
+import { platformCurrency } from "@/shared/payments/money";
 
 /** Shared building blocks of the Amendment v2 Extra admin pages. */
 
@@ -11,7 +12,8 @@ export const fail = (e, fallback) => toast.error(errText(e, fallback));
 
 export const fmtDate = (d, opts = { day: "numeric", month: "short", year: "numeric" }) => (d ? new Date(String(d).length === 10 ? `${d}T12:00:00Z` : d).toLocaleDateString("en-GB", opts) : "—");
 export const fmtDateTime = (d) => (d ? new Date(d).toLocaleString("en-GB", { day: "numeric", month: "short", hour: "2-digit", minute: "2-digit" }) : "—");
-export const money = (n, currency = "PLN") => {
+/** An amount in `currency` (the record's own), else the platform's currency. */
+export const money = (n, currency = platformCurrency()) => {
   try {
     return new Intl.NumberFormat("pl-PL", { style: "currency", currency }).format(Number(n) || 0);
   } catch {

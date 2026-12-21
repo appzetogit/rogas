@@ -74,7 +74,7 @@ export const pickHub = async ({ zoneId, vendor }) => {
 };
 
 /** The flat cross-zone surcharge per delivery slot (Fee Management). */
-const crossZoneSurcharge = async () => Number((await (await import('../platform/fees.service.js')).getFeeSettings()).crossZoneSurcharge) || 0;
+const crossZoneSurcharge = async (zoneId = null) => Number((await (await import('../platform/fees.service.js')).getFeeSettings({ zoneId })).crossZoneSurcharge) || 0;
 
 /**
  * What a customer's sub-zone can reach beyond itself: the other sub-zones of the SAME city, through the hub of the customer's
@@ -88,7 +88,7 @@ export const crossZoneReach = async (zoneId) => {
     if (!cityId) return none;
     if (!(await FoodRestaurant.exists({ isHub: true, status: 'approved', zoneId: oid(zoneId) }))) return none;
     const zoneIds = (await zoneIdsForCity(cityId)).map(String).filter((z) => z !== String(zoneId));
-    return { available: zoneIds.length > 0, zoneIds, surchargePln: await crossZoneSurcharge() };
+    return { available: zoneIds.length > 0, zoneIds, surchargePln: await crossZoneSurcharge(zoneId) };
 };
 
 /**
@@ -115,7 +115,7 @@ export const crossZoneFeasibility = async ({ vendor, customerZoneId, slotKey }) 
     const travel = Math.ceil((km(from, to) / Number(ops.travelSpeedKmh)) * 60);
     const deadline = driverStart - Number(ops.handoffBufferMinutes);
     if (readyAt + travel > deadline) return { ok: false, code: 'TOO_LATE', reason: 'The food from this maker cannot reach the hub in time for this slot - choose a later slot' };
-    return { ok: true, hub, surchargePln: await crossZoneSurcharge(), handoffDeadlineMinutes: deadline, travelMinutes: travel };
+    return { ok: true, hub, surchargePln: await crossZoneSurcharge(customerZoneId), handoffDeadlineMinutes: deadline, travelMinutes: travel };
 };
 
 // ─── Creating transfers ─────────────────────────────────────────────────────────────────────────────────────

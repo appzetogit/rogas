@@ -7,11 +7,12 @@ import { Trans, useTranslation } from "react-i18next";
 import useMoney from "../../../shared/payments/money";
 import { UpcomingDeliveries } from "./amendment/manage";
 import { PayAtDoorBadge } from "./amendment/cod";
+import { getPlatformTimeZone } from "../../../shared/platform/usePlatformConfig";
 
-// Get today's date in Asia/Kolkata timezone represented as a Date object at local midnight
+// Today's date in the platform's time zone (delivery days are platform days), as a Date at local midnight
 const getISTToday = () => {
   const formatter = new Intl.DateTimeFormat('en-US', {
-    timeZone: 'Asia/Kolkata',
+    timeZone: getPlatformTimeZone(),
     year: 'numeric',
     month: 'numeric',
     day: 'numeric'
@@ -33,7 +34,7 @@ const getISTFormatDateStr = (dateInput) => {
   if (!dateInput) return "";
   const d = new Date(dateInput);
   const formatter = new Intl.DateTimeFormat('en-CA', {
-    timeZone: 'Asia/Kolkata',
+    timeZone: getPlatformTimeZone(),
     year: 'numeric',
     month: '2-digit',
     day: '2-digit'
@@ -78,8 +79,6 @@ export function CalendarScreen({ onGoBack, onGoToProfile, onShowToast, onGoToPla
   const [ratingModalOrder, setRatingModalOrder] = useState(null);
   const [ratingVal, setRatingVal] = useState(0);
   const [feedbackText, setFeedbackText] = useState("");
-  const [tipAmount, setTipAmount] = useState(0);
-  const [customTip, setCustomTip] = useState("");
 
   // Ref to always hold the latest selectedDateStr (avoids stale closures in socket handlers)
   const selectedDateStrRef = useRef(selectedDateStr);
@@ -382,21 +381,14 @@ export function CalendarScreen({ onGoBack, onGoToProfile, onShowToast, onGoToPla
     }
     setLoadingAction(true);
     try {
-      let finalTip = tipAmount;
-      if (tipAmount === "custom") {
-        finalTip = Number(customTip);
-      }
       await dmbCustomerAPI.rateOrder(ratingModalOrder._id, {
         rating: ratingVal,
-        comment: feedbackText,
-        tipAmount: finalTip
+        comment: feedbackText
       });
       onShowToast(t("Thank you for your feedback!"));
       setRatingModalOrder(null);
       setRatingVal(0);
       setFeedbackText("");
-      setTipAmount(0);
-      setCustomTip("");
 
       // Update local state to reflect it's rated
       const updateState = prev => prev.map(o => String(o._id) === String(ratingModalOrder._id) ? { ...o, isRated: true } : o);
@@ -969,7 +961,7 @@ export function CalendarScreen({ onGoBack, onGoToProfile, onShowToast, onGoToPla
         </div>
       )}
 
-      {/* Rating & Tip Modal */}
+      {/* Rating Modal */}
       {ratingModalOrder && (
         <div className="fixed inset-0 z-50 flex items-center justify-center p-4">
           <div className="absolute inset-0 bg-black/60 backdrop-blur-sm" onClick={() => setRatingModalOrder(null)} />
@@ -1003,46 +995,6 @@ export function CalendarScreen({ onGoBack, onGoToProfile, onShowToast, onGoToPla
               onChange={(e) => setFeedbackText(e.target.value)}
               className="w-full bg-slate-50 border border-slate-200 rounded-xl p-3 text-sm focus:outline-none focus:border-[#00604c] focus:ring-1 focus:ring-[#00604c] mb-4 h-20 resize-none"
             />
-
-            {/* Tip Section */}
-            <div className="mb-6">
-              <p className="text-xs font-bold text-[#3e4945] mb-2 uppercase tracking-wider text-left">{t("Add a Tip for Driver")}</p>
-              <div className="grid grid-cols-4 gap-2 mb-2">
-                {[0, 5, 10, 15].map((amt) => (
-                  <button
-                    key={amt}
-                    onClick={() => { setTipAmount(amt); setCustomTip(""); }}
-                    className={`py-2 rounded-lg font-bold text-sm transition-colors border ${tipAmount === amt
-                        ? "bg-[#00604c] text-white border-[#00604c]"
-                        : "bg-white text-gray-700 border-gray-200 hover:border-[#00604c]"
-                      }`}
-                  >
-                    {amt === 0 ? t("No") : t("{{amt}}zł", { amt })}
-                  </button>
-                ))}
-              </div>
-              <div className="flex items-center gap-2">
-                <button
-                  onClick={() => setTipAmount("custom")}
-                  className={`flex-1 py-2 rounded-lg font-bold text-sm transition-colors border ${tipAmount === "custom"
-                      ? "bg-[#00604c] text-white border-[#00604c]"
-                      : "bg-white text-gray-700 border-gray-200 hover:border-[#00604c]"
-                    }`}
-                >
-                  {t("Custom")}
-                </button>
-                {tipAmount === "custom" && (
-                  <input
-                    type="number"
-                    min="1"
-                    placeholder={t("zł")}
-                    value={customTip}
-                    onChange={(e) => setCustomTip(e.target.value)}
-                    className="flex-1 w-full bg-slate-50 border border-slate-200 rounded-lg p-2 text-sm focus:outline-none focus:border-[#00604c] font-bold text-center"
-                  />
-                )}
-              </div>
-            </div>
 
             <div className="flex flex-col gap-2">
               <button

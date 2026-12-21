@@ -156,6 +156,15 @@ export const notificationAPI = {
 export const adminAPI = {
   getSidebarBadges: () =>
     adminClient.get("/food/admin/sidebar-badges"),
+  /** Admin web-push token (FCM) — admins get pushes for new registrations waiting for approval. */
+  saveFcmToken: (token, platform = "web") => {
+    if (!token) return Promise.reject(new Error("FCM token is required"));
+    return adminClient.post(platform === "mobile" ? "/fcm-tokens/mobile/save" : "/fcm-tokens/save", { token: String(token), platform });
+  },
+  removeFcmToken: (token, platform = "web") => {
+    if (!token) return Promise.reject(new Error("FCM token is required"));
+    return adminClient.delete(`/fcm-tokens/remove/${encodeURIComponent(String(token))}`, { data: { token: String(token), platform } });
+  },
   login: (email, password) => authService.adminLogin(email, password),
   /** POST /auth/admin/forgot-password/request-otp – only accepts registered admin email */
   requestForgotPasswordOtp: (email) =>
@@ -204,8 +213,6 @@ export const adminAPI = {
     return authService.logout(token, resolvedFcmToken, platform);
   },
   // Order-Based Delivery Fee and Commission Audit
-  getPantryDeliveryFee: () => adminClient.get("/food/admin/pantry/delivery-fee"),
-  updatePantryDeliveryFee: (body) => adminClient.post("/food/admin/pantry/delivery-fee", body),
   getDeliveryOrderFeeSettings: () =>
     adminClient.get("/food/admin/delivery/order-fee-settings"),
   updateDeliveryOrderFeeSettings: (body) =>
@@ -216,16 +223,12 @@ export const adminAPI = {
   getPendingRestaurants: () =>
     adminClient.get("/food/admin/restaurants/pending"),
   /** List restaurant complaints (admin). */
-  getRestaurantComplaints: (params = {}) =>
-    adminClient.get("/food/admin/restaurants/complaints", { params }),
   getRestaurantMenuPdfUrl: (id) =>
     adminClient.get(`/food/admin/restaurants/${String(id)}/menu-pdf`),
   downloadRestaurantMenuPdf: (id) =>
     adminClient.get(`/food/admin/restaurants/${String(id)}/download-menu-pdf`, {
       responseType: "blob",
     }),
-  updateRestaurantComplaint: (id, body) =>
-    adminClient.patch(`/food/admin/restaurants/complaints/${id}`, body),
   /** Global universal search (admin). */
   globalSearch: (query) =>
     adminClient.get("/food/admin/global-search", { params: { query } }),
@@ -317,10 +320,6 @@ export const adminAPI = {
     adminClient.get("/food/admin/restaurants", {
       params: { limit: 1000, ...params },
       ...config,
-    }),
-  getRestaurantReviews: (params = {}) =>
-    adminClient.get("/food/admin/restaurants/reviews", {
-      params: { page: 1, limit: 1000, ...params }
     }),
   /** Categories (admin) */
   getCategories: (params = {}) =>
@@ -447,14 +446,6 @@ export const adminAPI = {
   getTaxReportDetail: (id, params = {}) =>
     adminClient.get(`/food/admin/reports/tax/${id}`, { params }),
   /** Get single zone by id */
-  getZoneById: (id) =>
-    adminClient.get(`/food/admin/zones/${id}`),
-  /** Create zone. Body: name, zoneName?, country?, unit?, coordinates, isActive? */
-  createZone: (body) =>
-    adminClient.post("/food/admin/zones", body ?? {}),
-  /** Update zone. Body: name?, zoneName?, country?, unit?, coordinates?, isActive? */
-  updateZone: (id, body) =>
-    adminClient.patch(`/food/admin/zones/${id}`, body ?? {}),
   /** Delete zone */
   deleteZone: (id) =>
     adminClient.delete(`/food/admin/zones/${id}`),
@@ -523,27 +514,6 @@ export const adminAPI = {
       reference: String(reference || ""),
     }),
 
-  /** Earning Addon Offers (admin) */
-  getEarningAddons: (params = {}) =>
-    adminClient.get("/food/admin/delivery/earning-addons", { params }),
-  createEarningAddon: (body) =>
-    adminClient.post("/food/admin/delivery/earning-addons", body ?? {}),
-  updateEarningAddon: (id, body) =>
-    adminClient.patch(`/food/admin/delivery/earning-addons/${String(id)}`, body ?? {}),
-  deleteEarningAddon: (id) =>
-    adminClient.delete(`/food/admin/delivery/earning-addons/${String(id)}`),
-  toggleEarningAddonStatus: (id, status) =>
-    adminClient.patch(`/food/admin/delivery/earning-addons/${String(id)}/status`, { status: String(status) }),
-
-  /** Earning Addon History (admin) */
-  getEarningAddonHistory: (params = {}) =>
-    adminClient.get("/food/admin/delivery/earning-addon-history", { params }),
-  creditEarningToWallet: (historyId, notes = "") =>
-    adminClient.post(`/food/admin/delivery/earning-addon-history/${String(historyId)}/credit`, { notes: String(notes || "") }),
-  cancelEarningAddonHistory: (historyId, reason = "") =>
-    adminClient.post(`/food/admin/delivery/earning-addon-history/${String(historyId)}/cancel`, { reason: String(reason || "") }),
-  checkEarningAddonCompletions: (deliveryPartnerId, force = false) =>
-    adminClient.post("/food/admin/delivery/earning-addon-completions/check", { deliveryPartnerId: String(deliveryPartnerId), force: Boolean(force) }),
   getDeliveryWallets: (params = {}) =>
     adminClient.get("/food/admin/delivery/wallets", { params }),
   getDeliveryWithdrawals: (params = {}) =>
@@ -554,61 +524,13 @@ export const adminAPI = {
     adminClient.get("/food/admin/delivery/cash-limit-settlements", { params }),
 
   /** Restaurant Commission (admin) */
-  getRestaurantCommissionBootstrap: () =>
-    adminClient.get("/food/admin/restaurant-commissions/bootstrap"),
-  getRestaurantCommissions: (params = {}) =>
-    adminClient.get("/food/admin/restaurant-commissions", { params }),
-  getRestaurantCommissionById: (id) =>
-    adminClient.get(`/food/admin/restaurant-commissions/${String(id)}`),
-  createRestaurantCommission: (body) =>
-    adminClient.post("/food/admin/restaurant-commissions", body ?? {}),
-  updateRestaurantCommission: (id, body) =>
-    adminClient.patch(`/food/admin/restaurant-commissions/${String(id)}`, body ?? {}),
-  deleteRestaurantCommission: (id) =>
-    adminClient.delete(`/food/admin/restaurant-commissions/${String(id)}`),
-  toggleRestaurantCommissionStatus: (id) =>
-    adminClient.patch(`/food/admin/restaurant-commissions/${String(id)}/toggle`, {}),
   /** Backward-compatible alias used in UI */
   getApprovedRestaurants: (params = {}) =>
     adminClient.get("/food/admin/restaurants", { params: { status: "approved", limit: 1000, ...params } }),
 
-  /** Delivery Boy Commission Rules (admin) */
-  getCommissionRules: () =>
-    adminClient.get("/food/admin/delivery/commission-rules"),
-  createCommissionRule: (body) =>
-    adminClient.post("/food/admin/delivery/commission-rules", body ?? {}),
-  updateCommissionRule: (id, body) =>
-    adminClient.patch(`/food/admin/delivery/commission-rules/${String(id)}`, body ?? {}),
-  deleteCommissionRule: (id) =>
-    adminClient.delete(`/food/admin/delivery/commission-rules/${String(id)}`),
-  toggleCommissionRuleStatus: (id, status) =>
-    adminClient.patch(`/food/admin/delivery/commission-rules/${String(id)}/status`, { status: Boolean(status) }),
-
-  /** Fee Settings (admin) */
-  getFeeSettings: () =>
-    adminClient.get("/food/admin/fee-settings"),
-  createOrUpdateFeeSettings: (body) =>
-    adminClient.put("/food/admin/fee-settings", body ?? {}),
-
-  /** Referral Settings (admin) */
-  getReferralSettings: () =>
-    adminClient.get("/food/admin/referral-settings"),
   createOrUpdateReferralSettings: (body) =>
     adminClient.put("/food/admin/referral-settings", body ?? {}),
 
-  /** Safety / Emergency Reports (admin) */
-  getSafetyEmergencyReports: (params) =>
-    adminClient.get("/food/admin/safety-emergency-reports", { params: params ?? {} }),
-  updateSafetyEmergencyStatus: (id, status) =>
-    adminClient.put(`/food/admin/safety-emergency-reports/${String(id)}/status`, { status: String(status) }),
-  updateSafetyEmergencyPriority: (id, priority) =>
-    adminClient.put(`/food/admin/safety-emergency-reports/${String(id)}/priority`, { priority: String(priority) }),
-  deleteSafetyEmergencyReport: (id) =>
-    adminClient.delete(`/food/admin/safety-emergency-reports/${String(id)}`),
-
-  /** Delivery Cash Limit (admin) */
-  getDeliveryCashLimit: () =>
-    adminClient.get("/food/admin/delivery-cash-limit"),
   updateDeliveryCashLimit: (body) =>
     adminClient.patch("/food/admin/delivery-cash-limit", body ?? {}),
 
@@ -619,10 +541,6 @@ export const adminAPI = {
     adminClient.put("/food/admin/delivery-emergency-help", body ?? {}),
 
   /** Restaurant add-ons approval (admin) */
-  getRestaurantAddons: (params = {}) =>
-    adminClient.get("/food/admin/addons", { params: params ?? {} }),
-  updateRestaurantAddon: (id, body) =>
-    adminClient.patch(`/food/admin/addons/${String(id)}`, body ?? {}),
   approveRestaurantAddon: (id) =>
     adminClient.patch(`/food/admin/addons/${String(id)}/approve`, {}),
   rejectRestaurantAddon: (id, reason) =>
@@ -1637,11 +1555,6 @@ export const deliveryAPI = {
     }),
   getRatings: () =>
     deliveryClient.get("/food/delivery/ratings"),
-  getTips: () =>
-    deliveryClient.get("/food/delivery/tips"),
-  /** Earning Addons (Hotspots/Bonus) */
-  getActiveEarningAddons: () =>
-    deliveryClient.get("/food/delivery/earning-addons/active"),
   /** GET /food/delivery/trip-history - completed/cancelled/pending trips for delivery partner */
   getTripHistory: (params) =>
     deliveryClient.get("/food/delivery/trip-history", {
@@ -2110,6 +2023,9 @@ export const dmbVendorAPI = {
   verifyBatchOtp: (batchId, otp) => restaurantClient.post("/dmb/vendor/daily-orders/verify-otp", { batchId, otp }),
   /** Get admin-configured meal timing windows */
   getTimingSettings: () => restaurantClient.get("/dmb/vendor/timing-settings"),
+  /** Cutoffs & Capacity: the vendor's order cutoff and daily portions, within its vendor type's limits (catering: days ahead). */
+  getTypeSettings: () => restaurantClient.get("/dmb/vendor/type-settings"),
+  updateTypeSettings: (data) => restaurantClient.put("/dmb/vendor/type-settings", data),
   /** Vendor in-app notifications inbox */
   getNotifications: (params = {}) => restaurantClient.get("/food/notifications/inbox", { params }),
   markNotificationRead: (id) => restaurantClient.patch(`/food/notifications/${String(id)}/read`, {}),
@@ -2159,6 +2075,10 @@ export const dmbCustomerAPI = {
   createPantryCheckout: (data) => userClient.post("/dmb/pantry-orders/checkout", data),
   /** The exact price the pantry checkout will charge (server-side, nothing is saved). */
   quotePantryCart: (data) => userClient.post("/dmb/pantry-orders/quote", data),
+  /** Date + slot combinations that can no longer be booked: { "YYYY-MM-DD": ["lunch", ...] }. */
+  pantryClosedSlots: () => userClient.get("/dmb/pantry-orders/closed-slots"),
+  /** One pantry order for live tracking: the bag due next, its status, door PIN and driver. */
+  trackPantryOrder: (id) => userClient.get(`/dmb/pantry-orders/${id}/track`),
   getMyPantryOrders: (params) => {
     if (typeof params === 'string') return userClient.get("/dmb/pantry-orders/my-orders", { params: { type: params } });
     return userClient.get("/dmb/pantry-orders/my-orders", { params });
@@ -2213,7 +2133,6 @@ export const dmbCustomerAPI = {
   /** Rate a delivered order (rating + optional feedback + tip) */
   rateOrder: (orderId, data) => userClient.post(`/dmb/subscriptions/daily-orders/${orderId}/rate`, data),
   /** Start the payment for a driver tip */
-  createTipOrder: (orderId, amount, extra = {}) => userClient.post(`/dmb/subscriptions/daily-orders/${orderId}/tip/payment-order`, { amount, ...extra }),
   /** Customer Wallet APIs */
   getWallet: () => userClient.get("/food/user/wallet"),
   /** The customer's completed card payments (subscriptions, single meals, pantry, top-ups) for the transaction history. */
@@ -2278,6 +2197,12 @@ export const dmbExtraCustomerAPI = {
   // Select mode (AG) and pre-orders (M)
   selectMeals: (params) => userClient.get("/dmb/select/meals", { params }),
   createSelectOrder: (body) => userClient.post("/dmb/select/orders", body),
+  /** The exact single-meal price (VAT, shared delivery fee, coupon) before paying; nothing is stored. */
+  quoteSelectOrder: (body) => userClient.post("/dmb/select/quote", body),
+  /** Coupons this customer can use in the zone's city. */
+  availableCoupons: (zoneId) => userClient.get("/dmb/coupons/available", { params: zoneId ? { zoneId } : {} }),
+  /** Home banners live for the zone's city (empty list = no banner area). */
+  banners: (zoneId) => userClient.get("/dmb/banners", { params: zoneId ? { zoneId } : {} }),
   // Reward points: balance + history, and what could be spent on an order of `total`
   loyalty: (params) => userClient.get("/dmb/loyalty", { params }),
   loyaltyOffer: (total) => userClient.get("/dmb/loyalty/offer", { params: { total } }),
@@ -2400,6 +2325,9 @@ export const dmbExtraAdminAPI = {
   copyAssignments: (body) => adminClient.post(dmbAdmin("/assignments/copy"), body),
   assignmentCell: (params) => adminClient.get(dmbAdmin("/assignments/cell"), { params }),
   moveDelivery: (body) => adminClient.post(dmbAdmin("/assignments/move"), body),
+  /** Ready pickups with no driver, and the admin's rescue: hand one straight to a driver (also after the slot started). */
+  stuckPickups: (params = {}) => adminClient.get(dmbAdmin("/assignments/stuck-pickups"), { params }),
+  assignStuckPickup: (body) => adminClient.post(dmbAdmin("/assignments/stuck-pickups/assign"), body),
   dayOrders: (params = {}) => adminClient.get(dmbAdmin("/orders/day"), { params }),
   orderDetail: (kind, id) => adminClient.get(dmbAdmin(`/orders/detail/${kind}/${id}`)),
   // Driver earnings: delivery rates and promotions
@@ -2434,6 +2362,8 @@ export const dmbExtraAdminAPI = {
   saveFees: (body) => adminClient.put(dmbAdmin("/fees"), body),
   setCityVat: (cityId, vat) => adminClient.put(dmbAdmin(`/fees/cities/${cityId}/vat`), vat),
   setZoneDeliveryFee: (zoneId, fee) => adminClient.put(dmbAdmin(`/fees/zones/${zoneId}`), { fee }),
+  /** A city's own customer charges in its currency; '' clears one (the platform amount applies). */
+  setCityCharges: (cityId, body) => adminClient.put(dmbAdmin(`/fees/cities/${cityId}/charges`), body),
   setVendorCommission: (vendorId, pct) => adminClient.put(dmbAdmin(`/fees/vendors/${vendorId}/commission`), { pct }),
   expansionDemand: (params) => adminClient.get(dmbAdmin("/reports/expansion-demand"), { params }),
   // Reviews moderation (T)
@@ -2508,5 +2438,18 @@ export const dmbExtraAdminAPI = {
   // Driver attendance (B/Z)
   attendanceOverview: (params) => adminClient.get("/food/admin/attendance/overview", { params }),
   cities: () => adminClient.get("/food/admin/cities"),
+  // DailyMealBox coupons (the codes checkout accepts)
+  coupons: () => adminClient.get(dmbAdmin("/coupons")),
+  createCoupon: (body) => adminClient.post(dmbAdmin("/coupons"), body),
+  updateCoupon: (id, body) => adminClient.put(dmbAdmin(`/coupons/${id}`), body),
+  deleteCoupon: (id) => adminClient.delete(dmbAdmin(`/coupons/${id}`)),
+  // Customer-app home banners (multipart: the image file is "image")
+  // Reports on DailyMealBox data: name = orders | transactions | vendors | tax | feedback
+  report: (name, params) => adminClient.get(dmbAdmin(`/reports/dmb/${name}`), { params }),
+  reportCsv: (name, params) => adminClient.get(dmbAdmin(`/reports/dmb/${name}`), { params: { ...params, format: "csv" }, responseType: "blob" }),
+  banners: () => adminClient.get(dmbAdmin("/banners")),
+  createBanner: (formData) => adminClient.post(dmbAdmin("/banners"), formData),
+  updateBanner: (id, formData) => adminClient.put(dmbAdmin(`/banners/${id}`), formData),
+  deleteBanner: (id) => adminClient.delete(dmbAdmin(`/banners/${id}`)),
   fleetPartners: () => adminClient.get(dmbAdmin("/fleet-requests"), { params: { status: "none" } }),
 };

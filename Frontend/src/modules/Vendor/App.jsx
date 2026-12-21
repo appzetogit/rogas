@@ -17,6 +17,8 @@ import {
   './mockData';
 import { VendorWelcomeScreen } from './components/VendorWelcomeScreen';
 import { PhoneScreen, OtpScreen, RegisterFormScreen, UnderReviewScreen } from './components/VendorAuthScreens';
+import SignOutConfirmDialog from './components/SignOutConfirmDialog';
+import { readAuthPhone, writeAuthPhone, fullPhoneOf, splitPhone, markPhoneVerified, isPhoneVerified, clearAuthPhone } from './authPhoneStore';
 import HomeDashboard from './components/HomeDashboard';
 import OrdersManager from './components/OrdersManager';
 import PantryOrdersManager from './components/PantryOrdersManager';
@@ -36,11 +38,14 @@ import LegalAcceptanceGate from '../../shared/components/LegalAcceptanceGate';
 // Import DMB Services & Clients
 import { requestRestaurantOtp, verifyRestaurantOtp, getMe, logout } from '../../services/api/auth';
 import { isModuleAuthenticated } from '@food/utils/auth';
+import useMoney from '../../shared/payments/money';
 import { restaurantClient } from '../../services/api/axios';
 import { dmbVendorAPI, authAPI, restaurantAPI } from '../../services/api/index';
 import { Menu, MoreVertical, Home, Receipt, UtensilsCrossed, Banknote, MoreHorizontal, CheckCircle, ChefHat, LogOut, ArrowLeft, Star, Bell, X } from 'lucide-react';
 import useDeliverySlots, { pickCurrentSlot } from '../../shared/hooks/useDeliverySlots';
 import { useTranslation } from "react-i18next";
+import VendorAvatar, { getProfileImageUrl } from "./components/VendorAvatar";
+import { vendorTerm } from "./vendorTerms";
 
 /** Amendment v2 Extra meal fields (hot/cold Gap AL, pre-order Gap M) as the menu screen uses them. */
 const amendmentMealFields = (p) => ({
@@ -97,6 +102,7 @@ const mapPlanToMeal = (p) => ({
 
 export default function App() {
   const { t: tr } = useTranslation("vendor");
+  const { money } = useMoney(); // the vendor's city currency
   const navigate = useNavigate();
   const location = useLocation();
 
@@ -104,7 +110,8 @@ export default function App() {
   const [profile, setProfile] = useState(() => {
     try {
       const saved = localStorage.getItem('restaurant_user');
-      if (saved) {
+      // A cached profile only counts with a live session: without tokens it is a leftover, not a signed-in vendor.
+      if (saved && isModuleAuthenticated('restaurant')) {
         const parsed = JSON.parse(saved);
         return { ...parsed, isRegistered: true };
       }
@@ -166,13 +173,17 @@ export default function App() {
   const [timingConfig, setTimingConfig] = useState(null);
   const { slots: slotList } = useDeliverySlots();
 
-  // The verified phone survives refreshes (it is needed on the registration form and in the registration request).
-  const [authPhone, setAuthPhoneState] = useState(() => {
-    try { return sessionStorage.getItem('vendor_auth_phone') || localStorage.getItem('restaurant_register_phone') || ''; } catch (_) { return ''; }
-  });
-  const setAuthPhone = (p) => {
-    setAuthPhoneState(p);
-    try { sessionStorage.setItem('vendor_auth_phone', p || ''); } catch (_) { /* ignore */ }
+  // The number of the sign-in / sign-up in progress (with its country), from one store shared with the phone screen.
+  // It survives refreshes and the back button; it never falls back to an older vendor's number.
+  const [authPhone, setAuthPhoneState] = useState(() => fullPhoneOf(readAuthPhone()));
+  const setAuthPhone = (full, parts) => {
+    setAuthPhoneState(full);
+    const p = parts || splitPhone(full);
+    if (p) writeAuthPhone(p); // a new number is not verified yet
+  };
+  const finishAuthPhone = () => {
+    clearAuthPhone();
+    setAuthPhoneState('');
   };
   // Sub-views (Ingredient planner / Food forecast) live in the URL so refresh and the phone's back button work.
   const subViewMatch = location.pathname.match(/^\/vendor\/view\/([^/]+)$/);
@@ -356,7 +367,7 @@ export default function App() {
               type: 'Delivery',
               amount: parseFloat(earnings.vendorNetPayout) || 0,
               description: tr("{{length}} deliveries completed", { length: ordersRes.data?.orders?.length || 0 }),
-              details: `Gross revenue: ${earnings.grossFoodRevenue} PLN, Commission: ${earnings.platformCommission} PLN`
+              details: tr("Gross revenue: {{gross}}, Commission: {{commission}}", { gross: money(earnings.grossFoodRevenue), commission: money(earnings.platformCommission) })
             }
           ];
           setTransactions(derivedTransactions);
@@ -388,6 +399,10 @@ export default function App() {
     navigate('/vendor/dashboard');
   };
 
+  // Sign-out buttons ask first; signing out after deleting the account does not.
+  const [confirmSignOut, setConfirmSignOut] = useState(false);
+  const requestSignOut = () => setConfirmSignOut(true);
+
   const handleSignOut = async () => {
     try {
       const refreshToken = localStorage.getItem('restaurant_refreshToken');
@@ -398,6 +413,8 @@ export default function App() {
     localStorage.removeItem('restaurant_refreshToken');
     localStorage.removeItem('restaurant_authenticated');
     localStorage.removeItem('restaurant_user');
+    finishAuthPhone();
+    setConfirmSignOut(false);
     setProfile((prev) => ({ ...prev, isRegistered: false }));
     triggerGlobalToast(tr("Signed out of partner session"));
     navigate('/vendor/welcome');
@@ -412,7 +429,7 @@ export default function App() {
       };
       await dmbVendorAPI.updateSettings(payload);
       setVacation((prev) => ({ ...prev, ...v }));
-      triggerGlobalToast(v.isKitchenOpen ? tr("Kitchen is now OPEN! 🍳") : tr("Vacation mode activated 🌴"));
+      triggerGlobalToast(v.isKitchenOpen ? tr(vendorTerm(profile?.vendorType, 'nowOpen')) : tr("Vacation mode activated 🌴"));
     } catch (err) {
       triggerGlobalToast(err.response?.data?.message || err.message || tr("Failed to update vacation settings"), 'error');
     }
@@ -430,7 +447,7 @@ export default function App() {
       const todayStr = new Date().toISOString().split('T')[0];
       await dmbVendorAPI.markAllDailyOrdersReady(todayStr, getCurrentSlot());
       setOrders((prev) => prev.map((o) => ({ ...o, status: 'Ready' })));
-      triggerGlobalToast(tr("All kitchen orders marked as READY ✓"));
+      triggerGlobalToast(tr(vendorTerm(profile?.vendorType, 'allOrdersReady')));
     } catch (err) {
       triggerGlobalToast(err.response?.data?.message || err.message || tr("Failed to mark orders ready"), 'error');
     }
@@ -593,6 +610,28 @@ export default function App() {
     }
   };
 
+  // A verified number that already has an application: show its review state, then forget the number in progress.
+  const showUnderReview = (data) => {
+    triggerGlobalToast(data.status === 'rejected' ? tr("Application was rejected.") : tr("Your application is under review."));
+    localStorage.setItem('restaurant_register_phone', authPhone);
+    const phone = authPhone;
+    finishAuthPhone();
+    navigate('/vendor/auth/under-review', {
+      state: { phone, status: data.status, rejectionReason: data.rejectionReason, restaurantName: data.restaurantName }
+    });
+  };
+
+  // A verified number with an approved vendor account: sign in.
+  const signInVerified = (data) => {
+    const { accessToken, refreshToken, user } = data;
+    localStorage.setItem('restaurant_accessToken', accessToken);
+    localStorage.setItem('restaurant_refreshToken', refreshToken);
+    localStorage.setItem('restaurant_authenticated', 'true');
+    localStorage.setItem('restaurant_user', JSON.stringify(user));
+    finishAuthPhone();
+    handleCompleteRegistration(user);
+  };
+
   const resendAuthOtp = async () => {
     try {
       await requestRestaurantOtp(authPhone);
@@ -609,12 +648,15 @@ export default function App() {
     return <SubViewsOverlay viewType={showSubView} onClose={() => setShowSubView(null)} />;
   }
 
+  // Signed in = an approved vendor profile AND a live session (tokens can be cleared by a failed refresh or another tab).
+  const isSignedIn = profile.isRegistered && isModuleAuthenticated('restaurant');
+
   // Don't flash the login screen for a signed-in vendor; go straight to the dashboard.
-  if (profile.isRegistered && isSignInRoute) {
+  if (isSignedIn && isSignInRoute) {
     return <Navigate to="/vendor/dashboard" replace />;
   }
 
-  const isAuthView = isSignInRoute || (isLegalRoute && !profile.isRegistered);
+  const isAuthView = isSignInRoute || (isLegalRoute && !isSignedIn);
 
   if (isAuthView) {
     const isAuthCardView = location.pathname.includes('/auth');
@@ -625,11 +667,11 @@ export default function App() {
           <Route path="/privacy" element={<VendorLegalPage pageType="privacy" />} />
           <Route path="/welcome" element={<VendorWelcomeScreen />} />
           <Route path="/auth/login-phone" element={
-            <PhoneScreen mode="login" onBack={() => navigate('/vendor/welcome')} onSendOtp={async (p) => {
+            <PhoneScreen mode="login" onBack={() => navigate('/vendor/welcome')} onSendOtp={async (p, parts) => {
               try {
                 const fullPhone = p.startsWith('+') ? p : '+48' + p;
                 await requestRestaurantOtp(fullPhone);
-                setAuthPhone(fullPhone);
+                setAuthPhone(fullPhone, parts);
                 triggerGlobalToast(tr("OTP sent successfully!"));
                 navigate('/vendor/auth/login-otp');
               } catch (err) {
@@ -638,7 +680,7 @@ export default function App() {
             }} />
           } />
           <Route path="/auth/register-phone" element={
-            <PhoneScreen mode="register" onBack={() => navigate('/vendor/welcome')} onSendOtp={async (p) => {
+            <PhoneScreen mode="register" onBack={() => navigate('/vendor/welcome')} onSendOtp={async (p, parts) => {
               try {
                 const fullPhone = p.startsWith('+') ? p : '+48' + p;
                 // Pre-validate phone existence
@@ -649,7 +691,7 @@ export default function App() {
                   return;
                 }
                 await requestRestaurantOtp(fullPhone);
-                setAuthPhone(fullPhone);
+                setAuthPhone(fullPhone, parts);
                 triggerGlobalToast(tr("OTP sent successfully!"));
                 navigate('/vendor/auth/register-otp');
               } catch (err) {
@@ -670,26 +712,11 @@ export default function App() {
                 }
 
                 if (data.pendingApproval) {
-                  triggerGlobalToast(data.status === 'rejected' ? tr("Application was rejected.") : tr("Your application is under review."));
-                  localStorage.setItem('restaurant_register_phone', authPhone);
-                  navigate('/vendor/auth/under-review', {
-                    state: {
-                      phone: authPhone,
-                      status: data.status,
-                      rejectionReason: data.rejectionReason,
-                      restaurantName: data.restaurantName
-                    }
-                  });
+                  showUnderReview(data);
                   return;
                 }
 
-                const { accessToken, refreshToken, user } = data;
-                localStorage.setItem('restaurant_accessToken', accessToken);
-                localStorage.setItem('restaurant_refreshToken', refreshToken);
-                localStorage.setItem('restaurant_authenticated', 'true');
-                localStorage.setItem('restaurant_user', JSON.stringify(user));
-
-                handleCompleteRegistration(user);
+                signInVerified(data);
               } catch (err) {
                 triggerGlobalToast(err.response?.data?.message || err.message || tr("Failed to verify OTP"), 'error');
               }
@@ -700,7 +727,17 @@ export default function App() {
               try {
                 const res = await verifyRestaurantOtp(authPhone, otpCode);
                 const data = res.data?.data || res.data;
-                // If it is verified but needs registration, we transition to details form
+                // Only a number without an account goes to the registration form; an existing one signs in or shows its review.
+                if (data?.pendingApproval) {
+                  showUnderReview(data);
+                  return;
+                }
+                if (data?.accessToken) {
+                  triggerGlobalToast(tr("This number already has a vendor account. Signing you in."));
+                  signInVerified(data);
+                  return;
+                }
+                markPhoneVerified(authPhone);
                 triggerGlobalToast(tr("Phone verified. Please fill in details."));
                 navigate('/vendor/auth/register-details');
               } catch (err) {
@@ -709,7 +746,7 @@ export default function App() {
               }
             }} />
           } />
-          <Route path="/auth/register-details" element={
+          <Route path="/auth/register-details" element={!isPhoneVerified(authPhone) ? <Navigate to="/vendor/auth/register-phone" replace /> :
             <RegisterFormScreen phone={authPhone} onBack={() => navigate('/vendor/auth/register-otp')} onContinue={async (p) => {
               try {
                 // Construct FormData for multipart/form-data upload
@@ -794,6 +831,7 @@ export default function App() {
                 setProfile((prev) => ({ ...prev, ...p, phone: authPhone }));
                 localStorage.setItem('restaurant_register_phone', authPhone);
                 triggerGlobalToast(tr("Registration submitted successfully!"));
+                finishAuthPhone();
                 navigate('/vendor/auth/under-review', { state: { phone: authPhone, status: 'pending', restaurantName: p.name } });
               } catch (err) {
                 triggerGlobalToast(err.response?.data?.message || err.message || tr("Failed to register vendor"), 'error');
@@ -806,9 +844,15 @@ export default function App() {
       </div>);
   }
 
+  // Everything below (sidebar, top bar, dashboard, orders, menu …) is for signed-in vendors only. Anyone else —
+  // mid-registration, under review, or with an expired session — goes back to the welcome screen.
+  if (!isSignedIn) {
+    return <Navigate to="/vendor/welcome" replace />;
+  }
+
   const getPageTitle = () => {
     if (location.pathname.includes('/orders')) return tr("Today's Orders");
-    if (location.pathname.includes('/menu')) return tr("Meal Plans");
+    if (location.pathname.includes('/menu')) return profile.vendorType === 'pantry_shop' ? tr("My Items") : tr("Meal Plans");
     if (location.pathname.includes('/earnings')) return tr("Earnings Ledger");
     if (location.pathname.includes('/profile')) return tr("My Profile");
     if (location.pathname.includes('/more')) return tr("Growth & compliance");
@@ -819,6 +863,7 @@ export default function App() {
 
   return (
     <div className="vendor-app-container min-h-screen bg-[#F5F5F0]">
+      {confirmSignOut && <SignOutConfirmDialog onCancel={() => setConfirmSignOut(false)} onConfirm={handleSignOut} />}
       <div className="w-full md:max-w-none min-h-screen relative flex flex-col md:flex-row bg-surface overflow-x-hidden font-sans mx-auto md:mx-0 shadow-2xl md:shadow-none pb-10 md:pb-0">
 
         {/* Desktop Sidebar (visible on md and up) */}
@@ -871,7 +916,7 @@ export default function App() {
 
           <div className="pt-4 border-t border-white/10">
             <button
-              onClick={handleSignOut}
+              onClick={requestSignOut}
               className="w-full flex items-center gap-3 px-4 py-3 rounded-xl font-bold text-[13px] text-white/80 hover:bg-red-500/20 hover:text-red-200 transition-all cursor-pointer"
             >
               <LogOut className="w-5 h-5 shrink-0" />
@@ -941,11 +986,7 @@ export default function App() {
                   )}
                 </div>
                 <div className="w-9 h-9 rounded-full bg-primary/10 text-primary flex items-center justify-center font-bold text-sm border border-primary/20 overflow-hidden shrink-0 shadow-xs">
-                  {profile?.profileImage?.url || (typeof profile?.profileImage === 'string' && profile?.profileImage) ? (
-                    <img src={profile?.profileImage?.url || profile?.profileImage} alt={tr("Profile")} className="w-full h-full object-cover" />
-                  ) : (
-                    profile.avatarInitials || tr("VP")
-                  )}
+                  <VendorAvatar src={getProfileImageUrl(profile)} initials={profile?.avatarInitials} alt={tr("Profile")} iconSize={18} />
                 </div>
               </div>
             </header>
@@ -971,10 +1012,11 @@ export default function App() {
                 <Route path="/menu" element={<MenuManager vendorType={profile.vendorType} meals={meals} onAddMeal={handleAddMeal} onEditMeal={handleEditMeal} onDeleteMeal={handleDeleteMeal} onToggleMealStatus={handleToggleMealStatus} />} />
               )}
               <Route path="/earnings" element={<EarningsManager transactions={transactions} onAddTransaction={handleAddTransaction} />} />
-              <Route path="/profile" element={<ProfileSettings profile={profile} vacation={vacation} cutoff={cutoff} onUpdateProfile={(p) => setProfile((pr) => ({ ...pr, ...p }))} onUpdateVacation={handleUpdateVacation} onUpdateCutoff={handleUpdateCutoff} onSignOut={handleSignOut} />} />
+              <Route path="/profile" element={<ProfileSettings profile={profile} vacation={vacation} cutoff={cutoff} onUpdateProfile={(p) => setProfile((pr) => ({ ...pr, ...p }))} onUpdateVacation={handleUpdateVacation} onUpdateCutoff={handleUpdateCutoff} onSignOut={handleSignOut} onRequestSignOut={requestSignOut} />} />
               <Route path="/hub" element={<HubActivity />} />
-              <Route path="/subscribers" element={<SubscribersScreen />} />
-              <Route path="/subscription-plans" element={<SubscriptionPlansScreen />} />
+              {/* Meal subscription screens: a pantry shop has none (its order mode is admin-set, ACM-126). */}
+              <Route path="/subscribers" element={profile.vendorType === 'pantry_shop' ? <Navigate to="/vendor/dashboard" replace /> : <SubscribersScreen />} />
+              <Route path="/subscription-plans" element={profile.vendorType === 'pantry_shop' ? <Navigate to="/vendor/dashboard" replace /> : <SubscriptionPlansScreen vendorType={profile?.vendorType} />} />
               <Route path="/service" element={<VendorServicePage />} />
               <Route path="/more" element={<VendorHub profile={profile} />} />
               <Route path="/more/:section" element={<VendorHub profile={profile} />} />

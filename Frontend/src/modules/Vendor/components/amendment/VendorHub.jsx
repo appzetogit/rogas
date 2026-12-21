@@ -4,16 +4,10 @@ import { useTranslation } from "react-i18next";
 import { MessageSquare, Package, ChefHat, Truck, Leaf, CalendarDays, Stethoscope, ClipboardCheck, RotateCcw, ChevronRight, Star, Download, FileText, AlertTriangle } from "lucide-react";
 import { dmbExtraVendorAPI } from "../../../../services/api/index";
 import { tKey } from "../../../../shared/i18n";
+import useMoney from "../../../../shared/payments/money";
 import { Card, Notice, Button, Spinner, Chip, UploadButton, WEEK, useDayNames, errorText, saveBlob } from "./ui";
 
 const fmt = (d, opts = { day: "numeric", month: "short" }) => (d ? new Date(String(d).length === 10 ? `${d}T12:00:00Z` : d).toLocaleDateString(undefined, opts) : "");
-const money = (n, currency = "PLN") => {
-  try {
-    return new Intl.NumberFormat(undefined, { style: "currency", currency }).format(Number(n) || 0);
-  } catch {
-    return `${(Number(n) || 0).toFixed(2)} ${currency}`;
-  }
-};
 
 const SECTIONS = [
   { key: "reviews", icon: MessageSquare, title: tKey("Customer reviews"), hint: tKey("Read and reply to reviews") },
@@ -290,6 +284,7 @@ function MenuCoverageSection() {
 /** Gap AA — two-track home cook: track choice, earnings tracker vs the legal limit, documents, guidance. */
 function CookTrackSection() {
   const { t: tr } = useTranslation("vendor");
+  const { money } = useMoney(); // the vendor's own city currency
   const { data, error, reload } = useLoad(() => dmbExtraVendorAPI.cookTrack(), []);
   const [nip, setNip] = useState("");
   const [photos, setPhotos] = useState([]);
@@ -407,6 +402,7 @@ function DocState({ state, review }) {
 /** Gap AB — monthly settlement statements for Track 1 cooks. */
 function SettlementsSection() {
   const { t: tr } = useTranslation("vendor");
+  const { money } = useMoney(); // the vendor's own city currency
   const { data, error } = useLoad(() => dmbExtraVendorAPI.settlements(), []);
   const [busy, setBusy] = useState("");
   const [dlError, setDlError] = useState("");
@@ -440,7 +436,7 @@ function SettlementsSection() {
           <div key={s._id} className="flex items-center justify-between border-b border-slate-100 py-2 text-[13px]">
             <div>
               <p className="font-bold">{s.period} · {s.number}</p>
-              <p className="text-[12px] text-slate-500">{tr("Gross {{gross}} · commission {{commission}} · net {{net}}", { gross: money(s.grossAmount, s.currency), commission: money(s.commissionAmount, s.currency), net: money(s.netAmount, s.currency) })}</p>
+              <p className="text-[12px] text-slate-500">{tr("Gross {{gross}} · commission {{commission}} · net {{net}}", { gross: money(s.grossAmount, { currency: s.currency }), commission: money(s.commissionAmount, { currency: s.currency }), net: money(s.netAmount, { currency: s.currency }) })}</p>
             </div>
             <Button variant="outline" busy={busy === s.period} onClick={() => download(s.period, () => dmbExtraVendorAPI.settlementPdf(s.period), `Rozliczenie-${s.period}.pdf`)}><Download size={14} /> PDF</Button>
           </div>

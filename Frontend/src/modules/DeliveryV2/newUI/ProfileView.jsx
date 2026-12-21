@@ -5,6 +5,7 @@ import { deliveryAPI } from "@food/api";
 import { Trans, useTranslation } from "react-i18next";
 import LanguageSwitcher from "@/shared/i18n/LanguageSwitcher";
 import { getCurrentLanguage } from "@/shared/i18n";
+import { toast } from 'sonner';
 
 const ProfileView = ({
   stats,
@@ -122,7 +123,7 @@ const ProfileView = ({
       setIsEditing(false);
     } catch (err) {
       console.error("Failed to save profile:", err);
-      alert(t("Failed to save profile updates."));
+      toast.error(t("Failed to save profile updates."));
     } finally {
       setIsSaving(false);
     }

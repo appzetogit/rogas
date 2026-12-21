@@ -717,7 +717,8 @@ router.get('/:vendorId/menu', async (req, res) => {
 // ─── PUBLIC: Get All Pantry Items ──────────────────────────────────────────
 router.get('/pantry-items/all', async (req, res) => {
     try {
-        let pantryVendors = await FoodRestaurant.find({ vendorType: 'pantry_shop', status: 'approved' }).select('_id zoneId');
+        // A shop without a zone cannot be ordered from (no city, currency or drivers), so it is not listed.
+        let pantryVendors = await FoodRestaurant.find({ vendorType: 'pantry_shop', status: 'approved', zoneId: { $ne: null } }).select('_id zoneId');
         // With the customer's sub-zone given: shops of that sub-zone, plus those of the other sub-zones of the SAME city when its hub can carry them.
         const customerZone = String(req.query.zoneId || '');
         const crossIds = new Set();
@@ -737,7 +738,7 @@ router.get('/pantry-items/all', async (req, res) => {
             isAvailable: true,
             approvalStatus: 'approved'
         })
-        .populate('restaurantId', 'restaurantName city')
+        .populate('restaurantId', 'restaurantName city pantryOrderMode')
         .sort({ createdAt: -1 });
 
         const items = foods.map(food => ({
@@ -765,11 +766,13 @@ router.get('/:vendorId/pricing-config', async (req, res) => {
     try {
         const { loadCartPricingConfig } = await import('./pantryOrder.routes.js');
         const cfg = await loadCartPricingConfig(req.params.vendorId);
+        const shop = await FoodRestaurant.findById(req.params.vendorId).select('pantryOrderMode').lean();
         res.json({
             success: true,
             foodVatPercent: cfg.foodVatPercent,
             platformFee: cfg.platformFee,
             deliveryFeePerDelivery: cfg.feePerOrder,
+            orderMode: shop?.pantryOrderMode || 'subscription',
         });
     } catch (err) {
         res.status(400).json({ success: false, message: err.message });
@@ -1294,7 +1297,8 @@ router.get('/daily-orders/dispatch-status', authMiddleware, requireRoles('RESTAU
         const { CollectionBatch } = await import('../delivery/collectionBatch.model.js');
         const orders = await DMBDailyOrder.find({ vendorId, deliveryDate: targetDate, status: { $nin: ['skipped', 'failed'] } })
             .select('deliverySlot status dispatch.deliveryPartnerId').lean();
-        const batches = await CollectionBatch.find({ vendorId, deliveryDate: targetDate, status: { $nin: ['failed'] } }).select('deliverySlot status driverId batchId').lean();
+        const { readCollectionPin } = await import('../delivery/collectionBatch.model.js');
+        const batches = await CollectionBatch.find({ vendorId, deliveryDate: targetDate, status: { $nin: ['failed'] } }).select('deliverySlot status driverId batchId collectionPinHash collectionPinEnc').lean();
         const slots = {};
         for (const o of orders) {
             const s = (slots[o.deliverySlot] ||= { slot: o.deliverySlot, total: 0, pending: 0, ready: 0, assignedOrders: 0 });
@@ -1306,7 +1310,9 @@ router.get('/daily-orders/dispatch-status', authMiddleware, requireRoles('RESTAU
         const out = Object.values(slots).map((s) => {
             const batch = batches.find((b) => b.deliverySlot === s.slot && ['pending', 'driver_assigned', 'driver_en_route', 'collected'].includes(b.status));
             const driverAssigned = Boolean(batch?.driverId) || (s.ready > 0 && s.assignedOrders > 0);
-            return { ...s, batchId: batch?.batchId || null, batchStatus: batch?.status || null, driverAssigned, canResend: s.pending === 0 && s.ready > 0 && !driverAssigned };
+            // The vendor shows this PIN to the driver at pickup (PRD §13.4); it is gone once the batch is collected.
+            const pin = batch && batch.status !== 'collected' ? readCollectionPin(batch) : '';
+            return { ...s, batchId: batch?.batchId || null, batchStatus: batch?.status || null, pin, driverAssigned, canResend: s.pending === 0 && s.ready > 0 && !driverAssigned };
         });
         res.json({ success: true, slots: out });
     } catch (err) {
@@ -1375,11 +1381,29 @@ router.get('/daily-orders/assigned-driver', authMiddleware, requireRoles('RESTAU
         }
 
 
+        // A real ETA from the driver's last reported position (only if fresh), never the slot's start time.
+        let etaMinutes = null;
+        if (driver && batch?.status !== 'collected' && driver.lastLat && driver.lastLng && driver.lastLocationAt
+            && Date.now() - new Date(driver.lastLocationAt).getTime() < 15 * 60 * 1000) {
+            const vendorDoc = await FoodRestaurant.findById(vendorId).select('location').lean();
+            const vLat = Number(vendorDoc?.location?.latitude ?? vendorDoc?.location?.coordinates?.[1]);
+            const vLng = Number(vendorDoc?.location?.longitude ?? vendorDoc?.location?.coordinates?.[0]);
+            if (Number.isFinite(vLat) && Number.isFinite(vLng)) {
+                const rad = (d) => (d * Math.PI) / 180;
+                const a = Math.sin(rad(vLat - driver.lastLat) / 2) ** 2
+                    + Math.cos(rad(driver.lastLat)) * Math.cos(rad(vLat)) * Math.sin(rad(vLng - driver.lastLng) / 2) ** 2;
+                const meters = 6371e3 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+                etaMinutes = Math.max(1, Math.round(meters / 400)); // ~24 km/h in city traffic
+            }
+        }
+
         res.json({
             success: true,
+            etaMinutes,
             driver: driver ? {
                 _id: driver._id,
-                name: driver.name,
+                // First name only (PRD §13.3); the phone is used by the Call button, not printed on screen.
+                name: String(driver.name || '').trim().split(/\s+/)[0] || '',
                 phone: driver.phone,
                 profilePhoto: driver.profilePhoto,
                 vehicleNumber: driver.vehicleNumber,
@@ -1397,6 +1421,26 @@ router.get('/daily-orders/assigned-driver', authMiddleware, requireRoles('RESTAU
         });
     } catch (err) {
         res.status(500).json({ success: false, message: err.message });
+    }
+});
+
+// ─── Cutoffs & Capacity (PRD §13.6–13.7): the vendor's own cutoff and daily portions, within its type's limits ──
+router.get('/type-settings', authMiddleware, requireRoles('RESTAURANT'), async (req, res) => {
+    try {
+        const { vendorTypeSettings } = await import('../platform/vendorTypeRules.js');
+        res.json({ success: true, data: await vendorTypeSettings(req.user.userId) });
+    } catch (err) {
+        res.status(err.statusCode || 400).json({ success: false, message: err.message, code: err.code });
+    }
+});
+
+router.put('/type-settings', authMiddleware, requireRoles('RESTAURANT'), async (req, res) => {
+    try {
+        const { updateVendorTypeSettings } = await import('../platform/vendorTypeRules.js');
+        const body = req.body || {};
+        res.json({ success: true, data: await updateVendorTypeSettings(req.user.userId, { cutoff: body.cutoff, dailyCapacity: body.dailyCapacity }) });
+    } catch (err) {
+        res.status(err.statusCode || 400).json({ success: false, message: err.message, code: err.code });
     }
 });
 

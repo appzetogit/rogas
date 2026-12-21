@@ -1,6 +1,7 @@
 import mongoose from 'mongoose';
 import PDFDocument from 'pdfkit';
 import { logger } from '../../../utils/logger.js';
+import { platformCurrencySync } from '../../payments/payments.settings.js';
 
 /**
  * Credit notes for refunded B2B VAT invoices (Amendment 1 #12 - EU VAT law).
@@ -22,7 +23,7 @@ const creditNoteSchema = new mongoose.Schema(
         paymentPublicId: { type: String, default: '', index: true },
         refundKey: { type: String, default: '', index: true },
         userId: { type: mongoose.Schema.Types.ObjectId, index: true },
-        currency: { type: String, default: 'PLN' },
+        currency: { type: String, default: platformCurrencySync },
         ratio: { type: Number, required: true },
         lines: { type: [lineSchema], default: [] },
         totals: { gross: Number, vat: Number, net: Number },
@@ -94,7 +95,7 @@ export const issueCreditNoteForRefund = async ({ tx, amountMinor, refundKey = ''
             paymentPublicId: tx.publicId || '',
             refundKey,
             userId: sub.userId,
-            currency: String(tx.currency || sub.pricing?.currency || q.currency || 'PLN').toUpperCase(),
+            currency: String(tx.currency || sub.pricing?.currency || q.currency || platformCurrencySync()).toUpperCase(),
             ratio: Math.round(ratio * 10000) / 10000,
             lines,
             totals: { gross, vat, net: r2(gross - vat) },

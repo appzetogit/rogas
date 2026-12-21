@@ -22,7 +22,20 @@ export function TrackerScreen({ onGoBack, onShowNotificationToast, tomorrowMeal,
   const hasDriver = Boolean(driverName);
   const onTheWay = orderStatus === "out_for_delivery";
   const kitchenName = trackedOrder?.vendor?.name || trackedOrder?.vendor?.restaurantName || trackedOrder?.vendorId?.restaurantName || t("Kitchen Partner");
-  const stage = orderStatus === "delivered"
+  const isPantry = Boolean(trackedOrder?.isPantry || initialOrder?.isPantry);
+  const stage = isPantry
+    ? (orderStatus === "delivered"
+      ? { icon: "✅", title: t("✅ Your items have been delivered") }
+      : onTheWay
+        ? { icon: "🚴", title: t("🚴 Driver on the way!") }
+        : orderStatus === "ready"
+          ? { icon: "📦", title: hasDriver ? t("📦 Your items are packed - your driver is picking them up") : t("📦 Your items are packed - we are assigning a driver") }
+          : orderStatus === "failed"
+            ? { icon: "⚠️", title: t("⚠️ We could not deliver your items") }
+            : orderStatus === "preparing"
+              ? { icon: "📦", title: t("📦 Your items are being packed") }
+              : { icon: "🕒", title: t("🕒 Your items are scheduled") })
+    : orderStatus === "delivered"
     ? { icon: "✅", title: t("✅ Your meal has been delivered") }
     : onTheWay
     ? { icon: "🚴", title: t("🚴 Driver on the way!") }
@@ -38,6 +51,15 @@ export function TrackerScreen({ onGoBack, onShowNotificationToast, tomorrowMeal,
   const refreshOrder = async () => {
     if (!orderId) return;
     try {
+      if (initialOrder?.isPantry) {
+        const res = await dmbCustomerAPI.trackPantryOrder(orderId);
+        const bag = res.data?.order;
+        if (bag) {
+          setFreshOrder(bag);
+          if (bag.status) setOrderStatus(bag.status);
+        }
+        return;
+      }
       const same = (o) => String(o._id) === String(orderId);
       const upcoming = await dmbCustomerAPI.getMyOrders("upcoming");
       let found = (upcoming.data?.orders || []).find(same);
@@ -197,7 +219,7 @@ export function TrackerScreen({ onGoBack, onShowNotificationToast, tomorrowMeal,
                 <div>
                   <h2 className="text-lg font-extrabold text-[#1F7A63]">{t("🎉 Order Delivered!")}</h2>
                   <p className="text-xs text-slate-500 font-medium mt-1">
-                    {t("Your meal has been successfully delivered. Enjoy your meal!")}
+                    {isPantry ? t("Your items have been delivered. Thank you!") : t("Your meal has been successfully delivered. Enjoy your meal!")}
                   </p>
                 </div>
                 <div className="w-12 h-12 bg-emerald-100 rounded-2xl flex items-center justify-center text-[#1F7A63] shadow-xs">
@@ -224,7 +246,7 @@ export function TrackerScreen({ onGoBack, onShowNotificationToast, tomorrowMeal,
                 <div>
                   <h2 className="text-lg font-extrabold text-slate-900">{stage.title}</h2>
                   <p className="text-xs text-slate-500 font-medium mt-1">
-                    {t("{{meal}} by {{vendor}}", { meal: trackedOrder?.meals?.[0]?.mealPlanName || trackedOrder?.meals?.[0]?.name || tomorrowMeal?.name || t("Meal"), vendor: kitchenName })}
+                    {t("{{meal}} by {{vendor}}", { meal: trackedOrder?.meals?.[0]?.mealPlanName || trackedOrder?.meals?.[0]?.name || (isPantry ? t("Pantry items") : tomorrowMeal?.name || t("Meal")), vendor: kitchenName })}
                   </p>
                 </div>
                 <div className="w-12 h-12 bg-[#1F7A63]/10 rounded-2xl flex items-center justify-center text-[#1F7A63]">

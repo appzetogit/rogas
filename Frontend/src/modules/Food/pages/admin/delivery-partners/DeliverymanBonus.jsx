@@ -1,4 +1,5 @@
 import { useState, useMemo, useEffect } from "react"
+import { formatMoney, platformCurrency } from "@/shared/payments/money"
 import { Search, Wallet, Settings, Folder, Download, ChevronDown, FileText, FileSpreadsheet, Check, Columns, Loader2 } from "lucide-react"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@food/components/ui/dropdown-menu"
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@food/components/ui/dialog"
@@ -15,10 +16,10 @@ const debugError = (...args) => {}
 const formatBonusAmount = (transaction) => {
   // Use raw amount if available, otherwise clean the bonus string
   if (transaction.amount !== undefined && transaction.amount !== null) {
-    return `\u20B9${parseFloat(transaction.amount).toFixed(2)}`
+    return formatMoney(parseFloat(transaction.amount) || 0, platformCurrency())
   }
   
-  if (!transaction.bonus) return '\u20B90.00'
+  if (!transaction.bonus) return formatMoney(0, platformCurrency())
   
   // Clean the bonus string - remove superscript characters
   let cleaned = transaction.bonus.toString()
@@ -30,10 +31,10 @@ const formatBonusAmount = (transaction) => {
   const numericMatch = cleaned.match(/[\d.]+/)
   if (numericMatch) {
     const amount = parseFloat(numericMatch[0])
-    return `\u20B9${amount.toFixed(2)}`
+    return formatMoney(amount, platformCurrency())
   }
   
-  return '\u20B90.00'
+  return formatMoney(0, platformCurrency())
 }
 
 export default function DeliverymanBonus() {
@@ -272,7 +273,7 @@ export default function DeliverymanBonus() {
   const columnsConfig = {
     si: "Serial Number",
     transactionId: "Transaction ID",
-    deliveryBoyId: "Delivery Boy ID",
+    deliveryBoyId: "Driver ID",
     deliveryman: "Deliveryman",
     bonus: "Bonus",
     createdAt: "Created At",
@@ -437,7 +438,7 @@ export default function DeliverymanBonus() {
                   <tr>
                     {visibleColumns.si && <th className="px-6 py-4 text-left text-[10px] font-bold text-slate-700 uppercase tracking-wider">SI</th>}
                     {visibleColumns.transactionId && <th className="px-6 py-4 text-left text-[10px] font-bold text-slate-700 uppercase tracking-wider">Transaction Id</th>}
-                    {visibleColumns.deliveryBoyId && <th className="px-6 py-4 text-left text-[10px] font-bold text-slate-700 uppercase tracking-wider">Delivery Boy ID</th>}
+                    {visibleColumns.deliveryBoyId && <th className="px-6 py-4 text-left text-[10px] font-bold text-slate-700 uppercase tracking-wider">Driver ID</th>}
                     {visibleColumns.deliveryman && <th className="px-6 py-4 text-left text-[10px] font-bold text-slate-700 uppercase tracking-wider">DeliveryMan</th>}
                     {visibleColumns.bonus && <th className="px-6 py-4 text-left text-[10px] font-bold text-slate-700 uppercase tracking-wider">Bonus</th>}
                     {visibleColumns.reference && <th className="px-6 py-4 text-left text-[10px] font-bold text-slate-700 uppercase tracking-wider">Reference</th>}

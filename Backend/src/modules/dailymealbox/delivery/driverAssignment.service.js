@@ -75,7 +75,10 @@ const demandByCell = async (day, slotsByKey) => {
     return { cells, unzoned };
 };
 
-/** Paid pantry bags due on the day, by the zone of the shop they are collected from. */
+/**
+ * Paid pantry bags due on the day, by the zone of the CUSTOMER they are delivered to — the same cell the split places them
+ * in (cellPlanner.cellUnits). Older orders without a stored zone fall back to the shop's zone.
+ */
 const pantryBagsByCell = async (day) => {
     const { PantryOrder } = await import('../../food/restaurant/models/pantryOrder.model.js');
     const { FoodRestaurant } = await import('../../food/restaurant/models/restaurant.model.js');
@@ -84,12 +87,13 @@ const pantryBagsByCell = async (day) => {
         { $match: { status: 'paid', 'dailyDeliveries.date': { $gte: day, $lt: next } } },
         { $unwind: '$dailyDeliveries' },
         { $match: { 'dailyDeliveries.date': { $gte: day, $lt: next }, 'dailyDeliveries.status': { $nin: ['skipped', 'failed', 'cancelled'] } } },
-        { $group: { _id: { vendorId: '$vendorId', slot: '$dailyDeliveries.slot' }, bags: { $sum: 1 } } }
+        { $group: { _id: { zoneId: '$zoneId', vendorId: '$vendorId', slot: '$dailyDeliveries.slot' }, bags: { $sum: 1 } } }
     ]);
     if (!rows.length) return [];
-    const vendors = await FoodRestaurant.find({ _id: { $in: rows.map((r) => r._id.vendorId) } }).select('zoneId').lean();
-    const zoneOf = new Map(vendors.map((v) => [String(v._id), v.zoneId || null]));
-    return rows.map((r) => ({ zoneId: zoneOf.get(String(r._id.vendorId)) || null, slot: r._id.slot, bags: r.bags }));
+    const legacy = rows.filter((r) => !r._id.zoneId).map((r) => r._id.vendorId);
+    const vendors = legacy.length ? await FoodRestaurant.find({ _id: { $in: legacy } }).select('zoneId').lean() : [];
+    const shopZone = new Map(vendors.map((v) => [String(v._id), v.zoneId || null]));
+    return rows.map((r) => ({ zoneId: r._id.zoneId || shopZone.get(String(r._id.vendorId)) || null, slot: r._id.slot, bags: r.bags }));
 };
 
 const assignmentView = (s, driver, zoneId, load = null) => ({
@@ -123,7 +127,9 @@ export const planningBoard = async (dateInput, { cityIds = null } = {}) => {
     const dow = day.getUTCDay();
     const p = await platform();
 
-    let zones = await FoodZone.find({ isActive: true }).select('name zoneName').sort({ name: 1 }).lean();
+    // Drivers are planned for city sub-zones only.
+    const { liveZoneFilter } = await import('../zones/zoneGeo.service.js');
+    let zones = await FoodZone.find(await liveZoneFilter()).select('name zoneName').sort({ name: 1 }).lean();
     if (cityIds?.length) {
         const ids = new Set((await Promise.all(cityIds.map((c) => p.zoneIdsForCity(c)))).flat().map(String));
         zones = zones.filter((z) => ids.has(String(z._id)));

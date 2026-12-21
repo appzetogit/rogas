@@ -4,6 +4,7 @@ import { IMAGES } from "../types";
 import { dmbCustomerAPI, dmbExtraCustomerAPI } from "@food/api";
 import { API_BASE_URL } from "@food/api/config";
 import useDeliverySlots from "../../../shared/hooks/useDeliverySlots";
+import { HomeBanners } from "./amendment/banners";
 import { 
   ChevronRight, Flame, Timer, Sparkles, X, ArrowRight, UtensilsCrossed, Check, 
   ShoppingBag, Plus, Minus, Search, Star, MapPin, Calendar, Clock, ShieldCheck, 
@@ -96,7 +97,7 @@ export function HomeScreen({
 }) {
   const { t } = useTranslation("customer");
   const { money } = useMoney();
-  const { label: slotLabel } = useDeliverySlots();
+  const { label: slotLabel, offeredSlots, window: slotWindow } = useDeliverySlots();
   const navigate = useNavigate();
   const { cart, addItem, removeItem, getItemQuantity, cartTotal, totalItems } = usePantryCart();
   const { addresses } = useAddresses();
@@ -616,6 +617,9 @@ export function HomeScreen({
       {/* ─── Main Content Container ────────────────────────────────────────── */}
       <main className={`px-4 sm:px-8 max-w-6xl mx-auto ${isSearching ? "mt-5" : "-mt-6"} space-y-7 relative z-20`}>
 
+        {/* Admin banners (Marketing → Banners) for this city; nothing is shown when none is live. */}
+        {!isSearching && <HomeBanners zoneId={zoneId} />}
+
         {/* Multi-Meal Alert Banner - Clean Mint Theme */}
         {showBanner && !isSearching && (
           <div className="bg-emerald-50/90 text-emerald-950 border border-emerald-200/80 p-4 rounded-2xl flex justify-between items-center shadow-xs">
@@ -822,7 +826,7 @@ export function HomeScreen({
                   vendor.coverImages?.[0] || vendor.profileImage || vendor.logo
                 );
                 const rating = vendor.rating ? Number(vendor.rating).toFixed(1) : "4.8";
-                const vendorTypeLabel = vendor.vendorType === "home_cook" ? "Home Chef" : vendor.vendorType === "restaurant" ? "Kitchen" : "Tiffin Center";
+                const vendorTypeLabel = { home_cook: t("Home Cook"), cloud_kitchen: t("Cloud Kitchen"), restaurant: t("Restaurant"), catering: t("Catering") }[vendor.vendorType] || t("Kitchen");
 
                 return (
                   <div
@@ -1045,7 +1049,10 @@ export function HomeScreen({
               {
                 icon: "⏱️",
                 title: "Scheduled Slot Delivery",
-                desc: "Choose Lunch (12–3 PM) or Dinner (5–8 PM). Guaranteed hot & timely arrivals."
+                // The real slots and delivery windows the admin offers, not a fixed list.
+                desc: offeredSlots.length
+                  ? t("Choose your slot: {{slots}}. Guaranteed hot & timely arrivals.", { slots: offeredSlots.map((sl) => `${sl.name} (${slotWindow(sl.key)})`).join(", ") })
+                  : t("Pick the delivery slot that suits you. Guaranteed hot & timely arrivals.")
               },
               {
                 icon: "🔄",

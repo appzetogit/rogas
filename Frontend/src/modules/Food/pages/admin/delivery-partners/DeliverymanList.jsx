@@ -1,4 +1,5 @@
 import { useState, useMemo, useEffect } from "react"
+import { formatMoney, platformCurrency } from "@/shared/payments/money"
 import { Search, Download, ChevronDown, Eye, User, Star, ArrowUpDown, Settings, FileText, FileSpreadsheet, Loader2, Check, Columns, ExternalLink, Calendar, MapPin, CreditCard, Mail, Phone, Bike, FileCheck, Pencil, Save, Trash2, X, Package } from "lucide-react"
 import { adminAPI } from "@food/api"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@food/components/ui/dropdown-menu"
@@ -10,11 +11,7 @@ import { getCurrentLanguage } from "@/shared/i18n";
 const debugError = () => {}
 
 
-const formatCurrency = (amount) => {
-  const numericAmount = Number(amount)
-  if (!Number.isFinite(numericAmount)) return "\u20B90.00"
-  return `\u20B9${numericAmount.toLocaleString(getCurrentLanguage(), { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`
-}
+const formatCurrency = (n) => formatMoney(Number(n) || 0, platformCurrency())
 
 export default function DeliverymanList() {
   const [searchQuery, setSearchQuery] = useState("")

@@ -12,6 +12,7 @@ import * as legal from '../legal/legal.service.js';
 import * as va from '../vendor/vendorAmendment.service.js';
 import * as settlements from '../vendor/settlement.service.js';
 import { zoneIdsForCity, getControl } from '../platform/platformConfig.service.js';
+import { upload } from '../../../middleware/upload.js';
 
 /**
  * Admin endpoints for Amendment v2 Extra (mounted under /api/v1/food/admin/dmb).
@@ -84,6 +85,97 @@ router.delete('/holidays/:id', requirePermission('zoneCityManagement', 'delete')
     return out;
 }));
 
+// ─── Coupons (ACM-19): codes for subscription checkout — customers and offices ─────────────────────────────
+const coupons = () => import('../coupons/coupon.service.js');
+const couponFail = (fn) => send(async (req, res) => {
+    try {
+        return await fn(req, res);
+    } catch (err) {
+        if (err?.name === 'CouponError' || err?.code?.startsWith?.('COUPON')) err.statusCode = err.statusCode || 400;
+        throw err;
+    }
+});
+router.get('/coupons', requirePermission('promotionsManagement', 'view'), couponFail(async () => (await coupons()).listCouponsAdmin()));
+router.post('/coupons', requirePermission('promotionsManagement', 'create'), requireAdminRoles('MARKETING_MANAGER'), couponFail(async (req) => {
+    const coupon = await (await coupons()).createCoupon(req.body || {}, req.adminProfile._id);
+    await audit(req, 'coupon.create', 'DMBCoupon', String(coupon._id), null, coupon);
+    return { coupon };
+}));
+router.put('/coupons/:id', requirePermission('promotionsManagement', 'edit'), requireAdminRoles('MARKETING_MANAGER'), couponFail(async (req) => {
+    const coupon = await (await coupons()).updateCoupon(req.params.id, req.body || {}, req.adminProfile._id);
+    await audit(req, 'coupon.update', 'DMBCoupon', req.params.id, null, coupon);
+    return { coupon };
+}));
+router.delete('/coupons/:id', requirePermission('promotionsManagement', 'delete'), requireAdminRoles('MARKETING_MANAGER'), couponFail(async (req) => {
+    const out = await (await coupons()).deleteCoupon(req.params.id);
+    await audit(req, out.deleted ? 'coupon.delete' : 'coupon.deactivate', 'DMBCoupon', req.params.id, null, out);
+    return out;
+}));
+
+// ─── Reports (Transactions · Orders · Vendors · Tax / VAT · Feedback), JSON or CSV (?format=csv) ───────────────
+const REPORTS = { orders: 'ordersReport', transactions: 'transactionsReport', vendors: 'vendorsReport', tax: 'taxReport', feedback: 'feedbackReport' };
+router.get('/reports/dmb/:name', requirePermission('reports', 'view'), async (req, res) => {
+    try {
+        const fn = REPORTS[req.params.name];
+        if (!fn) return res.status(404).json({ success: false, message: 'Unknown report' });
+        const svc = await import('./reports.service.js');
+        const data = await svc[fn](req.query || {});
+        if (req.query.format === 'csv') {
+            res.setHeader('Content-Type', 'text/csv; charset=utf-8');
+            res.setHeader('Content-Disposition', `attachment; filename="${req.params.name}-${data.from}-to-${data.to}.csv"`);
+            return res.send(svc.toCsv(svc.CSV_COLUMNS[req.params.name], data.rows));
+        }
+        res.json({ success: true, ...data });
+    } catch (err) {
+        res.status(err.statusCode || 400).json({ success: false, message: err.message });
+    }
+});
+
+// ─── Banners: the customer app's home banners (shown only when at least one is live for the customer's city) ───
+const banners = () => import('../marketing/banner.service.js');
+const bannerImage = async (req) => {
+    if (!req.file) return null;
+    if (!/^image\/(jpeg|png|webp)$/.test(req.file.mimetype)) throw Object.assign(new Error('Upload a JPG, PNG or WebP image'), { statusCode: 400 });
+    const { uploadImageBufferDetailed } = await import('../../../services/upload.service.js');
+    const up = await uploadImageBufferDetailed(req.file.buffer, 'banners');
+    return { imageUrl: up.secure_url, imagePublicId: up.public_id || '' };
+};
+const dropImage = async (publicId) => {
+    if (!publicId) return;
+    const { deleteUploadedFile } = await import('../../../services/upload.service.js');
+    await deleteUploadedFile(publicId).catch(() => {});
+};
+router.get('/banners', requirePermission('promotionsManagement', 'view'), send(async () => ({ banners: await (await banners()).listBannersAdmin() })));
+router.post('/banners', requirePermission('promotionsManagement', 'create'), upload.single('image'), send(async (req) => {
+    const image = await bannerImage(req);
+    try {
+        const banner = await (await banners()).createBanner(req.body || {}, image || {}, req.adminProfile?._id || null);
+        await audit(req, 'banner.create', 'DMBBanner', String(banner._id), null, banner);
+        return { banner };
+    } catch (err) {
+        await dropImage(image?.imagePublicId);
+        throw err;
+    }
+}));
+router.put('/banners/:id', requirePermission('promotionsManagement', 'edit'), upload.single('image'), send(async (req) => {
+    const image = await bannerImage(req);
+    try {
+        const { banner, replacedPublicId } = await (await banners()).updateBanner(req.params.id, req.body || {}, image, req.adminProfile?._id || null);
+        await dropImage(replacedPublicId);
+        await audit(req, 'banner.update', 'DMBBanner', req.params.id, null, banner);
+        return { banner };
+    } catch (err) {
+        await dropImage(image?.imagePublicId);
+        throw err;
+    }
+}));
+router.delete('/banners/:id', requirePermission('promotionsManagement', 'delete'), send(async (req) => {
+    const out = await (await banners()).deleteBanner(req.params.id);
+    await dropImage(out.imagePublicId);
+    await audit(req, 'banner.delete', 'DMBBanner', req.params.id, null, null);
+    return { deleted: true };
+}));
+
 // ─── Fee Management: every customer charge, VAT and vendor commission on one page ─────────────────────────
 router.get('/fees', requirePermission('financialManagement', 'view'), send(async () => fees.feeOverview()));
 router.put('/fees', requirePermission('financialManagement', 'edit'), requireAdminRoles(), send(async (req) => {
@@ -96,6 +188,11 @@ router.put('/fees/cities/:cityId/vat', requirePermission('financialManagement', 
     const city = await fees.setCityVat(req.params.cityId, req.body || {});
     await audit(req, 'fees.city_vat', 'AdminCity', req.params.cityId, null, city.vat);
     return { city };
+}));
+router.put('/fees/cities/:cityId/charges', requirePermission('financialManagement', 'edit'), requireAdminRoles(), send(async (req) => {
+    const fees_ = await fees.setCityFees(req.params.cityId, req.body || {}, req.adminProfile._id);
+    await audit(req, 'fees.city_charges', 'AdminCity', req.params.cityId, null, fees_);
+    return { fees: fees_ };
 }));
 router.put('/fees/zones/:zoneId', requirePermission('financialManagement', 'edit'), requireAdminRoles(), send(async (req) => {
     const fee = await fees.setZoneDeliveryFee(req.params.zoneId, req.body?.fee, req.adminProfile._id);
@@ -512,6 +609,28 @@ router.get('/assignments/cell', requirePermission('driverManagement', 'view'), s
     const { cellDetail } = await import('../delivery/cellPlanner.service.js');
     await assertZoneInScope(req, req.query.zoneId);
     return { cell: await cellDetail({ zoneId: req.query.zoneId, date: req.query.date, slotKey: req.query.slotKey }) };
+}));
+
+/** Pickups that are ready but have no driver (no accepted driver for the cell, or the slot already started). */
+router.get('/assignments/stuck-pickups', requirePermission('driverManagement', 'view'), send(async (req) => {
+    const { listStuckPickups } = await import('../delivery/cellPlanner.service.js');
+    const { mine } = await assignmentScope(req);
+    const zoneIds = mine ? (await Promise.all(mine.map((c) => zoneIdsForCity(c)))).flat().map(String) : null;
+    return { pickups: await listStuckPickups({ date: req.query.date, zoneIds }) };
+}));
+
+/** Hands a stuck pickup straight to a driver — the rescue when no driver can be added to the cell any more. */
+router.post('/assignments/stuck-pickups/assign', requirePermission('driverManagement', 'edit'), send(async (req) => {
+    const { listStuckPickups, assignStuckPickup } = await import('../delivery/cellPlanner.service.js');
+    const { mine } = await assignmentScope(req);
+    if (mine) {
+        const zoneIds = (await Promise.all(mine.map((c) => zoneIdsForCity(c)))).flat().map(String);
+        const visible = await listStuckPickups({ date: req.body?.date, zoneIds });
+        if (!visible.some((p) => p.batchId === req.body?.batchId)) throw Object.assign(new Error('That pickup is outside your cities'), { statusCode: 403 });
+    }
+    const result = await assignStuckPickup({ batchId: req.body?.batchId, driverId: req.body?.driverId });
+    await audit(req, 'pickup_assigned_by_admin', 'CollectionBatch', req.body?.batchId, null, { driverId: req.body?.driverId });
+    return result;
 }));
 
 /** Moves one delivery (meal order or pantry bag) to another driver who accepted the same zone and slot. */

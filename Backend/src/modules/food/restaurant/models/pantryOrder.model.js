@@ -58,6 +58,8 @@ const pantryOrderSchema = new mongoose.Schema(
             state: { type: String, required: true },
             pincode: { type: String },
             label: { type: String },
+            /** Flat, floor, door code: what the driver reads at the door (older orders have it inside street). */
+            additionalDetails: { type: String, default: '' },
             location: {
                 type: { type: String, enum: ['Point'], default: 'Point' },
                 coordinates: { type: [Number], required: true }
@@ -71,7 +73,15 @@ const pantryOrderSchema = new mongoose.Schema(
             platformFee: { type: Number, default: 0 },
             /** Flat, once per slot: bags that come from another sub-zone of the city through its hub. */
             crossZoneSurcharge: { type: Number, default: 0 },
-            total: { type: Number, required: true }
+            /** VAT on this order's delivery fee (and cross-zone surcharge) at the city's delivery rate. */
+            deliveryVatPercent: { type: Number, default: 0 },
+            deliveryVatAmount: { type: Number, default: 0 },
+            /** Coupon (ACM-19): taken off itemsTotal before VAT; this order's share of the cart's discount. */
+            couponCode: { type: String, default: '' },
+            couponDiscount: { type: Number, default: 0 },
+            total: { type: Number, required: true },
+            /** The currency every amount above is in: the shop's city currency, stored when the order is created. */
+            currency: { type: String, default: null, uppercase: true, trim: true }
         },
         /** The customer's sub-zone (where the bags are delivered). Older orders have none: the shop's zone applies. */
         zoneId: { type: mongoose.Schema.Types.ObjectId, ref: 'FoodZone', default: null, index: true },

@@ -2,7 +2,8 @@ import { useState } from "react";
 import { Link } from "react-router-dom";
 import { IMAGES } from "../types";
 import { MapPin, ShoppingBag, Check, ArrowLeft, CheckCircle, Leaf, UtensilsCrossed, Navigation } from 'lucide-react';
-import { Trans, useTranslation } from "react-i18next";
+import { useTranslation } from "react-i18next";
+import useMoney from "../../../shared/payments/money";
 import { dmbExtraCustomerAPI } from "@food/api";
 import { AddressForm } from "./amendment/addresses";
 
@@ -106,10 +107,10 @@ export function GoalsScreen({ onBack, onNext }) {
       {/* Progress Indicator */}
       <div className="mt-2 flex flex-col gap-1">
         <div className="h-1.5 w-full bg-surface-container rounded-full overflow-hidden">
-          <div className="h-full bg-primary-container w-[60%] transition-all duration-500 ease-out"></div>
+          <div className="h-full bg-primary-container w-[80%] transition-all duration-500 ease-out"></div>
         </div>
         <p className="text-[12px] font-bold text-on-surface-variant uppercase tracking-widest mt-1">
-          {t("Step 3 of 5")}
+          {t("Step 4 of 5")}
         </p>
       </div>
 
@@ -163,6 +164,7 @@ export function DietPrefsScreen({ onBack, onNext, initialPrefs }) {
   const [dietType, setDietType] = useState(initialPrefs.dietType);
   const [allergies, setAllergies] = useState(initialPrefs.allergies);
   const [budget, setBudget] = useState(initialPrefs.weeklyBudget);
+  const { money } = useMoney(); // the customer's city currency
   const dietOptions = [
     "No preference",
     "Vegan",
@@ -198,8 +200,9 @@ export function DietPrefsScreen({ onBack, onNext, initialPrefs }) {
       </button>
       <div className="flex-1 px-4">
         <div className="h-1.5 w-full bg-surface-container rounded-full overflow-hidden">
-          <div className="h-full bg-primary-container w-[80%] rounded-full transition-all duration-500"></div>
+          <div className="h-full bg-primary-container w-full rounded-full transition-all duration-500"></div>
         </div>
+        <p className="text-[11px] font-bold text-on-surface-variant uppercase tracking-widest mt-1 text-center">{t("Step 5 of 5")}</p>
       </div>
       <div className="w-10"></div>
     </header>
@@ -243,13 +246,13 @@ export function DietPrefsScreen({ onBack, onNext, initialPrefs }) {
         <div className="flex justify-between items-center mb-4">
           <h2 className="text-[12px] font-bold uppercase tracking-wider text-[#6e7a74]">{t("Weekly budget")}</h2>
           <div className="bg-[#82d6bb]/30 px-3 py-1 rounded-lg text-[#002018] font-bold text-[14px]">
-            <Trans t={t} i18nKey={"<0>{{budget}}</0> PLN"} defaults={"<0>{{budget}}</0> PLN"} values={{ budget }} components={[<span />]} />
+            <span>{money(budget, { compact: true })}</span>
           </div>
         </div>
         <input className="w-full h-1.5 bg-[#e4e2e1] rounded-lg appearance-none cursor-pointer accent-primary-container" type="range" min="100" max="1000" step="50" value={budget} onChange={(e) => setBudget(Number(e.target.value))} />
         <div className="flex justify-between mt-2 text-[12px] text-[#6e7a74]">
-          <span>{t("100 PLN")}</span>
-          <span>{t("1000 PLN")}</span>
+          <span>{money(100, { compact: true })}</span>
+          <span>{money(1000, { compact: true })}</span>
         </div>
       </section>
 

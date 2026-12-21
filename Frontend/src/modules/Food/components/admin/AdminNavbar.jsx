@@ -44,7 +44,10 @@ import quickSpicyLogo from "@food/assets/quicky-spicy-logo.png";
 import { adminAPI } from "@food/api";
 import { clearModuleAuth } from "@food/utils/auth";
 import { getCachedSettings, loadBusinessSettings } from "@food/utils/businessSettings";
-import useAdminNotifications from "@food/hooks/useAdminNotifications";
+import useAdminNotifications, { dispatchAdminNotificationsUpdated } from "@food/hooks/useAdminNotifications";
+import io from "socket.io-client";
+import { toast } from "sonner";
+import { BACKEND_ORIGIN } from "@/services/api/axios";
 const debugLog = (...args) => { }
 const debugWarn = (...args) => { }
 const debugError = (...args) => { }
@@ -62,6 +65,27 @@ export default function AdminNavbar({ onMenuClick }) {
   const [businessSettings, setBusinessSettings] = useState(() => getCachedSettings() || null);
   const searchInputRef = useRef(null);
   const { items: adminNotifications } = useAdminNotifications();
+
+  // Live admin events (room "admin"): a new driver or vendor registration shows a toast and refreshes the bell + sidebar counts
+  // straight away, even when browser push is blocked.
+  useEffect(() => {
+    const token = localStorage.getItem("admin_accessToken");
+    if (!token) return undefined;
+    const socket = io(BACKEND_ORIGIN, { transports: ["websocket", "polling"], auth: { token } });
+    socket.on("new_delivery_partner", (partner) => {
+      dispatchAdminNotificationsUpdated();
+      toast.info(`New delivery partner registration: ${partner?.name || "a driver"} is waiting for approval`, {
+        action: { label: "Review", onClick: () => navigate("/admin/food/delivery-partners/join-request") },
+      });
+    });
+    socket.on("new_vendor_registration", (vendor) => {
+      dispatchAdminNotificationsUpdated();
+      toast.info(`New vendor registration: ${vendor?.restaurantName || "a vendor"} is waiting for approval`, {
+        action: { label: "Review", onClick: () => navigate("/admin/food/vendor-request") },
+      });
+    });
+    return () => socket.disconnect();
+  }, [navigate]);
 
   // Load business settings
   useEffect(() => {
@@ -296,8 +320,8 @@ export default function AdminNavbar({ onMenuClick }) {
                   <img src={quickSpicyLogo} alt={businessSettings?.companyName || "Company"} className="w-10 h-10 object-contain" loading="lazy" />
                 )}
               </div>
-              <span className="text-red-600 font-extrabold text-xl ml-1 tracking-tight">
-                {businessSettings?.companyName || "Rogas"}
+              <span className="font-extrabold text-xl ml-1 tracking-tight" style={{ color: "#1F7A63" }}>
+                {businessSettings?.companyName || "DailyMealBox"}
               </span>
             </div>
           </div>

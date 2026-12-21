@@ -4,6 +4,7 @@ import { ArrowLeft, Loader2 } from "lucide-react"
 import { publicAPI } from "@food/api"
 import useDeliveryBackNavigation from "../hooks/useDeliveryBackNavigation"
 import { useTranslation } from "react-i18next";
+import { fetchLegalDocument } from "../../../shared/legal/legalDocument"
 
 export default function TermsAndConditionsV2() {
   const { t } = useTranslation("driver");
@@ -15,6 +16,12 @@ export default function TermsAndConditionsV2() {
   useEffect(() => {
     const fetchTerms = async () => {
       try {
+        // The published Terms of Service (the versioned text drivers accept); older page text until it exists.
+        const doc = await fetchLegalDocument("terms")
+        if (doc) {
+          setContent(doc.html)
+          return
+        }
         let response = await publicAPI.getTerms("terms_delivery")
         
         // Fallback to general terms if specific delivery terms are not set

@@ -9,6 +9,7 @@ import { getIO } from '../../../config/socket.js';
 import { assertValidSlotKeys } from '../deliverySlot/deliverySlot.service.js';
 import { msg } from '../../i18n/i18n.service.js';
 import { queueEmail } from '../../email/email.service.js';
+import { platformCurrencySync } from '../../payments/payments.settings.js';
 
 /**
  * Never lets an email problem break a subscription action. Each `queueEmail({...})` below is written out at its
@@ -159,7 +160,7 @@ export const createSubscription = async ({
         applyFoodVatOnMenu: pricing?.applyFoodVatOnMenu === true || pricing?.applyFoodVatOnMenu === 'true',
         totalPerWeek: pricing?.totalPerWeek || 0,
         totalPrice: pricing?.totalPrice || 0,
-        currency: pricing?.currency || 'PLN'
+        currency: pricing?.currency || platformCurrencySync()
     };
 
     // Calculate endDate from the resolved startDate
@@ -358,7 +359,18 @@ export const pauseSubscription = async ({ subscriptionId, userId, pauseDays, rea
 
     const { localToday, addDays } = await import('../../../utils/platformTime.js');
     const today = localToday();
-    const tomorrow = addDays(today, 1);
+    // The pause starts tomorrow — or later, when the maker's vendor-type cutoff already locked the next days (catering
+    // locks 2 days ahead): those deliveries are being prepared and still go out.
+    const { earliestOpenDate } = await import('../platform/vendorTypeRules.js');
+    let tomorrow = addDays(today, 1);
+    for (const vid of [sub.vendorId, ...((sub.rotation || []).map((r) => r.vendorId))].filter(Boolean)) {
+        const open = await earliestOpenDate(vid);
+        if (open > tomorrow) tomorrow = open;
+    }
+    if (tomorrow > addDays(today, 1)) {
+        const { generateLockedAhead } = await import('./orderGeneration.js');
+        await generateLockedAhead(new Date(), { subscriptionId: sub._id });
+    }
     const pauseUntil = addDays(tomorrow, days);
 
     if (sub.endDate) {

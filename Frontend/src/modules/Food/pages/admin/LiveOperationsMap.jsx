@@ -1,4 +1,5 @@
 import { useState, useEffect, useCallback, useRef } from "react";
+import { formatCurrency } from "@food/utils/currency";
 import { MapPin, Truck, Clock, CheckCircle, AlertCircle, RefreshCw, Users, Package, Filter, Route, Sun, Moon } from "lucide-react";
 import { adminClient } from "@food/api/axios";
 import { getGoogleMapsApiKey } from "@food/utils/googleMapsApiKey";
@@ -153,7 +154,7 @@ export default function LiveOperationsMap() {
           const loader = new Loader({
             apiKey: apiKey,
             version: "weekly",
-            libraries: ["places", "drawing", "geometry"],
+            libraries: ["places", "geometry"],
           });
           const google = await loader.load();
           initializeMap(google);
@@ -758,7 +759,7 @@ export default function LiveOperationsMap() {
                     <div className="mt-2.5 pt-2.5 border-t border-gray-100 text-xs text-gray-600 space-y-1.5 font-medium animate-fadeIn">
                       <p className="flex items-center gap-1.5">📞 <span className="text-[#2B2B2B] font-semibold">{d.phone || "-"}</span></p>
                       <p className="flex items-center gap-1.5">⭐ Rating: <span className="text-[#2B2B2B] font-semibold">{d.rating?.toFixed(1) || "N/A"}</span></p>
-                      <p className="flex items-center gap-1.5">💰 Total earning: <span className="text-[#2B2B2B] font-semibold">PLN {(d.earningsToday || 0).toFixed(2)}</span></p>
+                      <p className="flex items-center gap-1.5">💰 Total earning: <span className="text-[#2B2B2B] font-semibold">{formatCurrency(d.earningsToday || 0, d.currency)}</span></p>
                       <p className="flex items-center gap-1.5">📦 Status: <span className="font-semibold" style={{ color: driverStatusColor(d) }}>{d.availabilityStatus || "offline"}</span></p>
                       <p className="flex items-center gap-1.5">Total delivered: <span className="text-[#2B2B2B] font-semibold">{d.deliveredOrdersCount ?? d.deliveriesToday ?? 0}</span></p>
                       <p className="flex items-center gap-1.5">Assigned deliveries: <span className="text-[#2B2B2B] font-semibold">{(d.assignedDeliveries || []).length}</span></p>
@@ -787,7 +788,7 @@ export default function LiveOperationsMap() {
               </p>
               {snapshot.pendingPickups.slice(0, 3).map((o) => (
                 <div key={o._id} className="text-xs text-gray-500 py-1 border-b border-gray-100/50 last:border-0">
-                  <span className="text-[#2B2B2B] font-semibold">{o.restaurantId?.restaurantName || "Restaurant"}</span>
+                  <span className="text-[#2B2B2B] font-semibold">{o.restaurantId?.restaurantName || "Vendor"}</span>
                   <span className="ml-2 text-orange-600 font-medium">({o.orderStatus})</span>
                 </div>
               ))}

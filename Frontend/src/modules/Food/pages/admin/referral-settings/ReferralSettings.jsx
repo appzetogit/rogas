@@ -116,7 +116,7 @@ export default function ReferralSettings() {
             <Button
               onClick={handleSave}
               disabled={saving || loading}
-              className="bg-orange-600 hover:bg-orange-700 text-white flex items-center gap-2"
+              className="bg-[#1F7A63] hover:bg-[#186350] text-white flex items-center gap-2"
             >
               {saving ? (
                 <>

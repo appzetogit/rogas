@@ -1,6 +1,8 @@
 import { useState, useMemo, useEffect } from "react"
+import { formatCurrency } from "@food/utils/currency"
+import { platformCurrency } from "@/shared/payments/money"
 import { useSearchParams } from "react-router-dom"
-import { Search, Download, ChevronDown, Eye, FileDown, FileSpreadsheet, FileText, X, Mail, Phone, MapPin, Package, IndianRupee, Calendar as CalendarIcon, User, CheckCircle, XCircle, Wallet } from "lucide-react"
+import { Search, Download, ChevronDown, Eye, FileDown, FileSpreadsheet, FileText, X, Mail, Phone, MapPin, Package, Banknote, Calendar as CalendarIcon, User, CheckCircle, XCircle, Wallet } from "lucide-react"
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuLabel, DropdownMenuSeparator, DropdownMenuTrigger } from "@food/components/ui/dropdown-menu"
 import { exportCustomersToCSV, exportCustomersToExcel, exportCustomersToPDF } from "@food/components/admin/customers/customersExportUtils"
 import { adminAPI } from "@food/api"
@@ -45,7 +47,8 @@ export default function Customers() {
       const query = searchQuery.toLowerCase().trim()
       result = result.filter(customer =>
         customer.name?.toLowerCase().includes(query) ||
-        (customer.email || "NA").toLowerCase().includes(query) ||
+        (customer.email || "").toLowerCase().includes(query) ||
+        (customer.phone || "").includes(query) ||
         customer.phone?.includes(query)
       )
     }
@@ -282,19 +285,19 @@ export default function Customers() {
   }
 
   const getInitials = (name) => {
-    if (!name) return "NA"
+    if (!name) return "?"
     return name
       .trim()
       .split(/\s+/)
       .filter(Boolean)
       .slice(0, 2)
       .map((part) => part[0]?.toUpperCase() || "")
-      .join("") || "NA"
+      .join("") || "?"
   }
 
   return (
     <div className="p-4 lg:p-6 bg-slate-50 min-h-screen">
-      <div className="max-w-7xl mx-auto">
+      <div className="w-full">
         {/* Filters Section */}
         <div className="bg-white rounded-xl shadow-sm border border-slate-200 p-6 mb-6">
           <div className="grid grid-cols-1 md:grid-cols-5 gap-4">
@@ -458,15 +461,15 @@ export default function Customers() {
             <table className="w-full min-w-[980px]">
               <thead className="bg-slate-50 border-b border-slate-200">
                 <tr>
-                  <th className="px-6 py-4 text-left text-[10px] font-bold text-slate-700 uppercase tracking-wider">Sl</th>
-                  <th className="px-6 py-4 text-left text-[10px] font-bold text-slate-700 uppercase tracking-wider">Name</th>
-                  <th className="px-6 py-4 text-left text-[10px] font-bold text-slate-700 uppercase tracking-wider">Contact Information</th>
-                  <th className="px-6 py-4 text-left text-[10px] font-bold text-slate-700 uppercase tracking-wider">Total Order</th>
-                  <th className="px-6 py-4 text-left text-[10px] font-bold text-slate-700 uppercase tracking-wider">Customer Plan</th>
-                  <th className="px-6 py-4 text-left text-[10px] font-bold text-slate-700 uppercase tracking-wider">Pantry Plan</th>
-                  <th className="px-6 py-4 text-left text-[10px] font-bold text-slate-700 uppercase tracking-wider">Joining Date</th>
-                  <th className="px-6 py-4 text-left text-[10px] font-bold text-slate-700 uppercase tracking-wider">Active/Inactive</th>
-                  <th className="px-6 py-4 text-center text-[10px] font-bold text-slate-700 uppercase tracking-wider">Actions</th>
+                  <th className="px-4 py-3 text-left text-[10px] font-bold text-slate-700 uppercase tracking-wider">Sl</th>
+                  <th className="px-4 py-3 text-left text-[10px] font-bold text-slate-700 uppercase tracking-wider">Name</th>
+                  <th className="px-4 py-3 text-left text-[10px] font-bold text-slate-700 uppercase tracking-wider">Contact Information</th>
+                  <th className="px-4 py-3 text-left text-[10px] font-bold text-slate-700 uppercase tracking-wider">Total Order</th>
+                  <th className="px-4 py-3 text-left text-[10px] font-bold text-slate-700 uppercase tracking-wider">Customer Plan</th>
+                  <th className="px-4 py-3 text-left text-[10px] font-bold text-slate-700 uppercase tracking-wider">Pantry Plan</th>
+                  <th className="px-4 py-3 text-left text-[10px] font-bold text-slate-700 uppercase tracking-wider">Joining Date</th>
+                  <th className="px-4 py-3 text-left text-[10px] font-bold text-slate-700 uppercase tracking-wider">Active/Inactive</th>
+                  <th className="px-4 py-3 text-center text-[10px] font-bold text-slate-700 uppercase tracking-wider">Actions</th>
                 </tr>
               </thead>
               <tbody className="bg-white divide-y divide-slate-100">
@@ -485,10 +488,10 @@ export default function Customers() {
                 ) : (
                   filteredCustomers.map((customer, index) => (
                     <tr key={customer.id || customer.sl} className="hover:bg-slate-50 transition-colors">
-                      <td className="px-6 py-4 whitespace-nowrap">
+                      <td className="px-4 py-3 whitespace-nowrap">
                         <span className="text-sm font-medium text-slate-700">{index + 1}</span>
                       </td>
-                      <td className="px-6 py-4">
+                      <td className="px-4 py-3">
                         <div className="flex items-center gap-3">
                           <div 
                             className="w-10 h-10 rounded-full bg-slate-200 text-slate-700 flex items-center justify-center shrink-0 overflow-hidden cursor-pointer hover:opacity-80 transition-all border border-slate-100"
@@ -508,28 +511,28 @@ export default function Customers() {
                             )}
                           </div>
                           <span 
-                            className="text-sm font-medium text-slate-900 cursor-pointer hover:text-blue-600 transition-colors"
+                            className="text-sm font-medium text-slate-900 cursor-pointer hover:text-[#1F7A63] transition-colors"
                             onClick={() => handleViewDetails(customer._id || customer.id || customer.sl)}
                           >
-                            {customer.name}
+                            {customer.name || <span className="italic text-slate-400">No name yet</span>}
                           </span>
                         </div>
                       </td>
-                      <td className="px-6 py-4">
+                      <td className="px-4 py-3">
                         <div className="flex flex-col">
-                          <span className="text-sm text-slate-700">{customer.email || "NA"}</span>
-                          <span className="text-xs text-slate-500">{customer.phone}</span>
+                          <span className="text-sm text-slate-700 break-all">{customer.email || "—"}</span>
+                          <span className="text-xs text-slate-500 whitespace-nowrap">{[customer.countryCode, customer.phone].filter(Boolean).join(" ")}</span>
                         </div>
                       </td>
-                      <td className="px-6 py-4 whitespace-nowrap">
+                      <td className="px-4 py-3 whitespace-nowrap">
                         <span className="text-sm text-slate-700">{customer.totalOrder || 0}</span>
                       </td>
-                      <td className="px-6 py-4 whitespace-nowrap">
+                      <td className="px-4 py-3 whitespace-nowrap">
                         <span className="inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium bg-slate-100 text-slate-800 border border-slate-200">
                           {customer.customerPlan || "No Active Plan"}
                         </span>
                       </td>
-                      <td className="px-6 py-4 whitespace-nowrap">
+                      <td className="px-4 py-3 whitespace-nowrap">
                         <span className={`inline-flex items-center px-2.5 py-0.5 rounded-full text-xs font-medium border ${
                           customer.pantryPlan === 'Active' 
                             ? 'bg-emerald-50 text-emerald-700 border-emerald-200' 
@@ -538,14 +541,14 @@ export default function Customers() {
                           {customer.pantryPlan || "No Active Plan"}
                         </span>
                       </td>
-                      <td className="px-6 py-4 whitespace-nowrap">
+                      <td className="px-4 py-3 whitespace-nowrap">
                         <span className="text-sm text-slate-700">{formatDateTime(customer.joiningDate)}</span>
                       </td>
-                      <td className="px-6 py-4 whitespace-nowrap text-center">
+                      <td className="px-4 py-3 whitespace-nowrap text-center">
                         <Can module="customerManagement" action="edit">
                           <button
                             onClick={() => handleToggleStatus(customer.id || customer.sl)}
-                            className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-2 ${customer.status ? "bg-blue-600" : "bg-slate-300"
+                            className={`relative inline-flex h-6 w-11 items-center rounded-full transition-colors focus:outline-none focus:ring-2 focus:ring-blue-500 focus:ring-offset-2 ${customer.status ? "bg-[#1F7A63]" : "bg-slate-300"
                               }`}
                           >
                             <span
@@ -555,7 +558,7 @@ export default function Customers() {
                           </button>
                         </Can>
                       </td>
-                      <td className="px-6 py-4 whitespace-nowrap text-center">
+                      <td className="px-4 py-3 whitespace-nowrap text-center">
                         <div className="flex justify-center gap-2">
                           <Can module="customerManagement" action="edit">
                             <button
@@ -612,7 +615,7 @@ export default function Customers() {
                   </div>
                   <div className="flex-1 min-w-0">
                     <div className="flex flex-wrap items-center gap-2 mb-2">
-                      <h3 className="text-lg font-bold text-slate-900">{userDetails.name}</h3>
+                      <h3 className="text-lg font-bold text-slate-900">{userDetails.name || "No name yet"}</h3>
                       {userDetails.isActive ? (
                         <span className="px-2 py-1 rounded-full text-xs font-semibold bg-green-100 text-green-700 flex items-center gap-1">
                           <CheckCircle className="w-3 h-3" />
@@ -628,7 +631,7 @@ export default function Customers() {
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-3 mt-3">
                       <div className="flex items-center gap-2 text-sm text-slate-600 min-w-0">
                         <Mail className="w-4 h-4" />
-                        <span className="truncate">{userDetails.email || "NA"}</span>
+                        <span className="truncate">{userDetails.email || "—"}</span>
                       </div>
                       <div className="flex items-center gap-2 text-sm text-slate-600 min-w-0">
                         <Phone className="w-4 h-4" />
@@ -657,11 +660,11 @@ export default function Customers() {
                 </div>
                 <div className="bg-green-50 rounded-lg p-3">
                   <div className="flex items-center gap-2 mb-1">
-                    <IndianRupee className="w-4 h-4 text-green-600" />
+                    <Banknote className="w-4 h-4 text-green-600" />
                     <span className="text-xs font-semibold text-slate-700">Total Spent</span>
                   </div>
                   <p className="text-xl font-bold text-green-600">
-                    {"\u20B9"}{(userDetails.totalOrderAmount || 0).toLocaleString(getCurrentLanguage(), { minimumFractionDigits: 2, maximumFractionDigits: 2 })}
+                    {formatCurrency(userDetails.totalOrderAmount || 0)}
                   </p>
                 </div>
                 <div className="bg-purple-50 rounded-lg p-3">
@@ -738,12 +741,12 @@ export default function Customers() {
                             <p className="text-xs font-medium text-slate-800">{formatDateTime(plan.startDate)}</p>
                           </div>
                           <div>
-                            <p className="text-[10px] font-semibold text-slate-500 uppercase">Valid Till</p>
-                            <p className="text-xs font-medium text-slate-800">{plan.endDate ? formatDateTime(plan.endDate) : 'N/A'}</p>
+                            <p className="text-[10px] font-semibold text-slate-500 uppercase">Last Delivery</p>
+                            <p className="text-xs font-medium text-slate-800">{plan.lastDeliveryDate ? formatDateTime(`${plan.lastDeliveryDate}T12:00:00Z`) : 'N/A'}</p>
                           </div>
                           <div>
                             <p className="text-[10px] font-semibold text-slate-500 uppercase">Plan Amount</p>
-                            <p className="text-xs font-bold text-slate-800">{"\u20B9"}{(plan.amount || 0).toLocaleString(getCurrentLanguage())}</p>
+                            <p className="text-xs font-bold text-slate-800">{formatCurrency(plan.amount || 0, plan.currency)}</p>
                           </div>
                         </div>
 
@@ -756,10 +759,10 @@ export default function Customers() {
                             <p className="text-[10px] font-semibold text-slate-500 uppercase">Payment</p>
                             <p className="text-xs font-medium text-slate-800 capitalize">{plan.paymentMethod || 'N/A'}</p>
                           </div>
-                          {plan.status === 'active' && plan.remainingDays !== null && (
+                          {['active', 'paused'].includes(plan.status) && plan.remainingDays !== null && (
                             <div>
                               <p className="text-[10px] font-semibold text-slate-500 uppercase">Remaining</p>
-                              <p className="text-xs font-bold text-blue-600">{plan.remainingDays} Days Left</p>
+                              <p className="text-xs font-bold text-blue-600">{plan.deliveriesLeft ?? plan.remainingDays} of {plan.totalDeliveries ?? "-"} deliveries left</p>
                             </div>
                           )}
                         </div>
@@ -788,7 +791,7 @@ export default function Customers() {
                           <p className="text-xs text-slate-600">{order.restaurantName}</p>
                         </div>
                         <div className="text-right">
-                          <p className="text-sm font-semibold text-slate-900">{"\u20B9"}{(order.total || 0).toLocaleString(getCurrentLanguage(), { minimumFractionDigits: 2, maximumFractionDigits: 2 })}</p>
+                          <p className="text-sm font-semibold text-slate-900">{formatCurrency(order.total || 0, order.currency)}</p>
                           <p className="text-xs text-slate-600 capitalize">{order.status}</p>
                         </div>
                       </div>
@@ -840,7 +843,7 @@ export default function Customers() {
           <div className="space-y-5 px-6 py-6">
             <div>
               <label className="block text-sm font-semibold text-slate-700 mb-2">
-                Amount ({"\u20B9"})
+                Amount ({platformCurrency()})
               </label>
               <input
                 type="number"

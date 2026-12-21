@@ -43,7 +43,6 @@ import {
   Database,
   Zap,
   Phone,
-  IndianRupee,
   PiggyBank,
   Lock,
   Code,
@@ -97,7 +96,6 @@ const iconMap = {
   Database,
   Zap,
   Phone,
-  IndianRupee,
   PiggyBank,
   Lock,
   Code,
@@ -120,25 +118,22 @@ const labelToModuleMap = {
   // Top-level links
   "DASHBOARD": "dashboard",
   "LIVE OPERATIONS MAP": "dashboard",
-  // Sections
-  "VENDOR MANAGEMENT": "vendorManagement",
-  "DRIVER MANAGEMENT": "driverManagement",
-  "CUSTOMER MANAGEMENT": "customerManagement",
-  "KITCHEN PARTNERS": "kitchenPartners",
-  "ROLES & EMPLOYEES": "rolesEmployees",
-  "COMPLAINTS & REFUNDS": "complaintsRefunds",
-  "ORDER MANAGEMENT": "orderManagement",
-  "FOOD MANAGEMENT": "foodManagement",
-  "FLEET MANAGEMENT": "fleetManagement",
-  "ZONE & CITY MANAGEMENT": "zoneCityManagement",
-  "PROMOTIONS MANAGEMENT": "promotionsManagement",
-  "FINANCIAL MANAGEMENT": "financialManagement",
+  // Sections (each maps to the permission module its pages' API calls require)
+  "OVERVIEW": "dashboard",
+  "ORDERS": "orderManagement",
+  "VENDORS": "vendorManagement",
+  "PANTRY CATALOG": "foodManagement",
+  "DELIVERYMAN": "driverManagement",
+  "DRIVER MONEY": "driverManagement",
+  "CUSTOMERS": "customerManagement",
+  "OFFICE (B2B)": "customerManagement",
+  "SUPPORT": "complaintsRefunds",
+  "MONEY": "financialManagement",
   "REPORTS": "reports",
-  "FEATURE FLAGS": "featureFlags",
-  "OTA & CONTENT": "otaContent",
-  "SYSTEM SETTINGS": "systemSettings",
-  "SERVICE MANAGEMENT": "serviceManagement",
-  "PLATFORM CONTROLS": "featureFlags",
+  "ZONES & DELIVERY": "zoneCityManagement",
+  "MARKETING": "promotionsManagement",
+  "CONTENT": "otaContent",
+  "SYSTEM": "systemSettings",
 };
 
 function filterMenuByRole(menu, user) {
@@ -208,7 +203,12 @@ export default function AdminSidebar({ isOpen = false, onClose, onCollapseChange
     }
     fetchBadges()
     const timer = setInterval(fetchBadges, 60000)
-    return () => clearInterval(timer)
+    // A push or socket event (e.g. a new driver registered) refreshes the red counts at once instead of within a minute.
+    window.addEventListener("adminNotificationsUpdated", fetchBadges)
+    return () => {
+      clearInterval(timer)
+      window.removeEventListener("adminNotificationsUpdated", fetchBadges)
+    }
   }, [])
 
   const getBadgeCount = (label = "", path = "") => {

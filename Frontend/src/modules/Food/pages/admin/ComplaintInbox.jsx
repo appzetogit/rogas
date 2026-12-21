@@ -19,7 +19,7 @@ const CATEGORY_LABELS = {
   driver_behaviour: "Driver Behaviour",
   // Vendor categories
   orders: "Orders", payments: "Payments", menu: "Menu",
-  restaurant: "Restaurant Profile", technical: "Technical Issue",
+  restaurant: "Vendor Profile", technical: "Technical Issue",
   other: "Other",
 };
 

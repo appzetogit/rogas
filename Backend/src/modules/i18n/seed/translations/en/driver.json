@@ -1,10 +1,14 @@
 {
  "{{count}} items - one doorbell, one PIN_one": "{{count}} item - one doorbell, one PIN",
  "{{count}} items - one doorbell, one PIN_other": "{{count}} items - one doorbell, one PIN",
+ "{{count}} slot assignments waiting for your answer_one": "{{count}} slot assignment waiting for your answer",
+ "{{count}} slot assignments waiting for your answer_other": "{{count}} slot assignments waiting for your answer",
  "📦 {{count}} meal box to collect_one": "📦 {{count}} meal box to collect",
  "📦 {{count}} meal box to collect_other": "📦 {{count}} meal boxes to collect",
  "Deliver {{count}} more order to earn {{targetAmount}} extra_one": "Deliver {{count}} more order to earn {{targetAmount}} extra",
  "Deliver {{count}} more order to earn {{targetAmount}} extra_other": "Deliver {{count}} more orders to earn {{targetAmount}} extra",
  "Deliver {{count}} more order to earn {{targetAmount}} extra._one": "Deliver {{count}} more order to earn {{targetAmount}} extra.",
- "Deliver {{count}} more order to earn {{targetAmount}} extra._other": "Deliver {{count}} more orders to earn {{targetAmount}} extra."
+ "Deliver {{count}} more order to earn {{targetAmount}} extra._other": "Deliver {{count}} more orders to earn {{targetAmount}} extra.",
+ "ETA {{count}} min_one": "ETA {{count}} min",
+ "ETA {{count}} min_other": "ETA {{count}} min"
 }

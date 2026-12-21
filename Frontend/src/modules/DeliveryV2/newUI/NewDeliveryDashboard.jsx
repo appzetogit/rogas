@@ -28,6 +28,10 @@ import { fetchDeliverySlots, getCachedSlots } from "../../../shared/hooks/useDel
 import { useTranslation } from "react-i18next";
 import LegalAcceptanceGate from "../../../shared/components/LegalAcceptanceGate";
 import ShiftAssignmentPrompt from "../components/ShiftAssignmentPrompt";
+import { platformDateStr } from "../../../shared/platform/platformTime";
+
+/** Order statuses that mean the driver already has the food (the next step is the drop). */
+const COLLECTED = ["picked_up", "out_for_delivery"];
 
 const dropBeforeFor = (slotKey) => {
   const def = getCachedSlots().find((x) => x.key === slotKey);
@@ -106,10 +110,11 @@ function NewDeliveryDashboard({ children }) {
       }
     } catch { /* ignore */ }
   }, [currentScreen]);
-  // The route is accepted once per day on this device; it must survive a reload (coming back from the maps app reloads the page).
-  const acceptedKey = `dmb_route_accepted_${new Date().toISOString().slice(0, 10)}`;
-  const [isRouteAccepted, setIsRouteAccepted] = useState(() => {
-    try { return sessionStorage.getItem(acceptedKey) === "1"; } catch { return false; }
+  // The route is accepted once per delivery day on this device. It must survive a reload AND a restart of the app (coming
+  // back from the maps app, the phone killing the app), so it is kept in localStorage for the platform's day.
+  const acceptedKey = `dmb_route_accepted_${platformDateStr(0)}`;
+  const [acceptedOnDevice, setIsRouteAccepted] = useState(() => {
+    try { return localStorage.getItem(acceptedKey) === "1"; } catch { return false; }
   });
   const [routeLoading, setRouteLoading] = useState(true);
   const [selectedOrderId, setSelectedOrderId] = useState(null);
@@ -122,6 +127,9 @@ function NewDeliveryDashboard({ children }) {
   useEffect(() => {
     selectedOrderIdRef.current = selectedOrderId;
   }, [selectedOrderId]);
+
+  // Food already collected (the server says so) means the route was accepted, whatever this device remembers.
+  const isRouteAccepted = acceptedOnDevice || orders.some((o) => COLLECTED.includes(o.status));
 
   const activeOrder = orders.find(o => o.id === selectedOrderId)
     || (selectedRouteStop && selectedRouteStop.status !== 'COMPLETED' && selectedRouteStop.status !== 'completed' ? (() => {
@@ -156,15 +164,25 @@ function NewDeliveryDashboard({ children }) {
           paymentMethod: !isPickup && Number(stop.codAmountDue) > 0 ? "CASH" : "ONLINE",
           cashAmount: !isPickup ? Number(stop.codAmountDue) || 0 : 0,
           boxCount: stop.boxCount ?? stop.orderCount ?? 0,
-          items: stop.orderCount
-            ? [{ id: 1, name: 'Meal Boxes', quantity: stop.orderCount, checked: false }]
-            : [{ id: 1, name: 'Meal Box', quantity: 1, checked: false }]
+          isPantry: Boolean(stop.isPantry),
+          itemCount: Number(stop.itemCount) || 0,
+          items: stop.isPantry
+            ? [{ id: 1, name: 'Pantry items', quantity: Number(stop.itemCount) || 1, checked: false, isPantry: true }]
+            : stop.orderCount
+              ? [{ id: 1, name: 'Meal Boxes', quantity: stop.orderCount, checked: false }]
+              : [{ id: 1, name: 'Meal Box', quantity: 1, checked: false }]
         };
       })()
     : null)
     || orders.find(o => o.status === "picked_up" || o.status === "out_for_delivery")
     || orders[0];
 
+
+  // The pickup screen for food the server already shows as collected would ask for the collection PIN again: go on to the
+  // drop instead (happens after a reload or restart, when only the server knows the pickup was done).
+  useEffect(() => {
+    if (currentScreen === "pickup" && COLLECTED.includes(activeOrder?.status) && !selectedRouteStop) setCurrentScreen("delivery");
+  }, [currentScreen, activeOrder?.status, selectedRouteStop]);
 
   useEffect(() => {
     const screen = getScreenFromPath(location.pathname);
@@ -251,6 +269,8 @@ function NewDeliveryDashboard({ children }) {
             customerLng: o.deliveryAddress?.location?.longitude || o.deliveryAddress?.location?.coordinates?.[0] || null,
             customerPhone: o.userId?.phone || '',
             deliveryInstructions: o.deliveryInstructions || "",
+            // Shown as the note on the drop screen: flat, floor, door code.
+            customerNote: o.deliveryInstructions || "",
             boxCount: Number(o.boxCount) || o.meals?.reduce((acc, m) => acc + (m.quantity || 1), 0) || (o.isFamilyBox ? (Number(o.setCount) || 1) : 1),
             status: o.status,
             deliveryPin: o.deliveryPin,
@@ -264,6 +284,8 @@ function NewDeliveryDashboard({ children }) {
             // Amendment v2 Extra: order number, Pantry vs meal box (Gap P), Family Box set count (AF), cold meal (AL)
             orderNumber: o.orderId || '',
             type: o.type === 'pantry' ? 'pantry' : 'dmb',
+            // A pantry bag is counted in items (the driver checks the items, there is no meal box).
+            itemCount: o.type === 'pantry' ? (Number(o.itemCount) || 1) : 0,
             isFamilyBox: Boolean(o.isFamilyBox),
             setCount: o.setCount || 1,
             hasColdMeal: Boolean(o.hasColdMeal),
@@ -290,6 +312,7 @@ function NewDeliveryDashboard({ children }) {
             vendorLocation: res.data.vendorLocation || null,
             slotType: res.data.slotType || '',
             totalMealBoxCount: res.data.totalMealBoxCount || 0,
+            totalPantryItemCount: res.data.totalPantryItemCount || 0,
             stopsCount: res.data.stopsCount || 0,
             deliveryDeadline: res.data.deliveryDeadline || null,
             hasColdMeals: Boolean(res.data.hasColdMeals),
@@ -381,7 +404,7 @@ function NewDeliveryDashboard({ children }) {
         setCurrentScreen("route");
       }
     } catch (err) {
-      alert("Failed to accept batch: " + (err.response?.data?.message || err.message));
+      toast.error(err.response?.data?.message || tr("Could not accept this pickup. Please try again."));
       clearNewBatchRequest(newBatchRequest.batchId);
     } finally {
       setIsAccepting(false);
@@ -390,7 +413,7 @@ function NewDeliveryDashboard({ children }) {
 
   const handleAcceptRoute = () => {
     setIsRouteAccepted(true);
-    try { sessionStorage.setItem(acceptedKey, "1"); } catch { /* private mode: the slider simply shows again */ }
+    try { localStorage.setItem(acceptedKey, "1"); } catch { /* private mode: the slider simply shows again */ }
     setStops(prev => prev.map((s, idx) => idx === 0 ? { ...s, status: "READY" } : s));
   };
 
@@ -565,8 +588,10 @@ function NewDeliveryDashboard({ children }) {
           toggleOnline={handleToggleOnline}
           activeOrder={activeOrder}
           onNavigateToPickup={() => {
-            if (isRouteAccepted) setCurrentScreen("pickup");
-            else setCurrentScreen("route");
+            // Not accepted yet → the route (slider). Food already collected → the drop. Otherwise → the pickup.
+            if (!isRouteAccepted) setCurrentScreen("route");
+            else if (COLLECTED.includes(activeOrder?.status)) { setBackScreen("home"); setCurrentScreen("delivery"); }
+            else { setBackScreen("home"); setCurrentScreen("pickup"); }
           }}
         />;
       case "routes":
@@ -647,7 +672,7 @@ function NewDeliveryDashboard({ children }) {
       case "demand":
         return <DemandHeatmapView
           onNavigateToUrsynow={() => {
-            alert(tr("Routing GPS navigation to Ursynów demand hub..."));
+            toast(tr("Routing GPS navigation to Ursynów demand hub..."));
             setCurrentScreen("route");
           }}
         />;

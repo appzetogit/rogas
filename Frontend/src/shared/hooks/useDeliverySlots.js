@@ -1,5 +1,6 @@
 import { useEffect, useState, useCallback, useMemo } from "react";
 import { dmbSlotAPI } from "../../services/api";
+import { platformNowMinutes } from "../platform/platformTime";
 
 const TTL_MS = 60 * 1000;
 let cache = { slots: null, at: 0, promise: null };
@@ -89,8 +90,7 @@ const toMins = (str) => {
  */
 export const pickCurrentSlot = (config, knownSlots = []) => {
   const slots = (config?.slots || knownSlots).filter((s) => s.isEnabled);
-  const now = new Date();
-  const cur = now.getHours() * 60 + now.getMinutes();
+  const cur = platformNowMinutes(); // slot times are platform wall-clock times, not the device's
   for (const s of slots) {
     const a = toMins(s.startTime);
     const b = toMins(s.endTime);

@@ -414,7 +414,7 @@ export default function AddRestaurant() {
   const validateStep1 = () => {
     const errors = []
     if (!step1.restaurantName?.trim()) errors.push("Restaurant name is required")
-    if (typeof step1.pureVegRestaurant !== "boolean") errors.push("Please select whether restaurant is pure veg")
+    if (typeof step1.pureVegRestaurant !== "boolean") errors.push("Please select whether vendor is pure veg")
     if (!step1.ownerName?.trim()) errors.push("Owner name is required")
     if (step1.ownerName?.trim() && (!NAME_REGEX.test(step1.ownerName.trim()) || !hasLetters(step1.ownerName))) {
       errors.push("Owner name must contain valid characters")
@@ -613,11 +613,11 @@ export default function AddRestaurant() {
           navigate("/admin/food/restaurants")
         }, 2000)
       } else {
-        throw new Error(response?.data?.message || "Failed to create restaurant")
+        throw new Error(response?.data?.message || "Failed to create vendor")
       }
     } catch (error) {
       debugError("Error creating restaurant:", error)
-      const errorMsg = error?.response?.data?.message || error?.message || "Failed to create restaurant. Please try again."
+      const errorMsg = error?.response?.data?.message || error?.message || "Failed to create vendor. Please try again."
       toast.error(errorMsg)
       setFormErrors({ submit: errorMsg })
     } finally {
@@ -882,7 +882,7 @@ export default function AddRestaurant() {
             />
           </div>
           <div>
-            <Label className="text-xs text-gray-700">Pure veg restaurant?*</Label>
+            <Label className="text-xs text-gray-700">Pure veg vendor?*</Label>
             <div className="mt-2 flex flex-wrap items-center gap-2">
               <button
                 type="button"
@@ -960,7 +960,7 @@ export default function AddRestaurant() {
               value={locationSearchValue}
               onChange={(e) => setLocationSearchValue(e.target.value)}
               className="mt-1 bg-white text-sm"
-              placeholder="Search and select restaurant address..."
+              placeholder="Search and select vendor address..."
             />
             {isSearchingLocation && (
               <div className="absolute right-3 top-1/2 -translate-y-1/2">

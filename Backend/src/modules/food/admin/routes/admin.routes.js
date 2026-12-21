@@ -2,7 +2,6 @@ import express from 'express';
 import { AuthError } from '../../../../core/auth/errors.js';
 import * as adminController from '../controllers/admin.controller.js';
 import * as foodApprovalController from '../controllers/foodApproval.controller.js';
-import * as addonsApprovalController from '../controllers/addonsApproval.controller.js';
 import * as businessSettingsController from '../controllers/businessSettings.controller.js';
 import * as feedbackExperienceController from '../controllers/feedbackExperience.controller.js';
 import * as notificationBroadcastController from '../controllers/notificationBroadcast.controller.js';
@@ -125,17 +124,11 @@ router.patch('/customers/:id/status', requirePermission('customerManagement', 'e
 router.post('/customers/:id/wallet-topup', requirePermission('customerManagement', 'edit'), adminController.topupCustomerWallet);
 
 // ----- Safety / Emergency Reports -----
-router.get('/safety-emergency-reports', requirePermission('driverManagement', 'view'), adminController.getSafetyEmergencyReports);
-router.put('/safety-emergency-reports/:id/status', requirePermission('driverManagement', 'edit'), adminController.updateSafetyEmergencyStatus);
-router.put('/safety-emergency-reports/:id/priority', requirePermission('driverManagement', 'edit'), adminController.updateSafetyEmergencyPriority);
-router.delete('/safety-emergency-reports/:id', requirePermission('driverManagement', 'delete'), adminController.deleteSafetyEmergencyReport);
 
 // ----- Support Tickets (users) -----
 router.get('/support-tickets', requirePermission('customerManagement', 'view'), adminController.getSupportTicketsController);
 router.patch('/support-tickets/:id', requirePermission('customerManagement', 'edit'), adminController.updateSupportTicketController);
 router.get('/global-search', adminController.globalSearch);
-router.get('/restaurants/complaints', requirePermission('complaintsRefunds', 'view'), adminController.getRestaurantComplaints);
-router.patch('/restaurants/complaints/:id', requirePermission('complaintsRefunds', 'edit'), adminController.updateRestaurantComplaint);
 
 // ----- Restaurants -----
 router.get('/restaurants', requirePermission('vendorManagement', 'view'), adminController.getRestaurants);
@@ -146,7 +139,6 @@ router.get('/reports/transactions', requirePermission('reports', 'view'), adminC
 router.get('/reports/tax', requirePermission('reports', 'view'), adminController.getTaxReport);
 router.get('/reports/tax/:id', requirePermission('reports', 'view'), adminController.getTaxReportDetail);
 router.get('/restaurants/pending', requirePermission('vendorManagement', 'view'), adminController.getPendingRestaurants);
-router.get('/restaurants/reviews', requirePermission('vendorManagement', 'view'), adminController.getRestaurantReviews);
 router.get('/restaurants/:id/menu-pdf', requirePermission('vendorManagement', 'view'), adminController.getRestaurantMenuPdfDownloadUrl);
 router.get('/restaurants/:id/download-menu-pdf', requirePermission('vendorManagement', 'view'), adminController.downloadRestaurantMenuPdf);
 router.get('/restaurants/:id', requirePermission('vendorManagement', 'view'), adminController.getRestaurantById);
@@ -163,13 +155,6 @@ router.patch('/restaurants/:id/zone-rank', requirePermission('vendorManagement',
 router.delete('/restaurants/:id', requirePermission('vendorManagement', 'delete'), adminController.deleteRestaurant);
 
 // ----- Restaurant Commission -----
-router.get('/restaurant-commissions/bootstrap', requirePermission('vendorManagement', 'view'), adminController.getRestaurantCommissionBootstrap);
-router.get('/restaurant-commissions', requirePermission('vendorManagement', 'view'), adminController.getRestaurantCommissions);
-router.post('/restaurant-commissions', requirePermission('vendorManagement', 'create'), adminController.createRestaurantCommission);
-router.get('/restaurant-commissions/:id', requirePermission('vendorManagement', 'view'), adminController.getRestaurantCommissionById);
-router.patch('/restaurant-commissions/:id', requirePermission('vendorManagement', 'edit'), adminController.updateRestaurantCommission);
-router.delete('/restaurant-commissions/:id', requirePermission('vendorManagement', 'delete'), adminController.deleteRestaurantCommission);
-router.patch('/restaurant-commissions/:id/toggle', requirePermission('vendorManagement', 'edit'), adminController.toggleRestaurantCommissionStatus);
 
 // ----- Categories -----
 router.get('/categories', requirePermission('foodManagement', 'view'), adminController.getCategories);
@@ -182,10 +167,6 @@ router.patch('/categories/:id/reject', requirePermission('foodManagement', 'edit
 router.patch('/categories/:id/make-global', requirePermission('foodManagement', 'edit'), adminController.makeCategoryGlobal);
 
 // ----- Restaurant Add-ons Approval -----
-router.get('/addons', requirePermission('foodManagement', 'view'), addonsApprovalController.getRestaurantAddons);
-router.patch('/addons/:id', requirePermission('foodManagement', 'edit'), addonsApprovalController.updateRestaurantAddon);
-router.patch('/addons/:id/approve', requirePermission('foodManagement', 'edit'), addonsApprovalController.approveRestaurantAddon);
-router.patch('/addons/:id/reject', requirePermission('foodManagement', 'edit'), addonsApprovalController.rejectRestaurantAddon);
 
 // ----- Foods -----
 // Food approval queue (pending items created by restaurants)
@@ -268,8 +249,6 @@ router.get('/feedback-experiences', requirePermission('customerManagement', 'vie
 router.delete('/feedback-experiences/:id', requirePermission('customerManagement', 'delete'), feedbackExperienceController.deleteFeedbackExperience);
 
 // ----- Fee Settings -----
-router.get('/fee-settings', requirePermission('financialManagement', 'view'), adminController.getFeeSettings);
-router.put('/fee-settings', requirePermission('financialManagement', 'edit'), adminController.createOrUpdateFeeSettings);
 
 // ----- Referral Settings -----
 router.get('/referral-settings', requirePermission('promotionsManagement', 'view'), adminController.getReferralSettings);
@@ -302,22 +281,6 @@ router.get('/delivery/cash-limit-settlements', requirePermission('driverManageme
 // ----- Delivery partners & general -----
 router.get('/delivery/order-fee-settings', requirePermission('driverManagement', 'view'), adminController.getDeliveryOrderFeeSettings);
 router.post('/delivery/order-fee-settings', requirePermission('driverManagement', 'edit'), adminController.updateDeliveryOrderFeeSettings);
-router.get('/pantry/delivery-fee', requirePermission('driverManagement', 'view'), async (req, res, next) => {
-    try {
-        const { getPantryDeliveryFee } = await import('../../../dailymealbox/platform/pantryFee.js');
-        res.json({ success: true, data: { deliveryFeePerDelivery: await getPantryDeliveryFee() } });
-    } catch (error) { next(error); }
-});
-router.post('/pantry/delivery-fee', requirePermission('driverManagement', 'edit'), async (req, res, next) => {
-    try {
-        const { setPantryDeliveryFee, getPantryDeliveryFee } = await import('../../../dailymealbox/platform/pantryFee.js');
-        await setPantryDeliveryFee(req.body?.deliveryFeePerDelivery, req.user?.userId || req.user?._id || null);
-        res.json({ success: true, message: 'Pantry delivery fee saved', data: { deliveryFeePerDelivery: await getPantryDeliveryFee() } });
-    } catch (error) {
-        if (/Fee must be/.test(error.message)) return res.status(400).json({ success: false, message: error.message });
-        next(error);
-    }
-});
 router.get('/delivery/commission-audit', requirePermission('driverManagement', 'view'), adminController.getDeliveryCommissionAudit);
 router.get('/delivery/join-requests', requirePermission('driverManagement', 'view'), adminController.getDeliveryJoinRequests);
 router.get('/delivery/available-partners', requirePermission('driverManagement', 'view'), adminController.getAvailableDeliveryPartners);
@@ -326,11 +289,6 @@ router.get('/delivery/bonus-transactions', requirePermission('driverManagement',
 router.get('/delivery/earnings', requirePermission('driverManagement', 'view'), adminController.getDeliveryEarnings);
 router.get('/delivery/earning-transactions', requirePermission('driverManagement', 'view'), adminController.getDeliveryEarningTransactions);
 router.post('/delivery/bonus', requirePermission('driverManagement', 'create'), adminController.addDeliveryPartnerBonus);
-router.get('/delivery/commission-rules', requirePermission('driverManagement', 'view'), adminController.getDeliveryCommissionRules);
-router.post('/delivery/commission-rules', requirePermission('driverManagement', 'create'), adminController.createDeliveryCommissionRule);
-router.patch('/delivery/commission-rules/:id', requirePermission('driverManagement', 'edit'), adminController.updateDeliveryCommissionRule);
-router.delete('/delivery/commission-rules/:id', requirePermission('driverManagement', 'delete'), adminController.deleteDeliveryCommissionRule);
-router.patch('/delivery/commission-rules/:id/status', requirePermission('driverManagement', 'edit'), adminController.toggleDeliveryCommissionRuleStatus);
 router.get('/delivery/reviews', requirePermission('driverManagement', 'view'), adminController.getDeliverymanReviews);
 router.get('/contact-messages', requirePermission('customerManagement', 'view'), adminController.getContactMessages);
 router.get('/delivery/earning-addons', requirePermission('driverManagement', 'view'), adminController.getEarningAddons);
@@ -359,10 +317,8 @@ router.delete('/delivery/:id', requirePermission('driverManagement', 'delete'), 
 router.get('/delivery/:id/eligible-vendors', requirePermission('driverManagement', 'view'), adminController.getEligibleVendorsForDeliveryPartnerController);
 router.patch('/delivery/:id/assignment', requirePermission('driverManagement', 'edit'), adminController.updateDeliveryPartnerAssignmentController);
 // ----- Zones -----
+// Zones are created and edited under City & Sub-Zones (/cities/:id/sub-zones). Kept here: the list and delete.
 router.get('/zones', requirePermission('zoneCityManagement', 'view'), adminController.getZones);
-router.get('/zones/:id', requirePermission('zoneCityManagement', 'view'), adminController.getZoneById);
-router.post('/zones', requirePermission('zoneCityManagement', 'create'), adminController.createZone);
-router.patch('/zones/:id', requirePermission('zoneCityManagement', 'edit'), adminController.updateZone);
 router.delete('/zones/:id', requirePermission('zoneCityManagement', 'delete'), adminController.deleteZone);
 
 // Dining routes removed — not part of DailyMealBox PRD

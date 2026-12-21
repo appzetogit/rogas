@@ -6,9 +6,9 @@ import { apiBaseURL, getPanelAuthHeaders, getCurrentLanguage } from "../i18n";
  * by a payment provider redirect and is authorised by the token in its URL.
  */
 
-export const fetchPaymentMethods = async ({ zoneId, vendorId, country, dialCode } = {}) => {
+export const fetchPaymentMethods = async ({ zoneId, vendorId, cityId, country, dialCode } = {}) => {
   const { data } = await axios.get(`${apiBaseURL}/payments/methods`, {
-    params: { zoneId: zoneId || undefined, vendorId: vendorId || undefined, country: country || undefined, dialCode: dialCode || undefined },
+    params: { zoneId: zoneId || undefined, vendorId: vendorId || undefined, cityId: cityId || undefined, country: country || undefined, dialCode: dialCode || undefined },
     timeout: 15000,
   });
   return data;

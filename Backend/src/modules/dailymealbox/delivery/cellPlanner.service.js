@@ -176,13 +176,31 @@ const assignBundles = async (units, { date, slotKey }) => {
     return { bundles: [...groups.values()].filter((g) => g.length > 1).length };
 };
 
+const ACTIVE_PICKUP = ['driver_assigned', 'driver_en_route', 'collected'];
+
+/** Ids of the given units that sit in an active pickup of the driver they are placed on. */
+const heldByOwnDriver = async (units) => {
+    if (!units.length) return new Set();
+    const batches = await CollectionBatch.find({
+        driverId: { $in: [...new Set(units.map((u) => u.driverId))] },
+        status: { $in: ACTIVE_PICKUP },
+        orderIds: { $in: units.map((u) => new mongoose.Types.ObjectId(u.id)) }
+    }).select('driverId orderIds').lean();
+    const held = new Set();
+    for (const b of batches) for (const id of b.orderIds) if (units.some((u) => u.id === String(id) && u.driverId === String(b.driverId))) held.add(String(id));
+    return held;
+};
+
 /**
  * Places every open unit of the cell that has no accepted driver yet. Idempotent. Returns who got how much.
  */
 export const splitCell = async ({ zoneId, date, slotKey }) => {
     const accepted = (await acceptedDriversFor({ zoneId, date, slotKey })).map(String).sort();
     const units = await cellUnits({ zoneId, date, slotKey });
-    const open = units.filter((u) => OPEN_STATUSES.includes(u.status) && (!u.driverId || !accepted.includes(u.driverId)));
+    // An item already in a pickup its driver holds stays with that driver (e.g. an admin handed a stuck pickup to a driver
+    // who is not on this cell): re-splitting it would put it in two pickups.
+    const held = await heldByOwnDriver(units.filter((u) => u.driverId && !accepted.includes(u.driverId) && OPEN_STATUSES.includes(u.status)));
+    const open = units.filter((u) => OPEN_STATUSES.includes(u.status) && (!u.driverId || (!accepted.includes(u.driverId) && !held.has(u.id))));
     // Bundles are formed for every cell with work, even before drivers accept, so a customer's PIN is stable from the start.
     await assignBundles(units, { date, slotKey });
     // Items whose vendor is in another zone get a hub transfer (and a source driver) now; the zone driver is filled in below.
@@ -295,8 +313,9 @@ export const moveUnit = async ({ kind, id, toDriverId }) => {
         const po = await PantryOrder.findOne({ 'dailyDeliveries._id': id }).lean();
         if (!po) throw new AssignmentError('Pantry bag not found', 'NOT_FOUND', 404);
         const dd = po.dailyDeliveries.find((x) => String(x._id) === String(id));
-        const v = await FoodRestaurant.findById(po.vendorId).select('zoneId').lean();
-        ({ zoneId } = v || {}); date = dd.date; slot = dd.slot; vendorId = po.vendorId; status = dd.status;
+        // The bag's cell is the customer's zone (as in cellUnits); older orders without one use the shop's zone.
+        zoneId = po.zoneId || (await FoodRestaurant.findById(po.vendorId).select('zoneId').lean())?.zoneId || null;
+        date = dd.date; slot = dd.slot; vendorId = po.vendorId; status = dd.status;
     } else throw new AssignmentError('Unknown kind', 'INVALID_INPUT');
     if (!OPEN_STATUSES.includes(status)) throw new AssignmentError('This delivery is already with a driver and cannot be moved', 'NOT_MOVABLE');
 
@@ -331,4 +350,112 @@ export const moveUnit = async ({ kind, id, toDriverId }) => {
     notifyDriverOfRouteUpdate(toDriverId);
     for (const p of previous) notifyDriverOfRouteUpdate(p);
     return { moved: true, count: moving.length };
+};
+
+
+// ─── Stuck pickups: ready items no driver could take (no accepted driver for the cell, or the slot already started) ───────
+
+const stuckDay = (v) => day(typeof v === 'string' ? v : storageDateStr(v || localToday()));
+
+/** Zones the items of a pickup are delivered to (customer zones; the shop's zone as fallback). */
+const pickupZones = async (batch, shopZoneId) => {
+    const [meals, bags] = await Promise.all([
+        DMBDailyOrder.find({ _id: { $in: batch.orderIds } }).select('zoneId').lean(),
+        PantryOrder.find({ 'dailyDeliveries._id': { $in: batch.orderIds } }).select('zoneId').lean()
+    ]);
+    return [...new Set([...meals, ...bags].map((x) => x.zoneId).concat(shopZoneId).filter(Boolean).map(String))];
+};
+
+/**
+ * Pickups waiting without a driver on a day, with the drivers who could take each one (approved, authorised for the shop's
+ * zone or a delivery zone of its items; online drivers first). `zoneIds` limits the list (a City Manager's cities).
+ */
+export const listStuckPickups = async ({ date, zoneIds = null } = {}) => {
+    const d = stuckDay(date);
+    const batches = await CollectionBatch.find({ deliveryDate: { $gte: d, $lt: addDays(d, 1) }, status: 'pending', driverId: null })
+        .populate('vendorId', 'restaurantName vendorType zoneId').sort({ deliverySlot: 1 }).lean();
+    const out = [];
+    for (const b of batches) {
+        const zones = await pickupZones(b, b.vendorId?.zoneId);
+        if (zoneIds && !zones.some((z) => zoneIds.includes(z))) continue;
+        const drivers = await FoodDeliveryPartner.find({ status: 'approved', zoneIds: { $in: zones.map((z) => new mongoose.Types.ObjectId(z)) } })
+            .select('name phone isOnline').sort({ isOnline: -1, name: 1 }).lean();
+        out.push({
+            batchId: b.batchId, slot: b.deliverySlot, date: storageDateStr(b.deliveryDate), boxCount: b.boxCount || b.orderIds.length,
+            vendor: b.vendorId?.restaurantName || '', pantry: b.vendorId?.vendorType === 'pantry_shop', zoneIds: zones,
+            drivers: drivers.map((x) => ({ _id: x._id, name: x.name, phone: x.phone, online: Boolean(x.isOnline) }))
+        });
+    }
+    return out;
+};
+
+/**
+ * Admin hands a stuck pickup to a driver — also after the slot started, when no driver can be added to the cell any more.
+ * Same result as a driver accepting it: the driver gets the pickup with a collection PIN, every meal and bag in it is
+ * placed on them, the shop and the driver are told, and the "no driver" alert is closed.
+ */
+export const assignStuckPickup = async ({ batchId, driverId }) => {
+    if (!mongoose.Types.ObjectId.isValid(String(driverId || ''))) throw new AssignmentError('Choose a driver', 'INVALID_INPUT');
+    const driver = await FoodDeliveryPartner.findById(driverId).select('name phone vehicleNumber profilePhoto status zoneIds').lean();
+    if (!driver || driver.status !== 'approved') throw new AssignmentError('Driver not found or not approved', 'INVALID_DRIVER');
+    const current = await CollectionBatch.findOne({ batchId }).populate('vendorId', 'zoneId restaurantName').lean();
+    if (!current) throw new AssignmentError('Pickup not found', 'NOT_FOUND', 404);
+    const zones = await pickupZones(current, current.vendorId?.zoneId);
+    if (!(driver.zoneIds || []).some((z) => zones.includes(String(z)))) {
+        throw new AssignmentError(`${driver.name} is not authorised for this shop's or these customers' zone — add the zone to the driver first`, 'ZONE_NOT_AUTHORISED');
+    }
+    // Claimed in ONE step so a driver accepting it at the same moment cannot also get it.
+    const batch = await CollectionBatch.findOneAndUpdate(
+        { batchId, driverId: null, status: 'pending' },
+        { $set: { driverId: driver._id, status: 'driver_assigned', assignedAt: new Date(), pinAttempts: 0 } },
+        { new: true }
+    );
+    if (!batch) throw new AssignmentError('This pickup already has a driver', 'TAKEN', 409);
+    const { setCollectionPin, readCollectionPin } = await import('./collectionBatch.model.js');
+    if (!readCollectionPin(batch)) {
+        setCollectionPin(batch, String(Math.floor(1000 + crypto.randomInt(9000))).padStart(4, '0'));
+        await batch.save();
+    }
+    await DMBDailyOrder.updateMany({ _id: { $in: batch.orderIds } }, { $set: { 'dispatch.deliveryPartnerId': driver._id } });
+    await PantryOrder.updateMany(
+        { 'dailyDeliveries._id': { $in: batch.orderIds } },
+        { $set: { 'dailyDeliveries.$[d].driverId': driver._id } },
+        { arrayFilters: [{ 'd._id': { $in: batch.orderIds } }] }
+    );
+
+    const vendorId = String(current.vendorId?._id || current.vendorId);
+    const boxCount = batch.boxCount || batch.orderIds.length;
+    try {
+        const { getIO } = await import('../../../config/socket.js');
+        const io = getIO();
+        const payload = {
+            batchId: batch.batchId,
+            driver: { _id: driver._id, name: driver.name, phone: driver.phone, vehicleNumber: driver.vehicleNumber, profilePhoto: driver.profilePhoto },
+            driverName: driver.name, driverPhone: driver.phone, driverPhoto: driver.profilePhoto, driverVehicle: driver.vehicleNumber,
+            otp: readCollectionPin(batch), boxCount, totalOrders: boxCount, slot: batch.deliverySlot, status: 'driver_assigned'
+        };
+        io?.to(`vendor_${vendorId}`).emit('batch_accepted', payload);
+        io?.to(`restaurant:${vendorId}`).emit('batch_accepted', payload);
+        io?.emit('remove_delivery_request', { batchId: batch.batchId });
+    } catch (err) {
+        logger.warn(`[STUCK-PICKUP] socket notify failed: ${err.message}`);
+    }
+    const { notifyDriverOfRouteUpdate } = await import('../subscription/dmb.dailyOrder.service.js');
+    notifyDriverOfRouteUpdate(driver._id);
+    try {
+        const { notify } = await import('../notifications/notify.js');
+        const { msg } = await import('../../i18n/i18n.service.js');
+        await notify({
+            to: 'driver', id: driver._id, event: 'pickup_assigned',
+            title: msg('Pickup ready'),
+            body: msg('{{count}} boxes to collect from {{vendor}} ({{slot}}). Open your route.', { count: boxCount, vendor: current.vendorId?.restaurantName || '', slot: batch.deliverySlot }),
+            link: `/food/delivery?batch=${encodeURIComponent(batch.batchId)}`, data: { batchId: batch.batchId, screen: 'pickup_detail' }
+        });
+    } catch (err) {
+        logger.warn(`[STUCK-PICKUP] driver push failed: ${err.message}`);
+    }
+    const { DMBAdminAlert } = await import('../platform/platform.models.js');
+    await DMBAdminAlert.updateMany({ dedupeKey: `pickup_no_driver:${batch._id}`, status: { $ne: 'resolved' } }, { $set: { status: 'resolved' } }).catch(() => {});
+    logger.info(`[STUCK-PICKUP] ${batch.batchId} (${batch.orderIds.length} items) handed to driver ${driver._id} by admin`);
+    return { batchId: batch.batchId, driverId: String(driver._id), driverName: driver.name, boxCount };
 };

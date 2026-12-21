@@ -2,6 +2,7 @@ import { useState, useMemo } from "react"
 import { exportToCSV, exportToExcel, exportToPDF, exportToJSON } from "./ordersExportUtils"
 import quickSpicyLogo from "@food/assets/quicky-spicy-logo.png"
 import { getCachedSettings, loadBusinessSettings } from "@food/utils/businessSettings"
+import { platformCurrency } from "@/shared/payments/money";
 const debugError = () => {}
 
 
@@ -10,7 +11,7 @@ const toNumber = (value) => {
   return Number.isFinite(parsed) ? parsed : 0
 }
 
-const formatMoney = (value) => `INR ${toNumber(value).toFixed(2)}`
+const formatMoney = (value, currency = platformCurrency()) => `${currency} ${toNumber(value).toFixed(2)}`
 const formatDisplayText = (value, fallback = "N/A") => {
   if (value === null || value === undefined) return fallback
   const normalized = String(value).trim()

@@ -15,9 +15,37 @@
 import { ALL_TYPES as NOTIFICATION_TYPES } from '../notifications/preferences.js';
 
 const VENDOR_TYPES = ['home_cook', 'cloud_kitchen', 'restaurant', 'catering'];
+/** Every type a vendor can register as (the meal-making types + the pantry shop). */
+export const REGISTRABLE_VENDOR_TYPES = [...VENDOR_TYPES, 'pantry_shop'];
 
 const bool = (def) => ({ type: 'boolean', default: def });
 const num = (def, min, max, extra = {}) => ({ type: 'number', default: def, min, max, ...extra });
+const HHMM = '^([01][0-9]|2[0-3]):[0-5][0-9]$';
+const time = (def, hint) => ({ type: 'string', default: def, pattern: HHMM, hint });
+
+/**
+ * PRD §13.6, §13.7, §13.10, §21.8 — the rules that make each meal-making vendor type work differently: how early its
+ * orders lock (catering: 2 days before, 18:00), how much it may cook per day, and when its evening digest goes out.
+ * Commission per type lives in Fee Management (fees.service.js), like every other charge.
+ */
+const vendorTypeRules = ({ days, minDays, maxDays, cutoff, earliest, latest, capacity, digest }) => ({
+    cutoffDefaultDaysBefore: num(days, 0, 7, { hint: 'Default cutoff: days before the delivery day (0 = the same day)' }),
+    cutoffDefaultTime: time(cutoff, 'Default cutoff time on that day (HH:MM)'),
+    cutoffMinDaysBefore: num(minDays, 0, 7, { hint: 'Vendors may not choose fewer days before than this' }),
+    cutoffMaxDaysBefore: num(maxDays, 0, 7, { hint: 'Vendors may not choose more days before than this' }),
+    cutoffEarliestTime: time(earliest, 'Earliest cutoff time a vendor may choose'),
+    cutoffLatestTime: time(latest, 'Latest cutoff time a vendor may choose'),
+    maxDailyCapacity: num(capacity, 1, 100000, { hint: 'Most portions a vendor of this type may cook per day (all meals together)' }),
+    eveningDigestTime: time(digest, "When vendors get tomorrow's forecast and their subscribers get tomorrow's menu")
+});
+
+/** Vendor type → its rules control. pantry_shop sells groceries on its own order windows and has none. */
+export const VENDOR_TYPE_CONTROL = {
+    home_cook: 'vendorTypeHomeCook',
+    cloud_kitchen: 'vendorTypeCloudKitchen',
+    restaurant: 'vendorTypeRestaurant',
+    catering: 'vendorTypeCatering'
+};
 
 export const ACM_GROUPS = {
     visibility: 'Information visibility (Gap O)',
@@ -31,7 +59,8 @@ export const ACM_GROUPS = {
     marketing: 'Marketing & segments (Gap Y)',
     pricing: 'Pricing (Gap K)',
     payments: 'Payments — cash on delivery',
-    legal: 'Legal & compliance (Gaps G, AC)'
+    legal: 'Legal & compliance (Gaps G, AC)',
+    vendorTypes: 'Vendor types — registration, cutoffs, capacity, digest (PRD §13, §21.1, §21.8)'
 };
 
 export const ACM_CONTROLS = [
@@ -49,7 +78,7 @@ export const ACM_CONTROLS = [
     { acm: 141, key: 'visDriverCustomerName', group: 'visibility', audience: 'driver', item: 'Customer full name', label: 'Driver sees the customer\'s full name (otherwise "Anna K.")', fields: { enabled: bool(false) }, roles: [] },
     { acm: 142, key: 'visDriverCustomerPhone', group: 'visibility', audience: 'driver', item: 'Customer phone number', label: 'Driver sees the customer\'s phone number', fields: { enabled: bool(true) }, roles: [] },
     { acm: 143, key: 'visDriverOrderValue', group: 'visibility', audience: 'driver', item: 'Order value', label: 'Driver sees the order value', fields: { enabled: bool(false) }, roles: [] },
-    { acm: 144, key: 'visDriverEarningsBreakdown', group: 'visibility', audience: 'driver', item: 'Earnings breakdown', label: 'Driver sees base / distance / tip breakdown per delivery', fields: { enabled: bool(true) }, roles: [] },
+    { acm: 144, key: 'visDriverEarningsBreakdown', group: 'visibility', audience: 'driver', item: 'Earnings breakdown', label: 'Driver sees base / distance breakdown per delivery', fields: { enabled: bool(true) }, roles: [] },
     { acm: 145, key: 'visFleetDriverEarnings', group: 'visibility', audience: 'fleet', item: 'Driver earnings detail', label: 'Fleet partner sees each of its drivers\' earnings detail', fields: { enabled: bool(true) }, roles: [] },
 
     // ─── Gap A / Q — slots & days ─────────────────────────────────────────────────────────────────────────
@@ -79,6 +108,12 @@ export const ACM_CONTROLS = [
 
     // ─── Gap W — admin override of customer notification preferences (no ACM number in the SOP) ───────────
     { acm: null, ref: 'W', key: 'forcedNotifications', group: 'marketing', label: 'Notification types delivered to every customer regardless of their preferences', fields: { types: { type: 'multiselect', options: NOTIFICATION_TYPES, default: [] } }, roles: [], public: false },
+
+    // ─── Coupon / promo codes (Admin Controls Matrix ACM-19) ────────────────────────────────────────────────
+    { acm: 19, key: 'couponCodes', group: 'marketing', label: 'Coupon / promo codes at subscription checkout (customers and offices), with a maximum discount', fields: {
+        enabled: bool(true),
+        maxDiscountPct: num(50, 1, 100, { hint: 'The most any coupon may take off the meals of an order, in % (coupons are capped at it)' })
+    }, perCity: true, roles: ['MARKETING_MANAGER'] },
 
     // ─── Gap Y ────────────────────────────────────────────────────────────────────────────────────────────
     { acm: 160, key: 'customerSegments', group: 'marketing', label: 'Customer segments / groups for targeted campaigns', fields: { enabled: bool(false) }, roles: ['MARKETING_MANAGER'] },
@@ -150,6 +185,7 @@ export const ACM_CONTROLS = [
     { acm: 189, key: 'cashOnDelivery', group: 'payments', label: 'Cash on delivery: subscriptions paid in cash at the door, per delivery (the driver cash limit is set under Delivery Cash Limit)', fields: {
         enabled: bool(false),
         subscriptions: { ...bool(true), hint: 'Customers may choose "Pay per delivery" when subscribing. Turning this (or the city switch) off asks current cash subscribers to choose an online payment, with 7 days of grace.' },
+        select: { ...bool(true), hint: 'Customers may pay a single meal (Select order) in cash at the door. The same phone, debt and per-delivery cash limit rules apply.' },
         maxAmountPerDelivery: num(150, 1, 100000, { step: 0.5, hint: 'Highest cash amount one delivery may carry. Plans with a costlier delivery cannot be paid in cash.' }),
         strikesToBlock: num(2, 1, 10, { hint: 'Failed cash deliveries (customer not home, refused or could not pay) that block cash on delivery for the customer' }),
         strikeWindowDays: num(60, 1, 365, { hint: 'Strikes older than this many days are not counted' }),
@@ -166,8 +202,102 @@ export const ACM_CONTROLS = [
         welcomeBonusPoints: num(50, 0, 100000, { hint: 'Points a new customer gets once when they sign up (0 = off)' }),
         profileCompletePoints: num(25, 0, 100000, { hint: 'Points once the customer has filled in name, email and date of birth (0 = off)' }),
         firstSubscriptionPoints: num(100, 0, 100000, { hint: 'Points once the customer starts their first paid or cash subscription (0 = off)' })
-    }, roles: ['MARKETING_MANAGER'] }
+    }, roles: ['MARKETING_MANAGER'] },
+
+    // ─── Vendor types (PRD §13, §21.1 vendor_types.enabled / registration.vendor.paused, §21.8) ─────────────
+    { acm: 191, key: 'vendorTypesEnabled', group: 'vendorTypes', label: 'Vendor types active in this city: a disabled type disappears from vendor registration, the customer Plans filter and Smart Rotation (its existing vendors keep running until a city manager decides)', fields: {
+        types: { type: 'multiselect', options: REGISTRABLE_VENDOR_TYPES, default: REGISTRABLE_VENDOR_TYPES }
+    }, perCity: true, roles: [] },
+    { acm: 192, key: 'vendorRegistrationPaused', group: 'vendorTypes', label: 'Pause new vendor registrations per type (the register page shows "Applications are currently paused"; existing vendors are unaffected)', fields: {
+        types: { type: 'multiselect', options: REGISTRABLE_VENDOR_TYPES, default: [] }
+    }, perCity: true, roles: ['CITY_MANAGER'] },
+    { acm: 193, key: 'vendorTypeHomeCook', group: 'vendorTypes', label: 'Home cook — order cutoff limits, daily capacity and evening digest', fields: vendorTypeRules({ days: 1, minDays: 1, maxDays: 1, cutoff: '20:00', earliest: '18:00', latest: '22:00', capacity: 50, digest: '19:00' }), perCity: true, roles: [] },
+    { acm: 194, key: 'vendorTypeCloudKitchen', group: 'vendorTypes', label: 'Cloud kitchen — order cutoff limits, daily capacity and evening digest', fields: vendorTypeRules({ days: 0, minDays: 0, maxDays: 0, cutoff: '10:00', earliest: '08:00', latest: '12:00', capacity: 300, digest: '20:00' }), perCity: true, roles: [] },
+    { acm: 195, key: 'vendorTypeRestaurant', group: 'vendorTypes', label: 'Restaurant — order cutoff limits, daily capacity and evening digest', fields: vendorTypeRules({ days: 0, minDays: 0, maxDays: 0, cutoff: '10:00', earliest: '08:00', latest: '12:00', capacity: 500, digest: '20:00' }), perCity: true, roles: [] },
+    { acm: 196, key: 'vendorTypeCatering', group: 'vendorTypes', label: 'Catering — orders close days ahead (default 2 days before at 18:00), large daily capacity, early evening digest', fields: vendorTypeRules({ days: 2, minDays: 1, maxDays: 3, cutoff: '18:00', earliest: '00:00', latest: '23:59', capacity: 1000, digest: '18:00' }), perCity: true, roles: [] }
 ];
+
+/**
+ * Plain-English "what is this for" note per control, shown to admins under each control on the Controls page.
+ * Retired controls are hidden from admins and have none.
+ */
+export const ACM_HELP = {
+    // Information visibility
+    visCustomerVat: 'Shows the customer how much of the price is VAT on food and on delivery. Keep on for transparent B2C receipts.',
+    visCustomerFees: 'Shows the delivery fee and the platform fee as their own lines instead of one combined total.',
+    visCustomerVendorName: 'Prints which kitchen made the food on the customer receipt.',
+    visCustomerDriverIdentity: "Lets the customer see the driver's first name and photo while tracking, so they know who is at the door.",
+    visCustomerDriverPhone: "Lets the customer see and call the driver's phone number. Off by default to protect the driver's privacy.",
+    visVendorCustomerName: 'Shows the vendor the full customer name. Off = the vendor only sees a short form like "Anna K." (privacy).',
+    visVendorCustomerPhone: "Shows the vendor the customer's phone number. Normally off: drivers, not vendors, contact customers.",
+    visVendorCustomerAddress: 'Shows the vendor where the customer lives. Normally off: only the driver needs the address.',
+    visVendorCommission: 'Shows the vendor how much platform commission was taken from each order, so payouts are easy to understand.',
+    visVendorCustomerPaid: 'Shows the vendor the full amount the customer paid, including delivery and fees. Off = the vendor sees only their own share.',
+    visDriverCustomerName: 'Shows the driver the full customer name. Off = a short form like "Anna K.".',
+    visDriverCustomerPhone: "Shows the driver the customer's phone number so they can call if they cannot find the door.",
+    visDriverOrderValue: 'Shows the driver how much the order is worth. Usually off for safety.',
+    visDriverEarningsBreakdown: 'Shows the driver how each delivery pay is made up (base, distance).',
+    visFleetDriverEarnings: 'Lets a fleet partner see the detailed earnings of each of its own drivers.',
+    // Slots & days
+    customDaySelection: 'Lets customers choose exactly which weekdays they want deliveries (e.g. Mon, Wed, Fri) instead of only fixed day sets. Price is pro-rated for the chosen days.',
+    perDaySlots: 'Lets a customer pick a different delivery time slot for different days (e.g. lunch on Monday, dinner on Tuesday).',
+    maxSlotsPerDay: 'Caps how many delivery slots one customer can subscribe to on the same day (e.g. breakfast + lunch = 2).',
+    // Plans & billing
+    annualPlan: 'Offers a 12-month plan paid upfront at a discount. Good for locking in loyal customers.',
+    trialOffer: "Gives new customers a discount on their first week so they can try the service cheaply.",
+    fortnightlyPlan: 'Offers a plan with deliveries every other week, billed every two weeks.',
+    familyBox: 'Lets one subscription feed 2–4 people in one delivery, with an optional discount.',
+    selectMode: 'Lets customers buy a single meal without subscribing.',
+    // Legal
+    holidayAutoImport: 'Each year offers to import Polish public holidays as no-delivery days. An admin still confirms every date.',
+    legalReacceptance: 'When new Terms or Privacy Policy versions are published as "requires re-acceptance", users must accept them again before continuing.',
+    // Integrations
+    googleAnalytics: 'Turns on Google Analytics 4 tracking on the customer web app (only for customers who accepted analytics cookies).',
+    mailchimpSync: 'Sends customers who agreed to marketing to your Mailchimp audience once a day, for email campaigns.',
+    whatsappInvoices: 'Lets customers choose to receive their invoices on WhatsApp.',
+    // Ratings
+    vendorReviewResponses: 'Lets vendors publicly reply to customer reviews.',
+    splitRatings: 'Customers rate the meal and the delivery separately, so a late driver does not lower the kitchen\'s score. Off = one overall rating.',
+    // Marketing
+    forcedNotifications: 'Picks notification types that every customer receives even if they turned that category off (use only for important messages).',
+    customerSegments: 'Lets the marketing team group customers (e.g. "inactive 30 days") and target campaigns at those groups.',
+    couponCodes: 'Turns coupon codes on or off at checkout for customers and offices, and sets the highest discount any coupon may give on the meals. Coupons are created under Marketing › Coupons.',
+    loyaltyPoints: 'Reward points: customers earn points for delivered meals and sign-up milestones and spend them as a discount at checkout.',
+    // Vendor
+    homeCookTrack1: 'Lets home cooks join without a registered business (Polish "unregistered activity"), within a monthly earnings limit.',
+    track1Threshold: 'The monthly earnings limit for Track 1 home cooks, when they get warned, and when admin is alerted, so they stay within the legal limit.',
+    sanepidGracePeriod: 'How many days a new Track 1 cook may sell before they must upload their Sanepid (sanitary) document.',
+    gmpTemplate: 'The hygiene (GMP/GHP) template and Sanepid checklist that Track 1 cooks download to prepare their kitchen.',
+    kitchenPhotoReview: 'Requires an admin to check photos of a home cook\'s kitchen before they can go live, and sets how many photos are needed.',
+    settlementStatements: 'Creates a monthly earnings statement for each Track 1 cook on the 1st of the month.',
+    preparedByCredit: 'Shows "Prepared by [cook\'s first name]" on customer receipts, a personal touch for home cooks.',
+    calendarPreviewDays: 'How many days ahead customers can see their upcoming meals in the calendar.',
+    medicalSpecialisms: 'Lets vendors apply for medical diet badges (e.g. diabetic, renal), which an admin approves.',
+    dietitianBadgeValidity: 'How long a "Dietitian Certified" badge lasts before the vendor must renew it.',
+    ecoBadgeVerification: 'On = an admin must verify a vendor\'s eco-packaging before they get the eco badge. Off = vendors can declare it themselves.',
+    temperatureLabels: 'Which Hot / Cold labels customers see on meals (both, only one, or none).',
+    temperatureMandatory: 'Vendors must mark every meal as Hot or Cold before they can publish it.',
+    // Driver
+    preferredFleetRequests: 'Lets vendors ask to be served by their own preferred delivery partner.',
+    driverAssignment: 'Settings for planning drivers the day before: how long a driver has to accept, when admin is warned about uncovered zones/slots, and the daily planning reminder.',
+    driverPromotions: 'Lets admin run driver bonuses and pay boosts, and limits how many can run at once in a city.',
+    crossZoneDelivery: 'Lets customers order from a vendor in another zone of the same city; the food goes through a hub. The surcharge is set in Fee Management.',
+    hubOperations: 'Timing and capacity rules for hubs: hand-off buffer, how long items may wait, PIN lifetimes and hub capacity.',
+    // Smart Rotation
+    smartRotation: 'Lets a customer get meals from 2–5 different kitchens, one per day, in one subscription for more variety.',
+    rotationMaxMakers: 'The most kitchens allowed in one Smart Rotation subscription.',
+    rotationVendorTypes: 'Which kinds of vendors (home cook, restaurant, etc.) can be part of a Smart Rotation.',
+    rotationMinDaysPerMaker: 'The fewest days each kitchen gets in a rotation, so no kitchen gets a tiny share.',
+    // Payments
+    cashOnDelivery: 'Lets customers pay for subscriptions in cash at the door, with a cash limit per delivery and blocking after repeated failed cash deliveries.',
+    // Vendor types
+    vendorTypesEnabled: 'Which vendor types (home cook, cloud kitchen, restaurant, catering, pantry shop) are active in the city. A disabled type cannot register and is hidden from customers.',
+    vendorRegistrationPaused: 'Temporarily stops new sign-ups for chosen vendor types (e.g. when a city has enough restaurants). Existing vendors keep working.',
+    vendorTypeHomeCook: 'Rules for home cooks: when orders close, the most portions per day, and when the evening summary is sent.',
+    vendorTypeCloudKitchen: 'Rules for cloud kitchens: when orders close, the most portions per day, and when the evening summary is sent.',
+    vendorTypeRestaurant: 'Rules for restaurants: when orders close, the most portions per day, and when the evening summary is sent.',
+    vendorTypeCatering: 'Rules for catering: orders close days ahead, large daily capacity, and an early evening summary.'
+};
 
 /** Information that can never be hidden (EU law) — shown locked in the visibility matrix. */
 export const EU_LOCKED_VISIBILITY = [

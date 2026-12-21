@@ -2,6 +2,8 @@ import { useState, useEffect, useCallback } from "react";
 import { useParams, useNavigate } from "react-router-dom";
 import { ArrowLeft, AlertTriangle, CheckCircle2, Clock, Send, User, Truck, ShoppingBag } from "lucide-react";
 import { adminClient } from "@food/api/axios";
+import { formatCurrency } from "@food/utils/currency";
+import { platformCurrency } from "@/shared/payments/money";
 
 const STATUS_CONFIG = {
   open: { label: "Open", color: "#dc2626", bg: "#fef2f2" },
@@ -17,11 +19,12 @@ function RefundDialog({ complaint, onClose, onRefund }) {
   const [error, setError] = useState("");
 
   const maxRefund = complaint?.orderId?.totalAmount || 0;
+  const cur = complaint?.orderId?.pricing?.currency || complaint?.orderId?.currency || complaint?.currency || platformCurrency(); // the order's own currency
 
   const handleSubmit = async () => {
     const num = parseFloat(amount);
     if (!num || num <= 0) { setError("Enter a valid amount"); return; }
-    if (type === "full" && num > maxRefund) { setError(`Cannot exceed order total (PLN ${maxRefund.toFixed(2)})`); return; }
+    if (type === "full" && num > maxRefund) { setError(`Cannot exceed order total (${formatCurrency(maxRefund, cur)})`); return; }
     setSubmitting(true);
     setError("");
     try {
@@ -38,7 +41,7 @@ function RefundDialog({ complaint, onClose, onRefund }) {
     <div className="fixed inset-0 bg-black/60 flex items-center justify-center z-50">
       <div className="bg-white rounded-2xl border border-gray-200 p-6 w-full max-w-md shadow-2xl text-[#2B2B2B]">
         <h3 className="font-bold text-lg mb-1">Issue Refund</h3>
-        <p className="text-sm text-gray-500 mb-4">Order total: <span className="font-semibold text-[#2B2B2B]">PLN {maxRefund.toFixed(2)}</span></p>
+        <p className="text-sm text-gray-500 mb-4">Order total: <span className="font-semibold text-[#2B2B2B]">{formatCurrency(maxRefund, cur)}</span></p>
         <div className="flex gap-3 mb-4">
           {["full", "partial"].map(t => (
             <button key={t} onClick={() => { setType(t); if (t === "full") setAmount(maxRefund.toFixed(2)); }}
@@ -47,7 +50,7 @@ function RefundDialog({ complaint, onClose, onRefund }) {
             </button>
           ))}
         </div>
-        <label className="block text-sm text-gray-500 mb-1">Amount (PLN)</label>
+        <label className="block text-sm text-gray-500 mb-1">Amount ({cur})</label>
         <input
           type="number" value={amount} min={0} max={maxRefund}
           onChange={(e) => setAmount(e.target.value)}
@@ -158,6 +161,7 @@ export default function ComplaintDetail() {
   if (!complaint) return <div className="min-h-screen bg-[#F5F5F0] text-[#2B2B2B] flex items-center justify-center"><p>Complaint not found</p></div>;
 
   const c = complaint;
+  const cur = complaint?.orderId?.pricing?.currency || complaint?.orderId?.currency || complaint?.currency || platformCurrency(); // the order's own currency
   const statusCfg = STATUS_CONFIG[c.status] || STATUS_CONFIG.open;
 
   return (
@@ -190,7 +194,7 @@ export default function ComplaintDetail() {
                   Customer
                 </span>
               )}
-              {c.refundAmount > 0 && <span className="text-xs text-green-700 bg-green-50 px-2 py-0.5 rounded-full border border-green-200 font-bold">PLN {c.refundAmount.toFixed(2)} refunded</span>}
+              {c.refundAmount > 0 && <span className="text-xs text-green-700 bg-green-50 px-2 py-0.5 rounded-full border border-green-200 font-bold">{formatCurrency(c.refundAmount, cur)} refunded</span>}
             </div>
             <h1 className="text-lg font-bold text-[#2B2B2B] mt-0.5">{c.subject || "Complaint Detail"}</h1>
           </div>
@@ -228,7 +232,7 @@ export default function ComplaintDetail() {
               <div className="grid grid-cols-2 gap-3 text-sm text-[#2B2B2B]">
                 <div><p className="text-gray-500 text-xs font-bold">Order ID</p><p className="font-mono mt-0.5">{c.orderId.orderId || c.orderId._id}</p></div>
                 <div><p className="text-gray-500 text-xs font-bold">Status</p><p className="capitalize mt-0.5">{c.orderId.orderStatus}</p></div>
-                <div><p className="text-gray-500 text-xs font-bold">Total</p><p className="font-bold text-[#1F7A63] mt-0.5">PLN {(c.orderId.totalAmount || 0).toFixed(2)}</p></div>
+                <div><p className="text-gray-500 text-xs font-bold">Total</p><p className="font-bold text-[#1F7A63] mt-0.5">{formatCurrency((c.orderId.totalAmount || 0), cur)}</p></div>
                 <div><p className="text-gray-500 text-xs font-bold">Placed</p><p className="mt-0.5">{c.orderId.createdAt ? new Date(c.orderId.createdAt).toLocaleDateString() : "-"}</p></div>
               </div>
             </div>
@@ -340,7 +344,7 @@ export default function ComplaintDetail() {
           {c.orderId && c.status !== "resolved" && c.refundStatus !== "processed" && (
             <div className="bg-white rounded-2xl border border-gray-200 p-5 shadow-sm">
               <h3 className="font-semibold text-[#2B2B2B] mb-3">Issue Refund</h3>
-              <p className="text-xs text-gray-500 mb-3">CS agents: max PLN 150 · Super Admin: unlimited</p>
+              <p className="text-xs text-gray-500 mb-3">CS agents: max {formatCurrency(150, cur)} · Super Admin: unlimited</p>
               <button onClick={() => setShowRefund(true)}
                 className="w-full py-2.5 rounded-xl bg-[#1F7A63] text-white-force font-bold hover:bg-[#155a49] transition shadow-sm">
                 Issue Refund
@@ -350,12 +354,12 @@ export default function ComplaintDetail() {
           {c.refundStatus === "processed" && (
             <div className="bg-green-50 rounded-2xl border border-green-200 p-5 shadow-sm text-[#2B2B2B]">
               <p className="text-xs text-green-700 font-bold mb-1">✓ Refund Processed</p>
-              <p className="text-lg font-bold text-[#1F7A63]">PLN {c.refundAmount?.toFixed(2)}</p>
+              <p className="text-lg font-bold text-[#1F7A63]">{formatCurrency(c.refundAmount, cur)}</p>
               {c.refundSplit && (
                 <div className="mt-3 pt-3 border-t border-green-200/50 text-xs text-gray-500 space-y-1 font-semibold">
-                  <p>Vendor: PLN {c.refundSplit.vendorClawback?.toFixed(2)}</p>
-                  <p>Fleet: PLN {c.refundSplit.fleetClawback?.toFixed(2)}</p>
-                  <p>Commission: PLN {c.refundSplit.commissionReturn?.toFixed(2)}</p>
+                  <p>Vendor: {formatCurrency(c.refundSplit.vendorClawback, cur)}</p>
+                  <p>Fleet: {formatCurrency(c.refundSplit.fleetClawback, cur)}</p>
+                  <p>Commission: {formatCurrency(c.refundSplit.commissionReturn, cur)}</p>
                 </div>
               )}
             </div>

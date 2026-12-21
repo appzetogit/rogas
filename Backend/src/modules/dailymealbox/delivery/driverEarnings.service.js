@@ -354,7 +354,22 @@ const cleanScope = async ({ cityId, zoneId, slotKey }) => {
     return out;
 };
 
+/**
+ * Driver Pay is the only place driver pay is set. The old "pay per order" setting becomes the base rate (every city, zone
+ * and slot) the first time the rates are listed, so nothing changes for drivers when that old page is retired.
+ */
+export const ensureBaseRate = async (adminId = null) => {
+    if (await DMBDeliveryRate.exists({ cityId: null, zoneId: null, slotKey: '' })) return null;
+    const fee = await feeSettingsRate();
+    if (fee === null) return null;
+    return (await DMBDeliveryRate.create({
+        cityId: null, zoneId: null, slotKey: '', ratePln: fee, hubStopRate: null, effectiveFrom: new Date('2020-01-01T00:00:00.000Z'),
+        isActive: true, note: 'Base rate (moved from the old "Driver pay per order" setting)', updatedBy: adminId
+    })).toObject();
+};
+
 export const listRates = async ({ cityIds = null } = {}) => {
+    if (!cityIds) await ensureBaseRate();
     const filter = cityIds ? { cityId: { $in: cityIds.map(oid).filter(Boolean) } } : {};
     return DMBDeliveryRate.find(filter).sort({ cityId: 1, zoneId: 1, slotKey: 1, effectiveFrom: -1 }).lean();
 };

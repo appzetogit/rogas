@@ -5,27 +5,16 @@ import AdminLayout from "./AdminLayout";
 import Loader from "@food/components/Loader";
 
 const AdminHome = lazy(() => import("@food/pages/admin/AdminHome"));
-const PointOfSale = lazy(() => import("@food/pages/admin/PointOfSale"));
-const StatusMonitor = lazy(() => import("@food/pages/admin/StatusMonitor"));
 const AdminProfile = lazy(() => import("@food/pages/admin/AdminProfile"));
 const AdminSettings = lazy(() => import("@food/pages/admin/AdminSettings"));
-const NewRefundRequests = lazy(() => import("@food/pages/admin/refunds/NewRefundRequests"));
 const FoodApproval = lazy(() => import("@food/pages/admin/restaurant/FoodApproval"));
 const OrdersPage = lazy(() => import("@food/pages/admin/orders/OrdersPage"));
-const OrderDetectDelivery = lazy(() => import("@food/pages/admin/OrderDetectDelivery"));
 const Category = lazy(() => import("@food/pages/admin/categories/Category"));
-const FeeSettings = lazy(() => import("@food/pages/admin/fee-settings/FeeSettings"));
 const ReferralSettings = lazy(() => import("@food/pages/admin/referral-settings/ReferralSettings"));
 // Restaurant Management
-const ZoneSetup = lazy(() => import("@food/pages/admin/restaurant/ZoneSetup"));
 const ZoneRanking = lazy(() => import("@food/pages/admin/restaurant/ZoneRanking"));
-const AddZone = lazy(() => import("@food/pages/admin/restaurant/AddZone"));
-const ViewZone = lazy(() => import("@food/pages/admin/restaurant/ViewZone"));
-const AllZonesMap = lazy(() => import("@food/pages/admin/restaurant/AllZonesMap"));
-const DeliveryBoyViewMap = lazy(() => import("@food/pages/admin/restaurant/DeliveryBoyViewMap"));
 const RestaurantsList = lazy(() => import("@food/pages/admin/restaurant/RestaurantsList"));
 const AddRestaurant = lazy(() => import("@food/pages/admin/restaurant/AddRestaurant"));
-const JoiningRequest = lazy(() => import("@food/pages/admin/restaurant/JoiningRequest"));
 const VendorRequest = lazy(() => import("@food/pages/admin/restaurant/VendorRequest"));
 const AdminAllSubscribers = lazy(() => import("@food/pages/admin/restaurant/AdminAllSubscribers"));
 const VendorTiming = lazy(() => import("@food/pages/admin/restaurant/VendorTiming"));
@@ -33,42 +22,24 @@ const LanguagesPage = lazy(() => import("@food/pages/admin/i18n/LanguagesPage"))
 const TranslationsPage = lazy(() => import("@food/pages/admin/i18n/TranslationsPage"));
 const PaymentsPage = lazy(() => import("@food/pages/admin/payments/PaymentsPage"));
 const EmailPage = lazy(() => import("@food/pages/admin/email/EmailPage"));
-const RestaurantComplaints = lazy(() => import("@food/pages/admin/restaurant/RestaurantComplaints"));
-const RestaurantReviews = lazy(() => import("@food/pages/admin/restaurant/RestaurantReviews"));
-const RestaurantsBulkImport = lazy(() => import("@food/pages/admin/restaurant/RestaurantsBulkImport"));
-const RestaurantsBulkExport = lazy(() => import("@food/pages/admin/restaurant/RestaurantsBulkExport"));
 const MenuBulkUpload = lazy(() => import("@food/pages/admin/restaurant/MenuBulkUpload"));
 // Food Management
 const FoodsList = lazy(() => import("@food/pages/admin/foods/FoodsList"));
-const AddonsList = lazy(() => import("@food/pages/admin/addons/AddonsList"));
 // Promotions Management
-const BasicCampaign = lazy(() => import("@food/pages/admin/campaigns/BasicCampaign"));
-const FoodCampaign = lazy(() => import("@food/pages/admin/campaigns/FoodCampaign"));
-const Coupons = lazy(() => import("@food/pages/admin/Coupons"));
-const Cashback = lazy(() => import("@food/pages/admin/Cashback"));
-const Banners = lazy(() => import("@food/pages/admin/Banners"));
-const PromotionalBanner = lazy(() => import("@food/pages/admin/PromotionalBanner"));
-const NewAdvertisement = lazy(() => import("@food/pages/admin/advertisement/NewAdvertisement"));
-const AdRequests = lazy(() => import("@food/pages/admin/advertisement/AdRequests"));
-const AdsList = lazy(() => import("@food/pages/admin/advertisement/AdsList"));
+const Coupons = lazy(() => import("@food/pages/admin/dmb/CouponsPage"));
+const Banners = lazy(() => import("@food/pages/admin/dmb/BannersPage"));
 
 // Help & Support
-const Chattings = lazy(() => import("@food/pages/admin/Chattings"));
 const ContactMessages = lazy(() => import("@food/pages/admin/ContactMessages"));
-const SafetyEmergencyReports = lazy(() => import("@food/pages/admin/SafetyEmergencyReports"));
 // Customer Management
 const Customers = lazy(() => import("@food/pages/admin/Customers"));
 const CustomerWalletScreen = lazy(() => import("@food/pages/admin/CustomerWalletScreen"));
 // Kitchen Partners Management
 const KitchenPartnersList = lazy(() => import("@food/pages/admin/kitchen-partners/KitchenPartnersList"));
 const SupportTickets = lazy(() => import("@food/pages/admin/SupportTickets"));
-const AddFund = lazy(() => import("@food/pages/admin/wallet/AddFund"));
-const Bonus = lazy(() => import("@food/pages/admin/wallet/Bonus"));
 const DmbLoyalty = lazy(() => import("@food/pages/admin/dmb/LoyaltyPage"));
 const FeeManagement = lazy(() => import("@food/pages/admin/dmb/FeeManagementPage"));
-const SubscribedMailList = lazy(() => import("@food/pages/admin/SubscribedMailList"));
 // Deliveryman Management
-const DeliveryBoyCommission = lazy(() => import("@food/pages/admin/DeliveryBoyCommission"));
 const DeliveryCashLimit = lazy(() => import("@food/pages/admin/DeliveryCashLimit"));
 const CashLimitSettlement = lazy(() => import("@food/pages/admin/CashLimitSettlement"));
 const DeliveryWithdrawal = lazy(() => import("@food/pages/admin/DeliveryWithdrawal"));
@@ -76,14 +47,10 @@ const DeliveryBoyWallet = lazy(() => import("@food/pages/admin/DeliveryBoyWallet
 const DeliveryEmergencyHelp = lazy(() => import("@food/pages/admin/DeliveryEmergencyHelp"));
 const DeliverySupportTickets = lazy(() => import("@food/pages/admin/DeliverySupportTickets"));
 const JoinRequest = lazy(() => import("@food/pages/admin/delivery-partners/JoinRequest"));
-const OrderBasedDeliveryFee = lazy(() => import("@food/pages/admin/delivery-partners/OrderBasedDeliveryFee"));
 const ShiftChangeRequests = lazy(() => import("@food/pages/admin/delivery-partners/ShiftChangeRequests"));
-const AddDeliveryman = lazy(() => import("@food/pages/admin/delivery-partners/AddDeliveryman"));
 const DeliverymanList = lazy(() => import("@food/pages/admin/delivery-partners/DeliverymanList"));
 const DeliverymanReviews = lazy(() => import("@food/pages/admin/delivery-partners/DeliverymanReviews"));
 const DeliverymanBonus = lazy(() => import("@food/pages/admin/delivery-partners/DeliverymanBonus"));
-const EarningAddon = lazy(() => import("@food/pages/admin/delivery-partners/EarningAddon"));
-const EarningAddonHistory = lazy(() => import("@food/pages/admin/delivery-partners/EarningAddonHistory"));
 const DeliveryEarnings = lazy(() => import("@food/pages/admin/delivery-partners/DeliveryEarnings"));
 const DriverAttendance = lazy(() => import("@food/pages/admin/delivery-partners/DriverAttendance"));
 const DriverAssignments = lazy(() => import("@food/pages/admin/delivery-partners/DriverAssignments"));
@@ -91,56 +58,24 @@ const DriverRates = lazy(() => import("@food/pages/admin/delivery-partners/Drive
 const Hubs = lazy(() => import("@food/pages/admin/delivery-partners/Hubs"));
 // Disbursement Management
 // Report Management
-const TransactionReport = lazy(() => import("@food/pages/admin/reports/TransactionReport"));
-const ExpenseReport = lazy(() => import("@food/pages/admin/reports/ExpenseReport"));
-const DisbursementReportRestaurants = lazy(() => import("@food/pages/admin/reports/DisbursementReportRestaurants"));
-const DisbursementReportDeliverymen = lazy(() => import("@food/pages/admin/reports/DisbursementReportDeliverymen"));
-const RegularOrderReport = lazy(() => import("@food/pages/admin/reports/RegularOrderReport"));
-const CampaignOrderReport = lazy(() => import("@food/pages/admin/reports/CampaignOrderReport"));
-const RestaurantReport = lazy(() => import("@food/pages/admin/reports/RestaurantReport"));
-const FeedbackExperienceReport = lazy(() => import("@food/pages/admin/reports/FeedbackExperienceReport"));
-const TaxReport = lazy(() => import("@food/pages/admin/reports/TaxReport"));
-const RestaurantVATReport = lazy(() => import("@food/pages/admin/reports/RestaurantVATReport"));
+const TransactionReport = lazy(() => import("@food/pages/admin/dmb/ReportsPages").then((m) => ({ default: m.TransactionsReportPage })));
+const RegularOrderReport = lazy(() => import("@food/pages/admin/dmb/ReportsPages").then((m) => ({ default: m.OrdersReportPage })));
+const RestaurantReport = lazy(() => import("@food/pages/admin/dmb/ReportsPages").then((m) => ({ default: m.VendorsReportPage })));
+const FeedbackExperienceReport = lazy(() => import("@food/pages/admin/dmb/ReportsPages").then((m) => ({ default: m.FeedbackReportPage })));
+const TaxReport = lazy(() => import("@food/pages/admin/dmb/ReportsPages").then((m) => ({ default: m.TaxReportPage })));
 // Transaction Management
 const RestaurantWithdraws = lazy(() => import("@food/pages/admin/transactions/RestaurantWithdraws"));
 const VendorEarnings = lazy(() => import("@food/pages/admin/transactions/VendorEarnings"));
-const WithdrawMethod = lazy(() => import("@food/pages/admin/transactions/WithdrawMethod"));
 // Employee Management
 const EmployeeRole = lazy(() => import("@food/pages/admin/employees/EmployeeRole"));
 const RolesPermissions = lazy(() => import("@food/pages/admin/employees/RolesPermissions"));
-const AddEmployee = lazy(() => import("@food/pages/admin/employees/AddEmployee"));
-const EmployeeList = lazy(() => import("@food/pages/admin/employees/EmployeeList"));
 // Business Settings
 const BusinessSetup = lazy(() => import("@food/pages/admin/settings/BusinessSetup"));
-const EmailTemplate = lazy(() => import("@food/pages/admin/settings/EmailTemplate"));
 const ThemeSettings = lazy(() => import("@food/pages/admin/settings/ThemeSettings"));
-const Gallery = lazy(() => import("@food/pages/admin/settings/Gallery"));
-const LoginSetup = lazy(() => import("@food/pages/admin/settings/LoginSetup"));
-const TermsAndCondition = lazy(() => import("@food/pages/admin/settings/LegalTerms"));
-const PrivacyPolicy = lazy(() => import("@food/pages/admin/settings/LegalPrivacy"));
 const AboutUs = lazy(() => import("@food/pages/admin/settings/AboutUs"));
-const RefundPolicy = lazy(() => import("@food/pages/admin/settings/RefundPolicy"));
-const ShippingPolicy = lazy(() => import("@food/pages/admin/settings/ShippingPolicy"));
-const CancellationPolicy = lazy(() => import("@food/pages/admin/settings/CancellationPolicy"));
-const ReactRegistration = lazy(() => import("@food/pages/admin/settings/ReactRegistration"));
 // System Settings
-const ThirdParty = lazy(() => import("@food/pages/admin/system/ThirdParty"));
-const FirebaseNotification = lazy(() => import("@food/pages/admin/system/FirebaseNotification"));
-const OfflinePaymentSetup = lazy(() => import("@food/pages/admin/system/OfflinePaymentSetup"));
-const JoinUsPageSetup = lazy(() => import("@food/pages/admin/system/JoinUsPageSetup"));
-const AnalyticsScript = lazy(() => import("@food/pages/admin/system/AnalyticsScript"));
-const AISetup = lazy(() => import("@food/pages/admin/system/AISetup"));
-const AppWebSettings = lazy(() => import("@food/pages/admin/system/AppWebSettings"));
-const NotificationChannels = lazy(() => import("@food/pages/admin/system/NotificationChannels"));
 const NotificationBroadcast = lazy(() => import("@food/pages/admin/system/NotificationBroadcast"));
 const AdminNotifications = lazy(() => import("@food/pages/admin/system/AdminNotifications"));
-const LandingPageSettings = lazy(() => import("@food/pages/admin/system/LandingPageSettings"));
-const PageMetaData = lazy(() => import("@food/pages/admin/system/PageMetaData"));
-const ReactSite = lazy(() => import("@food/pages/admin/system/ReactSite"));
-const CleanDatabase = lazy(() => import("@food/pages/admin/system/CleanDatabase"));
-const AddonActivation = lazy(() => import("@food/pages/admin/system/AddonActivation"));
-const LandingPageManagement = lazy(() => import("@food/pages/admin/system/LandingPageManagement"));
-const AppIntroAds = lazy(() => import("@food/pages/admin/advertisement/AppIntroAds"));
 const EditRestaurant = lazy(() => import("@food/pages/admin/restaurant/EditRestaurant"));
 const VendorSubscriberDetails = lazy(() => import("@food/pages/admin/restaurant/VendorSubscriberDetails"));
 const AdminLogin = lazy(() => import("@food/pages/admin/auth/AdminLogin"));
@@ -149,18 +84,12 @@ const AdminForgotPassword = lazy(() => import("@food/pages/admin/auth/AdminForgo
 
 // ─── PRD New Pages ────────────────────────────────────────────────────────
 const LiveOperationsMap   = lazy(() => import("@food/pages/admin/LiveOperationsMap"));
-const FeatureTogglesPage  = lazy(() => import("@food/pages/admin/FeatureTogglesPage"));
 const ComplaintInbox      = lazy(() => import("@food/pages/admin/ComplaintInbox"));
 const ComplaintDetail     = lazy(() => import("@food/pages/admin/ComplaintDetail"));
 const FinancialManagement = lazy(() => import("@food/pages/admin/FinancialManagement"));
 const CityManagement      = lazy(() => import("@food/pages/admin/CityManagement"));
 const MainZoneMap         = lazy(() => import("@food/pages/admin/MainZoneMap"));
-const ManualOrderEntry    = lazy(() => import("@food/pages/admin/ManualOrderEntry"));
-const EnvironmentManagement = lazy(() => import("@food/pages/admin/EnvironmentManagement"));
-const OTAConfigPage       = lazy(() => import("@food/pages/admin/OTAConfigPage"));
-const FleetManagerDashboard = lazy(() => import("@food/pages/admin/FleetManagerDashboard"));
 const AuditLogs             = lazy(() => import("@food/pages/admin/AuditLogs"));
-const IntegrationSettings   = lazy(() => import("@food/pages/admin/IntegrationSettings"));
 const OfficeOnboardingRequests = lazy(() => import("@food/pages/admin/office/OfficeOnboardingRequests"));
 const ApprovedOffices = lazy(() => import("@food/pages/admin/office/ApprovedOffices"));
 const OfficePayments  = lazy(() => import("@food/pages/admin/office/OfficePayments"));
@@ -219,31 +148,20 @@ export default function AdminRouter() {
           {/* FOOD ADMIN - All food related routes nested here */}
           <Route path="food/*">
             <Route index element={<AdminHome />} />
-            <Route path="point-of-sale" element={<PointOfSale />} />
-            <Route path="status-monitor" element={<StatusMonitor />} />
             <Route path="profile" element={<AdminProfile />} />
             <Route path="settings" element={<AdminSettings />} />
             
             {/* ORDER MANAGEMENT */}
             <Route path="orders/today" element={<DmbTodaysOrders />} />
             <Route path="orders/all" element={<OrdersPage statusKey="all" />} />
-            <Route path="orders/scheduled" element={<OrdersPage statusKey="scheduled" />} />
-            <Route path="orders/pending" element={<OrdersPage statusKey="pending" />} />
             {/* ... other order routes ... */}
-            <Route path="orders/accepted" element={<OrdersPage statusKey="accepted" />} />
-            <Route path="orders/processing" element={<OrdersPage statusKey="processing" />} />
-            <Route path="orders/food-on-the-way" element={<OrdersPage statusKey="food-on-the-way" />} />
             <Route path="orders/delivered" element={<OrdersPage statusKey="delivered" />} />
             <Route path="orders/canceled" element={<OrdersPage statusKey="canceled" />} />
-            <Route path="orders/restaurant-cancelled" element={<OrdersPage statusKey="restaurant-cancelled" />} />
-            <Route path="orders/payment-failed" element={<OrdersPage statusKey="payment-failed" />} />
             <Route path="orders/refunded" element={<OrdersPage statusKey="refunded" />} />
-            <Route path="orders/offline-payments" element={<OrdersPage statusKey="offline-payments" />} />
-            <Route path="order-detect-delivery" element={<OrderDetectDelivery />} />
-            <Route path="order-refunds/new" element={<NewRefundRequests />} />
 
             {/* VENDOR MANAGEMENT */}
-            <Route path="vendor-request" element={<VendorRequest />} />
+            <Route path="vendor-request" element={<VendorRequest key="registration" mode="registration" />} />
+            <Route path="vendor-zone-requests" element={<VendorRequest key="zone_change" mode="zone_change" />} />
             <Route path="subscribers" element={<AdminAllSubscribers />} />
             <Route path="vendor-timing" element={<VendorTiming />} />
             <Route path="languages" element={<LanguagesPage />} />
@@ -252,48 +170,27 @@ export default function AdminRouter() {
             <Route path="email" element={<EmailPage />} />
 
             {/* RESTAURANT MANAGEMENT */}
-            <Route path="zone-setup" element={<ZoneSetup />} />
+            {/* Zones are made under City & Sub-Zones only; old Zone Setup links land there. */}
+            <Route path="zone-setup/*" element={<Navigate to="/admin/food/cities" replace />} />
             <Route path="zone-ranking" element={<ZoneRanking />} />
-            <Route path="zone-setup/map" element={<AllZonesMap />} />
-            <Route path="zone-setup/delivery-boy-view" element={<DeliveryBoyViewMap />} />
-            <Route path="zone-setup/add" element={<AddZone />} />
-            <Route path="zone-setup/edit/:id" element={<AddZone />} />
-            <Route path="zone-setup/view/:id" element={<ViewZone />} />
             <Route path="food-approval" element={<FoodApproval />} />
             <Route path="restaurants" element={<RestaurantsList />} />
             <Route path="restaurants/add" element={<AddRestaurant />} />
             <Route path="restaurants/edit/:id" element={<EditRestaurant />} />
             <Route path="vendors/:id/subscribers/:subId" element={<VendorSubscriberDetails />} />
-            <Route path="restaurants/joining-request" element={<JoiningRequest />} />
             <Route path="restaurants/commission" element={<Navigate to="/admin/food/fee-management" replace />} />
-            <Route path="restaurants/complaints" element={<RestaurantComplaints />} />
-            <Route path="restaurants/reviews" element={<RestaurantReviews />} />
-            <Route path="restaurants/bulk-import" element={<RestaurantsBulkImport />} />
-            <Route path="restaurants/bulk-export" element={<RestaurantsBulkExport />} />
             <Route path="restaurants/menu-bulk-upload" element={<MenuBulkUpload />} />
 
             {/* FOOD & CATEGORY MANAGEMENT */}
             <Route path="categories" element={<Category />} />
-            <Route path="fee-settings" element={<FeeSettings />} />
             <Route path="referral-settings" element={<ReferralSettings />} />
             <Route path="foods" element={<FoodsList />} />
-            <Route path="food/list" element={<FoodsList />} />
-            <Route path="addons" element={<AddonsList />} />
 
             {/* PROMOTIONS, CUSTOMERS, DELIVERYMEN, etc. */}
-            <Route path="campaigns/basic" element={<BasicCampaign />} />
-            <Route path="campaigns/food" element={<FoodCampaign />} />
             <Route path="coupons" element={<Coupons />} />
-            <Route path="cashback" element={<Cashback />} />
             <Route path="banners" element={<Banners />} />
-            <Route path="promotional-banner" element={<PromotionalBanner />} />
-            <Route path="advertisement" element={<AdsList />} />
-            <Route path="advertisement/new" element={<NewAdvertisement />} />
-            <Route path="advertisement/requests" element={<AdRequests />} />
             
-            <Route path="chattings" element={<Chattings />} />
             <Route path="contact-messages" element={<ContactMessages />} />
-            <Route path="safety-emergency-reports" element={<SafetyEmergencyReports />} />
             
             <Route path="kitchen-partners" element={<KitchenPartnersList />} />
 
@@ -301,12 +198,8 @@ export default function AdminRouter() {
             <Route path="customers" element={<Customers />} />
             <Route path="customers/wallets" element={<CustomerWalletScreen />} />
             <Route path="support-tickets" element={<SupportTickets />} />
-            <Route path="wallet/add-fund" element={<AddFund />} />
-            <Route path="wallet/bonus" element={<Bonus />} />
             <Route path="loyalty-point/report" element={<Navigate to="/admin/food/dmb/loyalty" replace />} />
-            <Route path="subscribed-mail-list" element={<SubscribedMailList />} />
 
-            <Route path="delivery-boy-commission" element={<DeliveryBoyCommission />} />
             <Route path="delivery-cash-limit" element={<DeliveryCashLimit />} />
             <Route path="cash-limit-settlement" element={<CashLimitSettlement />} />
             <Route path="delivery-withdrawal" element={<DeliveryWithdrawal />} />
@@ -314,105 +207,57 @@ export default function AdminRouter() {
             <Route path="delivery-emergency-help" element={<DeliveryEmergencyHelp />} />
             <Route path="delivery-support-tickets" element={<DeliverySupportTickets />} />
             <Route path="delivery-partners" element={<DeliverymanList />} />
-            <Route path="delivery-partners/add" element={<AddDeliveryman />} />
             <Route path="delivery-partners/join-request" element={<JoinRequest />} />
             <Route path="delivery-partners/reviews" element={<DeliverymanReviews />} />
             <Route path="delivery-partners/bonus" element={<DeliverymanBonus />} />
-            <Route path="delivery-partners/earning-addon" element={<EarningAddon />} />
-            <Route path="delivery-partners/earning-addon-history" element={<EarningAddonHistory />} />
             <Route path="delivery-partners/earnings" element={<DeliveryEarnings />} />
             <Route path="delivery-partners/shift-requests" element={<ShiftChangeRequests />} />
             <Route path="delivery-partners/attendance" element={<DriverAttendance />} />
             <Route path="delivery-partners/assignments" element={<DriverAssignments />} />
             <Route path="delivery-partners/rates" element={<DriverRates />} />
             <Route path="delivery-partners/hubs" element={<Hubs />} />
-            <Route path="order-based-delivery-fee" element={<OrderBasedDeliveryFee />} />
             <Route path="pantry-delivery-fee" element={<Navigate to="/admin/food/fee-management" replace />} />
 
 
             {/* REPORTS & SETTINGS */}
             <Route path="transaction-report" element={<TransactionReport />} />
-            <Route path="expense-report" element={<ExpenseReport />} />
-            <Route path="disbursement-report/restaurants" element={<DisbursementReportRestaurants />} />
-            <Route path="disbursement-report/deliverymen" element={<DisbursementReportDeliverymen />} />
             <Route path="order-report/regular" element={<RegularOrderReport />} />
-            <Route path="order-report/campaign" element={<CampaignOrderReport />} />
             <Route path="restaurant-report" element={<RestaurantReport />} />
             <Route path="customer-report/feedback-experience" element={<FeedbackExperienceReport />} />
             <Route path="tax-report" element={<TaxReport />} />
-            <Route path="restaurant-vat-report" element={<RestaurantVATReport />} />
             
             <Route path="restaurant-withdraws" element={<RestaurantWithdraws />} />
             <Route path="vendor-earnings" element={<VendorEarnings />} />
-            <Route path="withdraw-method" element={<WithdrawMethod />} />
             
             <Route path="employee-role" element={<EmployeeRole />} />
             <Route path="roles-permissions" element={<RolesPermissions />} />
-            <Route path="employees" element={<EmployeeList />} />
-            <Route path="employees/add" element={<AddEmployee />} />
 
             {/* SYSTEM & BUSINESS SETTINGS */}
             <Route path="business-setup" element={<BusinessSetup />} />
-            <Route path="email-template" element={<EmailTemplate />} />
             <Route path="theme-settings" element={<ThemeSettings />} />
-            <Route path="gallery" element={<Gallery />} />
-            <Route path="login-setup" element={<LoginSetup />} />
-            <Route path="business-settings/fcm-index" element={<FirebaseNotification />} />
-            <Route path="pages-social-media/terms" element={<TermsAndCondition />} />
-            <Route path="pages-social-media/privacy" element={<PrivacyPolicy />} />
             <Route path="pages-social-media/about" element={<AboutUs />} />
-            <Route path="pages-social-media/refund" element={<RefundPolicy />} />
-            <Route path="pages-social-media/shipping" element={<ShippingPolicy />} />
-            <Route path="pages-social-media/cancellation" element={<CancellationPolicy />} />
-            <Route path="pages-social-media/react-registration" element={<ReactRegistration />} />
             
-            <Route path="3rd-party-configurations/party" element={<ThirdParty />} />
-            <Route path="3rd-party-configurations/firebase" element={<FirebaseNotification />} />
-            <Route path="3rd-party-configurations/offline-payment" element={<OfflinePaymentSetup />} />
-            <Route path="3rd-party-configurations/join-us" element={<JoinUsPageSetup />} />
-            <Route path="3rd-party-configurations/analytics" element={<AnalyticsScript />} />
-            <Route path="3rd-party-configurations/ai" element={<AISetup />} />
-            <Route path="app-web-settings" element={<AppWebSettings />} />
             <Route path="notifications" element={<AdminNotifications />} />
             <Route path="broadcast-notification" element={<NotificationBroadcast />} />
-            <Route path="notification-channels" element={<NotificationChannels />} />
-            <Route path="landing-page-settings/admin" element={<LandingPageSettings type="admin" />} />
-            <Route path="landing-page-settings/react" element={<LandingPageSettings type="react" />} />
-            <Route path="page-meta-data" element={<PageMetaData />} />
-            <Route path="react-site" element={<ReactSite />} />
-            <Route path="clean-database" element={<CleanDatabase />} />
-            <Route path="addon-activation" element={<AddonActivation />} />
-            <Route path="hero-banner-management" element={<LandingPageManagement />} />
-            <Route path="app-intro-ads" element={<AppIntroAds />} />
             {/* PRD NEW ROUTES */}
             {/* AP-02 Live Operations Map */}
             <Route path="live-map" element={<LiveOperationsMap />} />
             {/* AP-03 Feature Toggles */}
-            <Route path="feature-toggles" element={<FeatureTogglesPage />} />
             {/* AP-04 Complaints */}
             <Route path="complaints" element={<ComplaintInbox />} />
             <Route path="complaints/:id" element={<ComplaintDetail />} />
             {/* AP-07 Financial (fleet invoices + VAT) */}
             <Route path="financial" element={<FinancialManagement />} />
-            <Route path="vat-report" element={<FinancialManagement />} />
             {/* AP-08 City Management */}
             <Route path="cities" element={<CityManagement />} />
             <Route path="cities/:id/map" element={<MainZoneMap />} />
             {/* AP-10 Manual Order */}
-            <Route path="manual-order" element={<ManualOrderEntry />} />
             {/* AP-12 Environment */}
-            <Route path="environments" element={<EnvironmentManagement />} />
             {/* AP-13 OTA Config */}
-            <Route path="ota-config" element={<OTAConfigPage />} />
             {/* Fleet Manager (FM-01/02/03) */}
-            <Route path="fleet/dashboard" element={<FleetManagerDashboard />} />
-            <Route path="fleet/partners" element={<FleetManagerDashboard />} />
-            <Route path="fleet/invoices" element={<FinancialManagement />} />
-            <Route path="fleet/driver-documents" element={<FleetManagerDashboard />} />
             {/* AP-05 Audit Logs */}
             <Route path="audit-logs" element={<AuditLogs />} />
             {/* AP-09 Integration Settings */}
-            <Route path="integrations" element={<IntegrationSettings />} />
             {/* Office Approvals */}
             <Route path="office-approvals" element={<OfficeOnboardingRequests />} />
             <Route path="office-approvals/:id" element={<OfficeOnboardingRequests />} />
@@ -452,12 +297,6 @@ export default function AdminRouter() {
             <Route path="dmb/cod" element={<DmbCod />} />
             <Route path="dmb/loyalty" element={<DmbLoyalty />} />
           </Route>
-
-          {/* TAXI ADMIN - Placeholder for future implementation */}
-          <Route path="taxi/*" element={<div className="p-8 text-center text-gray-500 bg-white min-h-[50vh] flex items-center justify-center border rounded-xl m-4">Taxi Administration - Coming Soon</div>} />
-
-          {/* QUICK COMMERCE ADMIN - Placeholder for future implementation */}
-          <Route path="quick-commerce/*" element={<div className="p-8 text-center text-gray-500 bg-white min-h-[50vh] flex items-center justify-center border rounded-xl m-4">Quick Commerce Administration - Coming Soon</div>} />
         </Route>
 
         {/* Redirect unknown admin routes to food admin */}

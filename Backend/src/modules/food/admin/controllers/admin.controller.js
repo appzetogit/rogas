@@ -1072,15 +1072,6 @@ export async function getFeeSettings(req, res, next) {
     }
 }
 
-export async function createOrUpdateFeeSettings(req, res, next) {
-    try {
-        const body = validateFeeSettingsUpsertDto(req.body || {});
-        const feeSettings = await adminService.upsertFeeSettings(body);
-        res.status(200).json({ success: true, message: 'Fee settings saved successfully', data: { feeSettings } });
-    } catch (error) {
-        next(error);
-    }
-}
 
 // ----- Referral Settings (admin) -----
 export async function getReferralSettings(req, res, next) {
@@ -1481,63 +1472,6 @@ export async function getZones(req, res, next) {
     }
 }
 
-export async function getZoneById(req, res, next) {
-    try {
-        const zone = await adminService.getZoneById(req.params.id);
-        if (!zone) {
-            return res.status(404).json({
-                success: false,
-                message: 'Zone not found'
-            });
-        }
-        res.status(200).json({
-            success: true,
-            message: 'Zone fetched successfully',
-            data: { zone }
-        });
-    } catch (error) {
-        next(error);
-    }
-}
-
-export async function createZone(req, res, next) {
-    try {
-        const result = await adminService.createZone(req.body || {});
-        if (result.error) {
-            return res.status(400).json({
-                success: false,
-                message: result.error
-            });
-        }
-        res.status(201).json({
-            success: true,
-            message: 'Zone created successfully',
-            data: result
-        });
-    } catch (error) {
-        next(error);
-    }
-}
-
-export async function updateZone(req, res, next) {
-    try {
-        const result = await adminService.updateZone(req.params.id, req.body || {});
-        if (!result) {
-            return res.status(404).json({
-                success: false,
-                message: 'Zone not found'
-            });
-        }
-        res.status(200).json({
-            success: true,
-            message: 'Zone updated successfully',
-            data: result
-        });
-    } catch (error) {
-        next(error);
-    }
-}
-
 export async function deleteZone(req, res, next) {
     try {
         const result = await adminService.deleteZone(req.params.id);
@@ -1557,44 +1491,6 @@ export async function deleteZone(req, res, next) {
     }
 }
 
-export async function processRefund(req, res, next) {
-    try {
-        const { orderId } = req.params;
-        const { refundAmount } = req.body;
-        if (!orderId || !mongoose.Types.ObjectId.isValid(orderId)) {
-            return res.status(400).json({ success: false, message: 'Invalid order id' });
-        }
-
-        // This is a stub for the actual refund logic.
-        // We will assume adminService.processRefund exists and handles the refund.
-        const updated = await adminService.processRefund(orderId, refundAmount);
-
-        // Let's add the push notification here if we have access to the user ID
-        // First we need to get the order to find the user ID
-        const order = await mongoose.model('FoodOrder').findById(orderId).lean();
-
-        if (order && order.userId) {
-            const { notifyOwnersSafely } = await import('../../notifications/firebase.service.js');
-            await notifyOwnersSafely(
-                [{ ownerType: 'USER', ownerId: order.userId }],
-                {
-                    title: 'Refund Processed! 💸',
-                    body: `Your refund of ₹${refundAmount || order.totalAmount || order.total || 0} for Order #${order.orderId} has been processed successfully.`,
-                    image: 'https://i.ibb.co/3m2Yh7r/Appzeto-Brand-Image.png',
-                    data: {
-                        type: 'refund_processed',
-                        orderId: String(order.orderId),
-                        orderMongoId: String(order._id)
-                    }
-                }
-            );
-        }
-
-        res.status(200).json({ success: true, message: 'Refund processed successfully', data: updated });
-    } catch (error) {
-        next(error);
-    }
-}
 export async function getWithdrawals(req, res, next) {
     try {
         const data = await adminService.getWithdrawals(req.query || {});

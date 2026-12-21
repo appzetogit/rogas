@@ -13,7 +13,7 @@ export default function SettingsDialog({ isOpen, onOpenChange, visibleColumns, t
     orderDate: "Order Date",
     orderOtp: "Order OTP",
     customer: "Customer Information",
-    restaurant: "Restaurant",
+    restaurant: "Vendor",
     foodItems: "Food Items",
     itemPrice: "Price",
     deliveryCharge: "Delivery Charge",

@@ -42,7 +42,6 @@ export const useDMBTracking = () => {
     const { isOnline } = useDeliveryStore();
     console.log("🛠️ [DMBTracking Hook] Initialized. isOnline:", isOnline);
     const intervalRef = useRef(null);
-    const lastAlertTimeRef = useRef(0);
 
     // ─── Get Auth Token ────────────────────────────────────────────────────────
     const getAuthHeaders = () => {
@@ -193,21 +192,17 @@ export const useDMBTracking = () => {
                             heading: heading || 0,
                             speed: speed || 0
                         });
+                        toast.dismiss("gps-location-denied");
                         console.log("[DMBTracking] GPS Watch Id", watchId, lat, lng)
                     },
                     (err) => {
                         console.warn('[DMBTracking] GPS Watch failed or denied:', err);
                         
-                        // Show warning alert/toast to the user (throttled to once every 30s)
-                        const now = Date.now();
-                        if (now - lastAlertTimeRef.current > 30000) {
-                            lastAlertTimeRef.current = now;
-                            alert(t("Location Access Required: Please enable your device's GPS / Location services and allow location permission to continue tracking your deliveries."));
-                        }
-                        
+                        // One sticky in-app warning (never a blocking alert(): it would freeze the app and its tracking). It
+                        // stays until the next good position closes it.
                         toast.error(
                             t("Location Access Required: Please enable your device's GPS / Location services and allow location permission."),
-                            { id: "gps-location-denied", duration: 8000 }
+                            { id: "gps-location-denied", duration: Infinity }
                         );
                         // No made-up fallback position: customers and admins would see the driver somewhere they are not.
                     },
@@ -216,7 +211,7 @@ export const useDMBTracking = () => {
                 console.log("[DMBTracking] GPS Watch Id", watchId)
             } else {
                 console.warn('[DMBTracking] Geolocation not supported');
-                alert(t("Geolocation is not supported by your device/browser."));
+                toast.error(t("Geolocation is not supported by your device/browser."), { id: "gps-unsupported", duration: Infinity });
             }
         } else {
             stopTracking();

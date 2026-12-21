@@ -348,8 +348,8 @@ export const getVendors = async (req, res) => {
 /** POST /office/assignments/quote — the price of an order before paying, plus employees who already have that slot. */
 export const quoteAssignmentOrder = async (req, res) => {
     try {
-        const { employeeIds, vendorId, mealPlanId, subscriptionPlanId, slots, startDate } = req.body || {};
-        const q = await quoteOfficeOrder({ accountId: req.user.accountId, employeeIds, vendorId, mealPlanId, subscriptionPlanId, slots, startDate });
+        const { employeeIds, vendorId, mealPlanId, subscriptionPlanId, slots, startDate, couponCode } = req.body || {};
+        const q = await quoteOfficeOrder({ accountId: req.user.accountId, employeeIds, vendorId, mealPlanId, subscriptionPlanId, slots, startDate, couponCode });
         return sendResponse(res, 200, 'Quote ready', { ...q, quote: undefined });
     } catch (error) {
         return fail(res, error);
@@ -364,8 +364,10 @@ export const createAssignmentOrder = async (req, res) => {
     let pending = null;
     try {
         const accountId = req.user.accountId;
-        const { employeeIds, subscriptionPlanId, vendorId, slots, mealPlanId, startDate, provider, returnPath, cancelPath, language } = req.body || {};
-        const q = await quoteOfficeOrder({ accountId, employeeIds, vendorId, mealPlanId, subscriptionPlanId, slots, startDate });
+        const { employeeIds, subscriptionPlanId, vendorId, slots, mealPlanId, startDate, provider, returnPath, cancelPath, language, couponCode } = req.body || {};
+        const q = await quoteOfficeOrder({ accountId, employeeIds, vendorId, mealPlanId, subscriptionPlanId, slots, startDate, couponCode });
+        // A coupon shown at checkout that cannot be used any more is refused, not silently dropped.
+        if (couponCode && !q.coupon?.valid) throw new OfficeAssignError(q.coupon?.message || 'This coupon cannot be used', 400, q.coupon?.errorCode || 'COUPON_INVALID');
         if (q.conflicts.length) {
             throw new OfficeAssignError(
                 `Already have a meal in this slot during this period: ${q.conflicts.map((c) => `${c.name}${c.until ? ` (until ${c.until})` : ''}`).join(', ')}. Remove them or pick a later start date.`,
@@ -398,6 +400,7 @@ export const createAssignmentOrder = async (req, res) => {
             amount: q.total,
             currency: q.currency,
             status: 'pending',
+            coupon: q.coupon?.valid ? { code: q.coupon.code, couponId: q.coupon.couponId, pct: q.coupon.pct, discount: q.coupon.orderDiscount } : undefined,
             breakdown: {
                 foodTotal: Math.round(q.quote.totals.food * n * 100) / 100,
                 foodVat: Math.round(q.quote.totals.foodVat * n * 100) / 100,
@@ -407,6 +410,11 @@ export const createAssignmentOrder = async (req, res) => {
                 discount: Math.round(q.quote.totals.discount * n * 100) / 100
             }
         });
+
+        if (q.coupon?.valid) {
+            const { reserveCoupon } = await import('../../coupons/coupon.service.js');
+            await reserveCoupon({ coupon: { ...q.coupon, discount: q.coupon.orderDiscount }, kind: 'office', ownerId: accountId, refType: 'office_payment', refId: String(pending._id), currency: q.currency });
+        }
 
         const { payment } = await startPayment({
             purpose: 'office',
@@ -434,7 +442,11 @@ export const createAssignmentOrder = async (req, res) => {
         const data = { payment, officePaymentId: String(pending._id), orderId: pending.razorpayOrderId, amount: payment.amountMinor, currency: payment.currency, isMock: payment.provider === 'mock' };
         return sendResponse(res, 200, 'Order created successfully', data);
     } catch (error) {
-        if (pending) await OfficePayment.deleteOne({ _id: pending._id, status: 'pending' }).catch(() => {});
+        if (pending) {
+            const { releaseCoupon } = await import('../../coupons/coupon.service.js');
+            await releaseCoupon({ refType: 'office_payment', refId: String(pending._id), note: 'Payment could not be started' }).catch(() => {});
+            await OfficePayment.deleteOne({ _id: pending._id, status: 'pending' }).catch(() => {});
+        }
         return fail(res, error);
     }
 };
